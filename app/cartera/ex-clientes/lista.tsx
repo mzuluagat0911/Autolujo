@@ -11,8 +11,9 @@ import {
   StatusChip,
 } from "@/components/kit";
 import { Field, FormCard, Select, SubmitButton, Textarea } from "@/components/form";
+import { hoyPanama } from "@/lib/cartera/fecha";
 import type { EmpresaEx, EstadoExCliente, ExCliente } from "@/lib/cartera/ex-clientes";
-import { darDeBajaExCliente, registrarExCliente } from "./actions";
+import { darDeBajaExCliente, registrarEfectivoExCliente, registrarExCliente } from "./actions";
 
 const ESTADOS: { id: "todos" | EstadoExCliente; label: string }[] = [
   { id: "todos", label: "Todos" },
@@ -33,6 +34,62 @@ function chipEstado(estado: EstadoExCliente) {
 
 function puedeDarDeBaja(estado: EstadoExCliente) {
   return estado === "cobro" || estado === "acuerdo" || estado === "pausado";
+}
+
+function EfectivoFila({ id, nombre, saldo }: { id: string; nombre: string; saldo: number }) {
+  const [abierto, setAbierto] = useState(false);
+
+  if (!abierto) {
+    return (
+      <button
+        type="button"
+        onClick={() => setAbierto(true)}
+        className="rounded-lg bg-ink px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black"
+      >
+        Efectivo
+      </button>
+    );
+  }
+
+  return (
+    <form action={registrarEfectivoExCliente} className="flex min-w-[14rem] flex-col gap-2">
+      <input type="hidden" name="id" value={id} />
+      <p className="text-xs text-muted">
+        Efectivo de {nombre}. Saldo {saldo.toLocaleString("es-PA", { style: "currency", currency: "USD" })}.
+      </p>
+      <input
+        name="monto"
+        type="number"
+        required
+        min={0.01}
+        step="0.01"
+        placeholder="Monto"
+        className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm tabular-nums text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
+      />
+      <input
+        name="fecha"
+        type="date"
+        required
+        defaultValue={hoyPanama()}
+        className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-ink ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-ink/20"
+      />
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          className="rounded-lg bg-ink px-3 py-1.5 text-xs font-medium text-white hover:bg-black"
+        >
+          Registrar
+        </button>
+        <button
+          type="button"
+          onClick={() => setAbierto(false)}
+          className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted ring-1 ring-line hover:bg-surface-2"
+        >
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
 }
 
 function BajaFila({ id, nombre }: { id: string; nombre: string }) {
@@ -267,7 +324,12 @@ export function ListaExClientes({
                   </td>
                   <td className="px-4 py-2.5">
                     {puedeDarDeBaja(f.estado) ? (
-                      <BajaFila id={f.id} nombre={f.nombre} />
+                      <div className="flex flex-col items-start gap-2">
+                        {f.saldo > 0.009 && (
+                          <EfectivoFila id={f.id} nombre={f.nombre} saldo={f.saldo} />
+                        )}
+                        <BajaFila id={f.id} nombre={f.nombre} />
+                      </div>
                     ) : (
                       <span className="text-xs text-muted">—</span>
                     )}
