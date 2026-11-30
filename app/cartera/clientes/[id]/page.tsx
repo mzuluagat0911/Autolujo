@@ -4,6 +4,10 @@ import { PageHeader, Money, StatusChip, EmptyState } from "@/components/kit";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { etiquetaGenero } from "@/lib/cartera/tratamiento";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
+import { hoyPanama } from "@/lib/cartera/fecha";
+import { esEstadoPausa } from "@/lib/cartera/pausa-productiva";
+import { MOTIVOS_PRESTAMO, carrosParaPrestar, prestamosAbiertosDelCliente } from "@/lib/cartera/prestamo";
+import { PrestamoPanel } from "../prestamo-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -34,8 +38,8 @@ function notasDeAlta(notas: string | null): { referencias: string | null; licenc
   };
 }
 type Contrato = {
-  id: string; estado: string; letra_diaria: number;
-  vehiculo: { numero: string; empresa: { codigo: string; nombre: string } | null } | null;
+  id: string; estado: string; letra_diaria: number; cobra_domingo: boolean | null;
+  vehiculo: { id: string; numero: string; estado: string; empresa: { codigo: string; nombre: string } | null } | null;
 };
 type Pago = {
   id: string; fecha: string | null; pagado_at: string | null; monto: number;
@@ -81,11 +85,22 @@ export default async function ClienteDetallePage({ params }: { params: Promise<{
   const numeroLicencia = extra?.numero_licencia ?? deNotas.licencia;
   const provincia = extra?.provincia ?? null;
 
-  const { data: contratosData } = await sb
-    .from("contratos")
-    .select("id, estado, letra_diaria, vehiculo:vehiculos(numero, empresa:empresas(codigo, nombre))")
-    .eq("cliente_id", id);
+  const [{ data: contratosData }, prestamos, carrosLibres] = await Promise.all([
+    sb
+      .from("contratos")
+      .select("id, estado, letra_diaria, cobra_domingo, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo, nombre))")
+      .eq("cliente_id", id),
+    prestamosAbiertosDelCliente(id),
+    carrosParaPrestar(),
+  ]);
   const contratos = (contratosData ?? []) as unknown as Contrato[];
+  const prestamoIds = new Set(prestamos.map((p) => p.prestamoId));
+  const comprasActivas = contratos.filter((c) => c.estado === "activo" && !prestamoIds.has(c.id));
+  const abierto = prestamos[0] ?? null;
+  const contratoAbierto = abierto ? contratos.find((c) => c.id === abierto.prestamoId) : null;
+  const propioAbierto = abierto ? contratos.find((c) => c.id === abierto.originalId) : null;
+  const nombrePrestado = etiquetaCarroUi(contratoAbierto?.vehiculo?.empresa?.codigo, contratoAbierto?.vehiculo?.numero);
+  const nombrePropio = etiquetaCarroUi(propioAbierto?.vehiculo?.empresa?.codigo, propioAbierto?.vehiculo?.numero);
   const contratoIds = contratos.map((c) => c.id);
 
   // Saldo por contrato
@@ -168,6 +183,42 @@ export default async function ClienteDetallePage({ params }: { params: Promise<{
 
       {/* Contratos del cliente */}
       <h2 className="mt-8 text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Contratos</h2>
+      {(abierto || comprasActivas.length > 0) && (
+        <PrestamoPanel
+          clienteId={id}
+          fechaHoy={hoyPanama()}
+          contratos={comprasActivas.map((c) => ({
+            value: c.id,
+            label: etiquetaCarroUi(c.vehiculo?.empresa?.codigo, c.vehiculo?.numero),
+          }))}
+          propioUnico={
+            comprasActivas.length === 1
+              ? etiquetaCarroUi(comprasActivas[0].vehiculo?.empresa?.codigo, comprasActivas[0].vehiculo?.numero)
+              : null
+          }
+          carros={carrosLibres.map((c) => ({ value: c.id, label: c.label }))}
+          motivos={MOTIVOS_PRESTAMO.map((m) => ({ value: m.value, label: m.label }))}
+          letraInicial={String(comprasActivas[0]?.letra_diaria ?? "")}
+          cobraDomingo={comprasActivas[0]?.cobra_domingo !== false}
+          enTaller={comprasActivas.length === 1 && esEstadoPausa(comprasActivas[0].vehiculo?.estado)}
+          motivoActual={
+            comprasActivas.length === 1 && esEstadoPausa(comprasActivas[0].vehiculo?.estado)
+              ? comprasActivas[0].vehiculo!.estado
+              : "mecanica"
+          }
+          abierto={
+            abierto
+              ? {
+                  prestamoId: abierto.prestamoId,
+                  carroPrestado: nombrePrestado,
+                  carroPropio: nombrePropio,
+                  letra: `$${Number(contratoAbierto?.letra_diaria ?? 0).toFixed(2)}`,
+                  sigueEnTaller: !abierto.pausaDelPrestamo,
+                }
+              : null
+          }
+        />
+      )}
       {contratos.length === 0 ? (
         <div className="mt-3">
           <EmptyState title="Sin contratos" hint="Cuando se asigne un carro, el contrato aparecerá aquí." />
@@ -178,7 +229,10 @@ export default async function ClienteDetallePage({ params }: { params: Promise<{
           <div key={c.id} className="rounded-xl bg-surface p-4 ring-1 ring-line">
             <div className="flex items-center justify-between">
               <span className="font-semibold">{etiquetaCarroUi(c.vehiculo?.empresa?.codigo ?? null, c.vehiculo?.numero ?? "—")}</span>
-              <StatusChip tone={estadoContratoTone(c.estado)}>{c.estado}</StatusChip>
+              <span className="flex items-center gap-2">
+                {prestamoIds.has(c.id) && <StatusChip tone="warn">Préstamo</StatusChip>}
+                <StatusChip tone={estadoContratoTone(c.estado)}>{c.estado}</StatusChip>
+              </span>
             </div>
             <p className="mt-1 text-xs text-muted">{c.vehiculo?.empresa?.nombre ?? "—"} · letra <Money amount={Number(c.letra_diaria)} /></p>
             <p className="mt-2 text-sm">Saldo: <span className="font-semibold tabular-nums"><Money amount={saldoMap.get(c.id) ?? 0} /></span></p>
@@ -189,12 +243,18 @@ export default async function ClienteDetallePage({ params }: { params: Promise<{
               >
                 Ver contrato
               </Link>
-              <a
-                href={`/cartera/clientes/${id}/contrato/${c.id}`}
-                className="inline-flex rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:bg-black"
-              >
-                Descargar Word
-              </a>
+              {prestamoIds.has(c.id) ? (
+                <span className="inline-flex items-center text-xs text-muted">
+                  Para devolverlo, usá el recuadro de arriba.
+                </span>
+              ) : (
+                <a
+                  href={`/cartera/clientes/${id}/contrato/${c.id}`}
+                  className="inline-flex rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:bg-black"
+                >
+                  Descargar Word
+                </a>
+              )}
               <a
                 href={`/cartera/clientes/${id}/contrato/${c.id}/extracto`}
                 className="inline-flex rounded-lg bg-white px-3 py-2 text-sm font-medium text-ink ring-1 ring-line transition hover:bg-surface-2"
