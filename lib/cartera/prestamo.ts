@@ -87,6 +87,54 @@ export async function prestamosAbiertosDelCliente(clienteId: string): Promise<Pr
   return abiertos;
 }
 
+export type VinculoPrestamo = {
+  rol: "original" | "prestamo";
+  otroId: string;
+};
+
+/** Contratos de un préstamo abierto, por el id del anterior y por el del prestado. */
+export async function mapaPrestamosAbiertos(): Promise<Map<string, VinculoPrestamo>> {
+  const out = new Map<string, VinculoPrestamo>();
+  const sb = createServerSupabase();
+  let eventos: { detalle: string }[] = [];
+  try {
+    eventos = await eventosPrestamo(sb);
+  } catch {
+    return out;
+  }
+  const cerrados = new Set(
+    eventos
+      .map((e) => e.detalle.match(/^prestamo-cerrado:([0-9a-f-]{36})$/i)?.[1])
+      .filter((id): id is string => Boolean(id)),
+  );
+  const candidatos: { originalId: string; prestamoId: string }[] = [];
+  for (const e of eventos) {
+    const parsed = parsePrestamoAbierto(e.detalle);
+    if (!parsed || cerrados.has(parsed.prestamoId)) continue;
+    candidatos.push(parsed);
+  }
+  if (candidatos.length === 0) return out;
+  const ids = [...new Set(candidatos.map((c) => c.prestamoId))];
+  const { data, error } = await sb.from("contratos").select("id, estado").in("id", ids);
+  if (error) return out;
+  const activos = new Set(
+    ((data ?? []) as { id: string; estado: string }[])
+      .filter((c) => c.estado === "activo")
+      .map((c) => c.id),
+  );
+  for (const c of candidatos) {
+    if (!activos.has(c.prestamoId)) continue;
+    out.set(c.originalId, { rol: "original", otroId: c.prestamoId });
+    out.set(c.prestamoId, { rol: "prestamo", otroId: c.originalId });
+  }
+  return out;
+}
+
+export async function vinculoPrestamoDe(contratoId: string): Promise<VinculoPrestamo | null> {
+  const mapa = await mapaPrestamosAbiertos();
+  return mapa.get(contratoId) ?? null;
+}
+
 async function apuntarChat(sb: Sb, clienteId: string, contratoId: string, vehiculoId: string, numero: string) {
   await sb
     .from("conversaciones")

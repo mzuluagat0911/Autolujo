@@ -1,5 +1,7 @@
 // Carro en chapistería, mantenimiento o colisión: desde la fecha de ingreso
 // no corre letra diaria ni acuerdo diario. El saldo que ya debía sí se cobra.
+// Excepción: si ese carro tiene un préstamo abierto, la letra sigue pausada
+// y los acuerdos de pago pendientes sí se cobran.
 // Al volver a productivo (cualquier otro estado) la letra del día vuelve.
 
 import { cupoAlQuedarActivo } from "./cliente-telefono";
@@ -146,7 +148,8 @@ export function pausaVigente(pausa: PausaAbierta | null | undefined, fecha: stri
 }
 
 /**
- * Mientras la pausa está vigente: acuerdo del día en cero.
+ * Mientras la pausa está vigente: acuerdo del día en cero,
+ * salvo `conservarAcuerdo` (préstamo abierto: la letra para, el acuerdo sigue).
  * Entre semana la letra de hoy tampoco corre (`diaLibre`).
  * El domingo no se marca día libre: eso achicaría la tajada al balde entero.
  * El saldo anterior (letras ya cargadas, domingo, recargos) no se toca.
@@ -157,13 +160,16 @@ export function ajustarCobroPausa<T extends {
   faltaAcuerdo: number;
   hoy: string;
   terminos?: TerminosCuota;
-}>(entrada: T, pausa: PausaAbierta | null | undefined): T {
+}>(
+  entrada: T,
+  pausa: PausaAbierta | null | undefined,
+  opts?: { conservarAcuerdo?: boolean },
+): T {
   if (!pausaVigente(pausa, entrada.hoy)) return entrada;
   return {
     ...entrada,
     diaLibre: Boolean(entrada.diaLibre) || correLetraNueva(entrada.terminos, entrada.hoy),
-    acuerdoHoy: 0,
-    faltaAcuerdo: 0,
+    ...(opts?.conservarAcuerdo ? {} : { acuerdoHoy: 0, faltaAcuerdo: 0 }),
   };
 }
 

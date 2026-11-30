@@ -93,6 +93,9 @@ export function PrestamoPanel(props: {
           <span className="font-semibold tabular-nums">{props.abierto.letra}</span> por día. El carro propio es{" "}
           {props.abierto.carroPropio}.
         </p>
+        <p className="mt-2 text-sm text-ink">
+          {props.abierto.carroPropio} no cobra letra diaria. Sus acuerdos de pago pendientes sí se siguen cobrando, aparte de la letra del prestado.
+        </p>
         <DevolverPrestamo
           clienteId={props.clienteId}
           prestamoId={props.abierto.prestamoId}

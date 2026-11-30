@@ -36,6 +36,9 @@
 // hasta el día anterior a la activación: no corre letra diaria ni acuerdo
 // diario. El día de activación vuelve a productivo. Sin esa fecha, sigue
 // en pausa. El TOTAL mientras tanto es el saldo que ya debía.
+// Si ese carro tiene un préstamo abierto, la letra diaria sigue pausada
+// y los acuerdos de pago pendientes sí entran a su TOTAL. Son dos deudas:
+// la letra del prestado y los acuerdos del anterior. No se suman.
 //
 // Árbol lun–sáb: tajada del domingo pasado si sigue abierta → recargo →
 // acuerdo del día → Recargo Cierre semana → letras atrasadas → letra de hoy

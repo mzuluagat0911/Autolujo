@@ -13,6 +13,11 @@
 //    El próximo domingo no se llena, salvo que el pago traiga ese rubro.
 //    Sábado: el sobrante no se adelanta solo.
 //
+// Préstamo abierto: el mismo árbol, el mismo orden. La letra del día (y la
+// de los días siguientes) es la del carro prestado. Acuerdo, domingo, recargo,
+// letras atrasadas y abono siguen en el carro anterior. Un comprobante se
+// parte en dos pagos para que cada peso baje el contrato que corresponde.
+//
 // Domingo, si un acuerdo de pago todavía cobra ese día:
 // 1) Ese acuerdo, antes que la letra atrasada. La tajada del contrato queda en $0.
 // 2) Letra atrasada. No se abre letra nueva.
@@ -37,6 +42,7 @@ import { soltarPaqueteDomingos } from "./domingos-aplazados";
 import { devolucionDeVehiculo, devolucionVigente } from "./devolucion";
 import { inactivacionDeVehiculo, inactivacionVigente } from "./inactivo";
 import { pausaDeVehiculo, pausaVigente } from "./pausa-productiva";
+import { vinculoPrestamoDe } from "./prestamo";
 import { diaSemana, fechaContable, hoyPanama, pasoCorte, esPagoPuntual, esDomingo, domingoDelCiclo, rangoDiaPanama } from "./fecha";
 import { tajadaDomingoQueFalta } from "./cifras";
 import { atrasoAcuerdoPorContrato, pagoHoyContrato } from "./pagos-dia";
@@ -975,6 +981,102 @@ async function tajadaDomingoAbierta(
   };
 }
 
+function esLetraDePrestamo(a: AsignacionPago): boolean {
+  return a.tipo === "cuenta_diaria";
+}
+
+/** Un comprobante, dos contratos. La letra queda en el prestado; lo demás en el anterior. */
+async function partirMontoPrestamo(
+  sb: ReturnType<typeof createServerSupabase>,
+  pagoId: string,
+  prestamoId: string,
+  originalId: string,
+  resultado: ResultadoPago,
+): Promise<{
+  pagoLetraId: string;
+  pagoRestoId: string | null;
+  asigsLetra: AsignacionPago[];
+  asigsResto: AsignacionPago[];
+} | null> {
+  const { data: fila, error } = await sb.from("pagos").select("*").eq("id", pagoId).maybeSingle();
+  if (error || !fila) return null;
+  const base = fila as Record<string, unknown>;
+  const monto = Number(base.monto) || 0;
+  const asigsLetra = resultado.asignaciones.filter(esLetraDePrestamo);
+  const asigsResto = resultado.asignaciones.filter((a) => !esLetraDePrestamo(a));
+  const sumaLetra = r2(asigsLetra.reduce((s, a) => s + a.aplicado, 0));
+  const sumaResto = r2(asigsResto.reduce((s, a) => s + a.aplicado, 0));
+  const sobrante = r2(resultado.sobrante);
+  const hueco = r2(Math.max(monto - sumaLetra - sumaResto - sobrante, 0));
+  const montoLetra = r2(sumaLetra + sobrante + hueco);
+  const montoResto = sumaResto;
+  const payloadLetra: ResultadoPago = {
+    asignaciones: asigsLetra,
+    sobrante: r2(sobrante + hueco),
+    totalAplicado: sumaLetra,
+  };
+  const payloadResto: ResultadoPago = { asignaciones: asigsResto, sobrante: 0, totalAplicado: sumaResto };
+  const nota = "Mismo comprobante partido por el préstamo. La letra queda en el carro prestado y lo demás en el carro anterior.";
+
+  async function crear(contratoDestino: string, montoParte: number, payload: ResultadoPago): Promise<string | null> {
+    const { id: _id, created_at: _creado, movimiento_extracto_id: _mov, ...resto } = base;
+    const { data, error: insErr } = await sb
+      .from("pagos")
+      .insert({
+        ...resto,
+        contrato_id: contratoDestino,
+        monto: montoParte,
+        asignaciones: payload,
+        movimiento_extracto_id: null,
+        notas: [base.notas, nota].filter(Boolean).join(" "),
+      })
+      .select("id")
+      .single();
+    if (insErr || !data) {
+      console.error("[aplicar-pago] parte préstamo", insErr?.message);
+      return null;
+    }
+    return (data as { id: string }).id;
+  }
+
+  if (montoResto <= 0.009) {
+    const { error: upErr } = await sb
+      .from("pagos")
+      .update({ contrato_id: prestamoId, monto: montoLetra, asignaciones: payloadLetra })
+      .eq("id", pagoId);
+    if (upErr) return null;
+    return { pagoLetraId: pagoId, pagoRestoId: null, asigsLetra, asigsResto };
+  }
+  if (montoLetra <= 0.009) {
+    const { error: upErr } = await sb
+      .from("pagos")
+      .update({ contrato_id: originalId, monto: montoResto, asignaciones: payloadResto })
+      .eq("id", pagoId);
+    if (upErr) return null;
+    return { pagoLetraId: pagoId, pagoRestoId: pagoId, asigsLetra, asigsResto };
+  }
+
+  const anclaEsPrestamo = String(base.contrato_id) === prestamoId;
+  if (anclaEsPrestamo) {
+    const otro = await crear(originalId, montoResto, payloadResto);
+    if (!otro) return null;
+    const { error: upErr } = await sb
+      .from("pagos")
+      .update({ monto: montoLetra, asignaciones: payloadLetra })
+      .eq("id", pagoId);
+    if (upErr) return null;
+    return { pagoLetraId: pagoId, pagoRestoId: otro, asigsLetra, asigsResto };
+  }
+  const otro = await crear(prestamoId, montoLetra, payloadLetra);
+  if (!otro) return null;
+  const { error: upErr } = await sb
+    .from("pagos")
+    .update({ monto: montoResto, asignaciones: payloadResto })
+    .eq("id", pagoId);
+  if (upErr) return null;
+  return { pagoLetraId: otro, pagoRestoId: pagoId, asigsLetra, asigsResto };
+}
+
 /**
  * Parte un pago que YA cuenta (conciliado o manual) y baja el saldo del arreglo.
  * Idempotente: si ya tiene `asignaciones`, no vuelve a tocar los acuerdos.
@@ -1058,7 +1160,11 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
   }
 
   const fecha = fechaContable(pago.pagado_at);
-  const contratoId = pago.contrato_id;
+  const anclaId = pago.contrato_id;
+  const vinculoPago = await vinculoPrestamoDe(anclaId);
+  const prestamoId =
+    vinculoPago?.rol === "prestamo" ? anclaId : vinculoPago?.rol === "original" ? vinculoPago.otroId : null;
+  const contratoId = vinculoPago?.rol === "prestamo" ? vinculoPago.otroId : anclaId;
   const monto = Number(pago.monto) || 0;
 
   let acuerdosData: unknown[] | null = null;
@@ -1114,6 +1220,9 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
   const enPausa = pausaVigente(pausa, fecha);
   const devuelto = devolucionVigente(devolucion, fecha);
   const inactivo = inactivacionVigente(inactivacion, fecha);
+  // En taller el acuerdo se apaga. Con préstamo abierto, el del carro anterior sigue.
+  const acuerdoSigue = enPausa && (await vinculoPrestamoDe(contratoId))?.rol === "original";
+  const pausaAcuerdo = enPausa && !acuerdoSigue;
   const iniLetra = contratoRow?.fecha_inicio_letra?.trim() ?? "";
   const letraNoEmpieza = Boolean(iniLetra && fecha < iniLetra);
   const acuerdos = (acuerdosData ?? []) as AcuerdoActivo[];
@@ -1134,7 +1243,7 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
   const estePuntual = esPagoPuntual(pago.pagado_at, fecha);
   const pagadoPuntualAntes = Math.max((pagado.pagadoPuntual ?? 0) - (estePuntual ? monto : 0), 0);
   let atrasoAcuerdo = 0;
-  if (!enPausa && acuerdos.length > 0) {
+  if (!pausaAcuerdo && acuerdos.length > 0) {
     const mapaAtraso = await atrasoAcuerdoPorContrato(fecha, new Map([[contratoId, acuerdos]]));
     atrasoAcuerdo = mapaAtraso.get(contratoId) ?? 0;
   }
@@ -1142,7 +1251,7 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
   const acuerdosDePago = acuerdos.filter((a) => !esAbonoInicial(a));
   const abonoPlan = enPausa ? null : planAbonoInicial(acuerdos);
   const abonoHoy = abonoPlan ? cuotaAcuerdoHoy(abonoPlan, fecha) : 0;
-  const planCobro = enPausa ? null : planQueCobra(acuerdosDePago);
+  const planCobro = pausaAcuerdo ? null : planQueCobra(acuerdosDePago);
   const acuerdoHoy = planCobro ? programadoAcuerdoDe(acuerdos, fecha, atrasoAcuerdo) : 0;
   let preferencia: string | null = null;
   {
@@ -1155,6 +1264,23 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
   const cobraAcuerdoHoy = !preferencia || preferencia === "acuerdo";
   const hoyEsDomingo = esDomingo(fecha);
   const letraDiaria = Math.max(Number(terminos.letra_diaria) || 0, 0);
+  let letraPrestamo = 0;
+  let letraHoyPrestamo = 0;
+  let inicioPrestamo = "";
+  if (prestamoId) {
+    const pr = await sb
+      .from("contratos")
+      .select("letra_diaria, descuento_puntual, cobra_domingo, cuota_domingo, fecha_inicio_letra")
+      .eq("id", prestamoId)
+      .maybeSingle();
+    const row = pr.data as (TerminosCuota & { fecha_inicio_letra?: string | null }) | null;
+    if (row) {
+      letraPrestamo = Math.max(Number(row.letra_diaria) || 0, 0);
+      inicioPrestamo = row.fecha_inicio_letra?.trim() ?? "";
+      letraHoyPrestamo = cuotaDeFecha(row, fecha);
+    }
+  }
+  const pausaAdelanto = enPausa && !prestamoId;
   const domingoAbierto = await tajadaDomingoAbierta(
     contratoId,
     fecha,
@@ -1242,7 +1368,7 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
       pendienteAnterior: atrasoLetra,
       recargoHoy: letraSinRecargo.recargoHoy,
       cierreHoy: letraSinCierre.cierreHoy,
-      cuotaHoy: letraSinRecargo.cuotaHoy,
+      cuotaHoy: prestamoId ? letraHoyPrestamo : letraSinRecargo.cuotaHoy,
       domingoHoy,
     },
     otras,
@@ -1286,9 +1412,9 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
       sobrante: resultado.sobrante,
       ya: resultado.asignaciones,
       acuerdos: acuerdosDePago,
-      letra: letraAdelantoDom,
+      letra: prestamoId ? letraPrestamo : letraAdelantoDom,
       desde: fecha,
-      letraDesde: iniLetra || null,
+      letraDesde: prestamoId ? (inicioPrestamo || null) : (iniLetra || null),
       bucketNeto: domingoAbierto.bucketNeto,
       adelantarDomingo: pago.rubro === "domingo" && !pausaDomingo,
     });
@@ -1324,16 +1450,16 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
         a.id === plan.id ? { ...a, saldo: r2(Number(a.saldo) - ya - toma) } : a,
       );
       // Rubro acuerdo: nunca abre letra antes de fecha_inicio_letra.
-      const cola = resto > 0.009 && !enPausa
+      const cola = resto > 0.009 && !pausaAdelanto
         ? adelantarDias({
             sobrante: resto,
             acuerdos: restantes,
             abono: abonoPlan,
-            letra: letraNoEmpieza ? 0 : letraDiaria,
+            letra: prestamoId ? letraPrestamo : (letraNoEmpieza ? 0 : letraDiaria),
             desde: fecha,
-            letraDesde: iniLetra || null,
+            letraDesde: prestamoId ? (inicioPrestamo || null) : (iniLetra || null),
           })
-        : { asignaciones: [] as AsignacionPago[], sobrante: enPausa ? resto : 0, aplicado: 0 };
+        : { asignaciones: [] as AsignacionPago[], sobrante: pausaAdelanto ? resto : 0, aplicado: 0 };
       resultado = {
         asignaciones: [
           ...resultado.asignaciones,
@@ -1357,19 +1483,19 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
     pago.rubro !== "cuenta"
   ) {
     // Sábado sin decisión del equipo: no se asume letra ni domingo.
-  } else if (resultado.sobrante > 0.009 && !enPausa) {
+  } else if (resultado.sobrante > 0.009 && !pausaAdelanto) {
     // Si la letra aún no empieza, el sobrante NO abre letras futuras
     // (G48 / KW 111: reaplicar un alta convertía el abono en cuenta adelantada).
     // Solo con rubro "cuenta" el equipo pide adelantar a propósito.
     const letraAdelanto =
-      letraNoEmpieza && pago.rubro !== "cuenta" ? 0 : letraDiaria;
+      prestamoId ? letraPrestamo : (letraNoEmpieza && pago.rubro !== "cuenta" ? 0 : letraDiaria);
     const adelanto = adelantarDias({
       sobrante: resultado.sobrante,
       acuerdos: acuerdosDePago,
       abono: abonoPlan,
       letra: letraAdelanto,
       desde: fecha,
-      letraDesde: iniLetra || null,
+      letraDesde: prestamoId ? (inicioPrestamo || null) : (iniLetra || null),
     });
     if (adelanto.aplicado > 0.009) {
       resultado = {
@@ -1386,19 +1512,35 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
     totalAplicado: resultado.totalAplicado,
   };
 
-  const { error: errUp } = await sb
-    .from("pagos")
-    .update({ asignaciones: payload })
-    .eq("id", pagoId);
-  if (errUp && /asignaciones/i.test(errUp.message)) {
-    const extra = `Aplicación: ${JSON.stringify(payload)}`;
-    await sb
+  let pagoLetraId = pagoId;
+  let pagoRestoId: string | null = pagoId;
+  let asigsLetra = resultado.asignaciones;
+  let asigsResto = resultado.asignaciones;
+  if (prestamoId) {
+    const partes = await partirMontoPrestamo(sb, pagoId, prestamoId, contratoId, resultado);
+    if (!partes) {
+      console.error("[aplicar-pago] no pude partir el préstamo", pagoId);
+      return resultado;
+    }
+    pagoLetraId = partes.pagoLetraId;
+    pagoRestoId = partes.pagoRestoId;
+    asigsLetra = partes.asigsLetra;
+    asigsResto = partes.asigsResto;
+  } else {
+    const { error: errUp } = await sb
       .from("pagos")
-      .update({ notas: [pago.notas, extra].filter(Boolean).join(" ") })
+      .update({ asignaciones: payload })
       .eq("id", pagoId);
-  } else if (errUp) {
-    console.error("[aplicar-pago] no pude guardar asignaciones", errUp.message);
-    return resultado;
+    if (errUp && /asignaciones/i.test(errUp.message)) {
+      const extra = `Aplicación: ${JSON.stringify(payload)}`;
+      await sb
+        .from("pagos")
+        .update({ notas: [pago.notas, extra].filter(Boolean).join(" ") })
+        .eq("id", pagoId);
+    } else if (errUp) {
+      console.error("[aplicar-pago] no pude guardar asignaciones", errUp.message);
+      return resultado;
+    }
   }
 
   const abonoPorPlan = new Map<string, number>();
@@ -1425,28 +1567,30 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
     }
   }
 
-  const espejo = await asegurarCargosAcuerdoDelPago({
-    contratoId,
-    pagoId,
-    fecha,
-    asignaciones: resultado.asignaciones,
-  });
-  if (!espejo.ok) console.error("[aplicar-pago] cargo acuerdo:", espejo.error);
-  await asegurarCargoRecargoDelPago({
-    contratoId,
-    pagoId,
-    fecha,
-    asignaciones: resultado.asignaciones,
-  });
-  await asegurarCargosConceptoDelPago({
-    contratoId,
-    pagoId,
-    fecha,
-    asignaciones: resultado.asignaciones,
-  });
+  if (pagoRestoId) {
+    const espejo = await asegurarCargosAcuerdoDelPago({
+      contratoId,
+      pagoId: pagoRestoId,
+      fecha,
+      asignaciones: asigsResto,
+    });
+    if (!espejo.ok) console.error("[aplicar-pago] cargo acuerdo:", espejo.error);
+    await asegurarCargoRecargoDelPago({
+      contratoId,
+      pagoId: pagoRestoId,
+      fecha,
+      asignaciones: asigsResto,
+    });
+    await asegurarCargosConceptoDelPago({
+      contratoId,
+      pagoId: pagoRestoId,
+      fecha,
+      asignaciones: asigsResto,
+    });
+  }
   await asegurarLetraAdelantada({
-    contratoId,
-    asignaciones: resultado.asignaciones,
+    contratoId: prestamoId ?? contratoId,
+    asignaciones: asigsLetra,
     permitirFuturo: pago.rubro === "cuenta",
   });
 
@@ -1457,7 +1601,7 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
     const ids = await idsVehiculoYCliente(contratoId);
     await asegurarCargoSalida({
       contratoId,
-      pagoId,
+      pagoId: pagoRestoId ?? pagoId,
       dest,
       monto: interior,
       fecha,
@@ -1466,7 +1610,7 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
       contratoId,
       vehiculoId: ids.vehiculoId,
       clienteId: pago.cliente_id ?? ids.clienteId,
-      pagoId,
+      pagoId: pagoRestoId ?? pagoId,
       dest,
       monto: interior,
       fecha,
@@ -1480,6 +1624,11 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
   await sincronizarSaldoExClientePorContrato(contratoId).catch((e) =>
     console.error("[aplicar-pago] sync ex cliente", e),
   );
+  if (prestamoId && prestamoId !== contratoId) {
+    await sincronizarSaldoExClientePorContrato(prestamoId).catch((e) =>
+      console.error("[aplicar-pago] sync ex cliente prestamo", e),
+    );
+  }
   return resultado;
 }
 

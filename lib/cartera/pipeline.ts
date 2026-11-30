@@ -13,6 +13,8 @@ import { pagosRecientesContrato } from "@/lib/cartera/pagos-dia";
 import { normalizarTelefono, esTelefonoCanonico } from "@/lib/cartera/telefono";
 import { textoComoSeAplico } from "./aplicar-pago";
 import { cobroHoyContrato, MARCA_EXCEDENTE_SIN_CONCEPTO } from "./cobro-hoy";
+import { etiquetaCarroUi } from "./empresa";
+import { vinculoPrestamoDe } from "./prestamo";
 import { validarComprobante, resumirAlertas, FRASE_PEDIR_CONFIRMACION, MARCA_REVISION_DOS_PAGOS, type Veredicto } from "@/lib/cartera/comprobante-validacion";
 import { carroCompatibleConChat } from "@/lib/cartera/cruce";
 import { observarImagenComprobante } from "./aprendizaje-datos";
@@ -277,6 +279,8 @@ export async function resumenContrato(contratoId: string): Promise<string | null
   // Misma cifra que el WhatsApp / extracto (NO usar est.totalHoy a pelo).
   const cobro = await cobroHoyContrato(est);
   const pausaAbono = cobro.domingoPausa === "abono";
+  const vinculo = await vinculoPrestamoDe(contratoId);
+  const acuerdosDelPrestamo = vinculo?.rol === "original";
 
   const lineas = [
     `FECHA Y HORA REALES (Panamá). Úsalas; NUNCA supongas otro día ni otra hora:`,
@@ -334,14 +338,16 @@ export async function resumenContrato(contratoId: string): Promise<string | null
       : "ninguno hoy";
     lineas.push(
       ``,
-      `RESUMEN DE LA CUENTA (para "cuánto debo hoy" cobra EXACTAMENTE el total de abajo; no lo recalcules):`,
-      `- TOTAL A PAGAR HOY: ${m(cobro.totalCobrarHoy)}. Este es el único monto a cobrar (misma cifra del extracto WhatsApp).${!esDomingo(hoyPanama()) ? " NO incluye el domingo (lun–sáb)." : letraEnDomingo ? ` HOY ES DOMINGO Y ESTE CONTRATO SÍ CORRE LA LETRA DIARIA (${m(est.letra)}). No tiene cuota de domingo. El TOTAL incluye esa letra. No la llames tajada.` : pausaAbono ? " HOY ES DOMINGO Y EL PAQUETE DE DOMINGOS SIGUE APLAZADO HASTA CUBRIR EL ABONO INICIAL. No hay tajada. El TOTAL es la letra atrasada y, si el desglose lo trae, el abono inicial. Llámalo abono inicial." : cobro.domingoPausado ? " HOY ES DOMINGO Y EL DOMINGO ESTÁ PAUSADO: el acuerdo de adelante todavía cobra ese día. El TOTAL es ese acuerdo y la letra atrasada. La tajada del contrato es $0. No la sumes. Cuando ese acuerdo ya no cobre el domingo, la tajada vuelve." : " HOY ES DOMINGO: cobra la tajada del domingo, la letra atrasada, un acuerdo atrasado o un acuerdo de domingo. La cuota diaria del acuerdo no entra. Si no hay nada de eso, el total es $0."} NO le sumes la tarifa diaria ni el atraso otra vez.`,
+      `RESUMEN DE LA CUENTA (para "cuánto debo hoy" ${vinculo ? "dile las dos deudas del bloque PRÉSTAMO ABIERTO; no las sumes" : "cobra EXACTAMENTE el total de abajo; no lo recalcules"}):`,
+      `- TOTAL A PAGAR HOY: ${m(cobro.totalCobrarHoy)}. ${vinculo ? "Este es el monto de ESTE carro (misma cifra de su extracto). Más abajo hay otra deuda: no la sumes aquí." : "Este es el único monto a cobrar (misma cifra del extracto WhatsApp)."}${!esDomingo(hoyPanama()) ? " NO incluye el domingo (lun–sáb)." : letraEnDomingo ? ` HOY ES DOMINGO Y ESTE CONTRATO SÍ CORRE LA LETRA DIARIA (${m(est.letra)}). No tiene cuota de domingo. El TOTAL incluye esa letra. No la llames tajada.` : pausaAbono ? " HOY ES DOMINGO Y EL PAQUETE DE DOMINGOS SIGUE APLAZADO HASTA CUBRIR EL ABONO INICIAL. No hay tajada. El TOTAL es la letra atrasada y, si el desglose lo trae, el abono inicial. Llámalo abono inicial." : cobro.domingoPausado ? " HOY ES DOMINGO Y EL DOMINGO ESTÁ PAUSADO: el acuerdo de adelante todavía cobra ese día. El TOTAL es ese acuerdo y la letra atrasada. La tajada del contrato es $0. No la sumes. Cuando ese acuerdo ya no cobre el domingo, la tajada vuelve." : " HOY ES DOMINGO: cobra la tajada del domingo, la letra atrasada, un acuerdo atrasado o un acuerdo de domingo. La cuota diaria del acuerdo no entra. Si no hay nada de eso, el total es $0."} NO le sumes la tarifa diaria ni el atraso otra vez.`,
       ...(est.devuelto
         ? [`- CARRO DEVUELTO desde ${est.devueltoDesde ?? "la fecha de devolución"}. NO cobres letra diaria ni hables de la cuota de hoy. El TOTAL de arriba es el saldo que ya debía.`]
         : est.inactivo
           ? [`- CARRO INACTIVO desde ${est.inactivoDesde ?? "la fecha"}.${est.inactivoHasta ? ` El ${est.inactivoHasta} vuelve la letra.` : " Sin fecha de cobro: sigue sin letra hasta que la pongan o lo pasen a Activo."} NO cobres letra diaria ni hables de la cuota de hoy. El TOTAL de arriba es la deuda que ya tenía. Se sigue cobrando hasta que pague o hasta que el equipo archive el caso.`]
         : est.enTaller
-          ? [`- CARRO EN TALLER: ${est.tallerEtiqueta ?? "taller"} desde ${est.tallerDesde ?? "el ingreso"}.${est.tallerHasta ? ` Vuelve a productivo el ${est.tallerHasta}: ese día sí corre letra y acuerdo.` : " Sin fecha de activación: sigue así hasta que la pongan o lo pasen a Activo."} NO cobres letra diaria ni acuerdo diario. El TOTAL de arriba es solo el saldo que ya debía. No hables de la cuota de hoy.`]
+          ? acuerdosDelPrestamo
+            ? [`- CARRO ANTERIOR EN TALLER POR PRÉSTAMO: ${est.tallerEtiqueta ?? "taller"} desde ${est.tallerDesde ?? "el ingreso"}.${est.tallerHasta ? ` Vuelve a productivo el ${est.tallerHasta}: ese día sí corre la letra.` : " Sin fecha de activación: la letra sigue pausada."} NO cobres letra diaria. SÍ cobra los acuerdos de pago pendientes: lo que entra hoy ya está dentro del TOTAL. No pidas el saldo entero del plan.`]
+            : [`- CARRO EN TALLER: ${est.tallerEtiqueta ?? "taller"} desde ${est.tallerDesde ?? "el ingreso"}.${est.tallerHasta ? ` Vuelve a productivo el ${est.tallerHasta}: ese día sí corre letra y acuerdo.` : " Sin fecha de activación: sigue así hasta que la pongan o lo pasen a Activo."} NO cobres letra diaria ni acuerdo diario. El TOTAL de arriba es solo el saldo que ya debía. No hables de la cuota de hoy.`]
           : []),
       `- Desglose del extracto: ${cobro.desglose || "(sin líneas)"}.`,
       ...(cobro.lineas.some((l) => (l.reserva ?? 0) > 0.009)
@@ -405,6 +411,38 @@ export async function resumenContrato(contratoId: string): Promise<string | null
       `  saldo/total. Di "El saldo se lo confirmo en un momento" (sin decir "el sistema")`,
       `  y marca pasar_a_humano = true.`,
     );
+  }
+
+  if (vinculo) {
+    const otro = await estadoCuentaContrato(vinculo.otroId);
+    if (otro) {
+      const cobroOtro = await cobroHoyContrato(otro);
+      const este = etiquetaCarroUi(est.empresa, est.vehiculoNumero);
+      const nombreOtro = etiquetaCarroUi(otro.empresa, otro.vehiculoNumero);
+      if (vinculo.rol === "prestamo") {
+        lineas.push(
+          ``,
+          `PRÉSTAMO ABIERTO. ${este} es el carro prestado. ${nombreOtro} es el carro anterior y está en taller.`,
+          `- Hay DOS deudas. No las sumes y no armes un solo total.`,
+          `- DEUDA DE ESTE CARRO PRESTADO: ${m(cobro.totalCobrarHoy)}. Es el TOTAL A PAGAR HOY de arriba. Es la letra de ${este}.`,
+          cobroOtro.totalCobrarHoy > 0.009
+            ? `- DEUDA DEL CARRO ANTERIOR ${nombreOtro}: ${m(cobroOtro.totalCobrarHoy)}. No corre letra diaria. Eso es lo que hoy toca de sus acuerdos de pago pendientes${cobroOtro.desglose ? ` (${cobroOtro.desglose})` : ""}. Cóbralo aparte.`
+            : `- DEUDA DEL CARRO ANTERIOR ${nombreOtro}: hoy $0.00 de acuerdos. No cobres letra diaria de ese carro.${cobroOtro.acuerdoSaldo > 0.009 ? ` El plan sigue con saldo ${m(cobroOtro.acuerdoSaldo)}; menciónalo solo si pregunta y no lo sumes.` : ""}`,
+          `- Si pregunta cuánto debe, dile las dos cifras, cada una con su carro.`,
+          `- Un pago en este chat se parte con el mismo árbol de siempre. La letra del día es la de ${este}. El acuerdo, el domingo, el recargo y las letras atrasadas siguen en ${nombreOtro}. No cambies ese orden.`,
+        );
+      } else {
+        lineas.push(
+          ``,
+          `PRÉSTAMO ABIERTO. ${este} es el carro anterior, en taller. ${nombreOtro} es el carro prestado.`,
+          `- Hay DOS deudas. No las sumes y no armes un solo total.`,
+          `- DEUDA DE ESTE CARRO: ${m(cobro.totalCobrarHoy)}. Es el TOTAL A PAGAR HOY de arriba. No incluye letra diaria. Sí incluye los acuerdos de pago que tocan hoy.`,
+          `- DEUDA DEL CARRO PRESTADO ${nombreOtro}: ${m(cobroOtro.totalCobrarHoy)}. Es la letra de ese carro. Cóbrala aparte.`,
+          `- Si pregunta cuánto debe, dile las dos cifras, cada una con su carro.`,
+          `- Un pago en este chat se parte con el mismo árbol de siempre. La letra del día es la de ${nombreOtro}. El acuerdo, el domingo, el recargo y las letras atrasadas siguen en ${este}. No cambies ese orden.`,
+        );
+      }
+    }
   }
 
   // Mora fuerte: si debe muchas cuotas, el agente cobra con firmeza y cita la cláusula.
@@ -1335,12 +1373,16 @@ export async function procesarPagoComprobante(opts: {
   // ya está vinculada (por el teléfono del cliente, que sí es verificable), ese
   // vínculo manda; el carro del comprobante solo puede confirmarlo, no cambiarlo.
   // Excepción: "15" vs "G15" (mismo dígito, OCR sin prefijo) → NO contradice.
-  const contradice =
+  let contradice =
     chatVinculado &&
     porCarro.estado === "ok" &&
     conversacion.contrato_id != null &&
     porCarro.contratoId !== conversacion.contrato_id &&
     !ocrCompatibleConChat;
+  if (contradice && conversacion.contrato_id && porCarro.contratoId) {
+    const vinculoChat = await vinculoPrestamoDe(conversacion.contrato_id);
+    if (vinculoChat?.otroId === porCarro.contratoId) contradice = false;
+  }
 
   let resolucion: ResolucionCarro;
   let sugerenciaCarro: string | null = null;

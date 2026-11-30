@@ -28,6 +28,7 @@ import { planAbonoInicial, programadoAcuerdoDe, cuotaAcuerdoHoy, type AcuerdoAct
 import { ajustarCobroDevolucion, devolucionDeVehiculo, devolucionVigente, devolucionesAbiertas } from "./devolucion";
 import { ajustarCobroInactivo, inactivacionDeVehiculo, inactivacionVigente, inactivacionesAbiertas } from "./inactivo";
 import { ajustarCobroPausa, etiquetaPausa, pausaDeVehiculo, pausaVigente, pausasAbiertas } from "./pausa-productiva";
+import { mapaPrestamosAbiertos, vinculoPrestamoDe } from "./prestamo";
 import { correLetraNueva, cuotaDeFecha, esCumpleanos, tienePermanencia, type TerminosCuota } from "./cuota";
 import { tratamientoCliente } from "./tratamiento";
 import { enAlcanceCodigo, empresasAlcanceCodigos } from "./alcance";
@@ -789,11 +790,12 @@ export async function estadoCuentaContrato(contratoId: string): Promise<EstadoCu
   // Contrato cerrado (devuelto/finalizado/abandonado…): ya NO corre cuota diaria;
   // solo queda la deuda pendiente. Se trata como "día libre" permanente.
   const contratoCerrado = row.estado !== "activo";
-  const [pausa, devolucion, inactivacion, descuentoHoy] = await Promise.all([
+  const [pausa, devolucion, inactivacion, descuentoHoy, vinculo] = await Promise.all([
     pausaDeVehiculo(row.vehiculo?.id),
     devolucionDeVehiculo(row.vehiculo?.id),
     inactivacionDeVehiculo(row.vehiculo?.id),
     row.vehiculo?.id ? descuentoLetraDe(row.vehiculo.id, hoy) : Promise.resolve(0),
+    vinculoPrestamoDe(contratoId),
   ]);
   const devuelto = devolucionVigente(devolucion, hoy);
   const inactivo = inactivacionVigente(inactivacion, hoy);
@@ -818,7 +820,7 @@ export async function estadoCuentaContrato(contratoId: string): Promise<EstadoCu
     cargosFuturos: noLetraMap.get(contratoId)?.futuro ?? 0,
     cargosExtraEnSaldo: noLetraMap.get(contratoId)?.debido ?? 0,
     descuentoLetraHoy: descuentoHoy,
-  }, pausa), devolucion), inactivacion);
+  }, pausa, { conservarAcuerdo: vinculo?.rol === "original" }), devolucion), inactivacion);
   const cifrasBase = calcularCifras(entrada);
   const nac = row.cliente_id ? (await nacimientosDe([row.cliente_id])).get(row.cliente_id) ?? null : null;
   const cumple = evaluarCumple(row, nac, hoy, cifrasBase, entrada);
@@ -1324,6 +1326,7 @@ export async function armarEstadosAlcance(): Promise<EstadoCuenta[]> {
   ]);
 
   const atrasoMap = await atrasoAcuerdoPorContrato(hoy, acuerdosMap);
+  const prestamos = await mapaPrestamosAbiertos();
   const abonoPagadoHoy = await aplicadoAbonoInicialHoy(hoy);
   const descuentosHoy = await descuentosLetraDelDia(hoy);
 
@@ -1378,7 +1381,7 @@ export async function armarEstadosAlcance(): Promise<EstadoCuenta[]> {
       cargosFuturos: noLetraMap.get(c.id)?.futuro ?? 0,
       cargosExtraEnSaldo: noLetraMap.get(c.id)?.debido ?? 0,
       descuentoLetraHoy: descuentosHoy.get(c.vehiculo?.id ?? "") ?? 0,
-    }, pausa), devolucion), inactivacion);
+    }, pausa, { conservarAcuerdo: prestamos.get(c.id)?.rol === "original" }), devolucion), inactivacion);
     const cifrasBase = calcularCifras(entrada);
     const nac = c.cliente_id ? nacMap.get(c.cliente_id) ?? null : null;
     const cumple = evaluarCumple(c, nac, hoy, cifrasBase, entrada);
