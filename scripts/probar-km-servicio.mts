@@ -46,9 +46,12 @@ const soloGps = kmDesdeServicio({
 assert.equal(soloGps?.km, 6058);
 assert.equal(soloGps?.fuente, "gps");
 
-assert.equal(evaluarMarcaInforme(268984, 271000).estado, "pronto");
-assert.equal(evaluarMarcaInforme(148598, 153000).estado, "pronto");
-assert.equal(evaluarMarcaInforme(161570, 160000).estado, "vencido");
+function estadoDe(r: ReturnType<typeof evaluarMarcaInforme>): string {
+  return r === "usar_escala" ? r : r.estado;
+}
+assert.equal(estadoDe(evaluarMarcaInforme(268984, 271000)), "pronto");
+assert.equal(estadoDe(evaluarMarcaInforme(148598, 153000)), "pronto");
+assert.equal(estadoDe(evaluarMarcaInforme(161570, 160000)), "vencido");
 assert.equal(evaluarMarcaInforme(200000, 160000), "usar_escala");
 
 console.log("km-servicio ok");
