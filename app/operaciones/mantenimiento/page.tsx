@@ -63,14 +63,14 @@ export default async function MantenimientoPage() {
           <div className="mt-4">
             <EmptyState
               title="Aún no hay mantenimientos cargados"
-              hint="Carga la fecha del último mantenimiento por carro. El km lo aporta Diacor."
+              hint="Carga la fecha y el odómetro del último mantenimiento. El avance sale del GPS."
             />
           </div>
         ) : mant.items.length === 0 ? (
           <div className="mt-4">
             <EmptyState
               title="Sin datos de mantenimiento"
-              hint="Cuando cargues la fecha del último mantenimiento, sumamos el km de Diacor."
+              hint="Cuando cargues la fecha del último mantenimiento, restamos el odómetro del servicio."
             />
           </div>
         ) : (

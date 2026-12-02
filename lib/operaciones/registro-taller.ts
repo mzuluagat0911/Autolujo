@@ -76,6 +76,45 @@ export function precioListaKit(transmision: "manual" | "automatico"): number {
   return transmision === "manual" ? PRECIO_KIT_MANUAL : PRECIO_KIT_AUTO;
 }
 
+/** Al cerrar un kit, la próxima marca queda 60.000 km después, en la misma escala del tablero. */
+async function anclarKitHecho(
+  sb: ReturnType<typeof createServerSupabase>,
+  vehiculoId: string,
+  fecha: string,
+  km: number,
+) {
+  const { data } = await sb.from("vehiculos").select("km_actual").eq("id", vehiculoId).maybeSingle();
+  const actual = (data as { km_actual: number | null } | null)?.km_actual;
+  if (actual != null && Math.abs(km - Number(actual)) > 15_000) return;
+  const redondo = Math.round(km);
+  await sb
+    .from("vehiculo_eventos")
+    .delete()
+    .eq("vehiculo_id", vehiculoId)
+    .eq("origen", "informe")
+    .in("titulo", ["Próximo kit", "Tablero informe"]);
+  await sb.from("vehiculo_eventos").insert([
+    {
+      vehiculo_id: vehiculoId,
+      fecha,
+      tipo: "mantenimiento",
+      titulo: "Próximo kit",
+      km: redondo + 60_000,
+      detalle: "Siguiente marca: kit hecho + 60.000 km",
+      origen: "informe",
+    },
+    {
+      vehiculo_id: vehiculoId,
+      fecha,
+      tipo: "otro",
+      titulo: "Tablero informe",
+      km: redondo,
+      origen: "informe",
+    },
+  ]);
+  await sb.from("vehiculos").update({ km_actual: redondo }).eq("id", vehiculoId);
+}
+
 export async function guardarRegistroTaller(
   input: InputRegistroTaller,
 ): Promise<{ ok: true; id: string; msg: string; proximaFecha: string | null } | { ok: false; msg: string }> {
@@ -235,6 +274,7 @@ export async function guardarRegistroTaller(
         origen: input.origen ?? "agenda_web",
       });
     } else if (tipo === "kit_tiempos") {
+      if (km != null) await anclarKitHecho(sb, vehiculoId, fecha, km);
       await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
         fecha,

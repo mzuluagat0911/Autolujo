@@ -84,7 +84,10 @@ export function MantenimientoVista({ items }: { items: MantenimientoItem[] }) {
                   </td>
                   <td className="px-4 py-3">{i.cliente ?? "—"}</td>
                   <td className="px-4 py-3 tabular-nums text-muted">{i.desde}</td>
-                  <td className="px-4 py-3 tabular-nums font-medium">{fmt(i.kmDesde)} km</td>
+                  <td className="px-4 py-3 tabular-nums font-medium">
+                    {fmt(i.kmDesde)} km
+                    {i.fuente === "tablero" ? <span className="ml-2 text-xs font-normal text-muted">tablero</span> : null}
+                  </td>
                   <td className="px-4 py-3">
                     {i.estado === "vencido" ? (
                       <StatusChip tone="crit">Citar ya</StatusChip>

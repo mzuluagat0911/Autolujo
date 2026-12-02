@@ -25,7 +25,10 @@ function TablaMant({ items }: { items: MantenimientoItem[] }) {
             <tr key={`${i.empresa}-${i.vehiculoNumero}`} className="border-b border-line last:border-0">
               <td className="px-4 py-3 font-semibold tabular-nums">{etiquetaCarroUi(i.empresa, i.vehiculoNumero)}</td>
               <td className="px-4 py-3">{i.cliente ?? "—"}</td>
-              <td className="px-4 py-3 tabular-nums font-medium">{fmt(i.kmDesde)} km</td>
+              <td className="px-4 py-3 tabular-nums font-medium">
+                {fmt(i.kmDesde)} km
+                {i.fuente === "tablero" ? <span className="ml-2 text-xs font-normal text-muted">tablero</span> : null}
+              </td>
               <td className="px-4 py-3">
                 {i.estado === "vencido" ? (
                   <StatusChip tone="crit">Pasó los 6.000</StatusChip>
@@ -100,13 +103,17 @@ export function InformeSemanaVista({ informe }: { informe: InformeSemana }) {
 
       <div>
         <h3 className="mb-3 text-sm font-semibold text-ink">Mantenimiento básico</h3>
-        <p className="mb-3 text-sm text-muted">Desde 5.000 km del último, y los que ya pasaron de 6.000.</p>
+        <p className="mb-3 text-sm text-muted">
+          Odómetro de hoy menos el del último servicio. Desde 5.000 km, y los que ya pasaron de 6.000.
+        </p>
         <TablaMant items={informe.mantenimiento} />
       </div>
 
       <div>
         <h3 className="mb-3 text-sm font-semibold text-ink">Kit de tiempos</h3>
-        <p className="mb-3 text-sm text-muted">La primera vez a los 100.000 km. Después, cada 60.000.</p>
+        <p className="mb-3 text-sm text-muted">
+          La marca del último informe. Si el carro no tiene marca, la primera a los 100.000 y luego cada 60.000.
+        </p>
         <TablaKm items={informe.kit} citar="Citar kit" pronto="Citar" />
       </div>
 
@@ -118,7 +125,9 @@ export function InformeSemanaVista({ informe }: { informe: InformeSemana }) {
 
       <div>
         <h3 className="mb-3 text-sm font-semibold text-ink">Revisión mensual</h3>
-        <p className="mb-3 text-sm text-muted">Una vez al mes. No es el FULL ni el kit.</p>
+        <p className="mb-3 text-sm text-muted">
+          El día del calendario del informe. Si ese día ya se atendió, cuenta 30 días desde la última visita.
+        </p>
         {informe.revision === "sin_fecha" ? (
           <EmptyState
             title="Esta lista todavía no sale sola"
@@ -155,7 +164,7 @@ function TablaRevision({ items }: { items: RevisionMensualItem[] }) {
               <td className="px-4 py-3 tabular-nums text-muted">{i.ultima}</td>
               <td className="px-4 py-3">
                 {i.estado === "vencido" ? (
-                  <StatusChip tone="crit">Pasó el mes ({i.diasDesde} d)</StatusChip>
+                  <StatusChip tone="crit">{i.cita ? "Pasó la cita" : `Pasó el mes (${i.diasDesde} d)`}</StatusChip>
                 ) : (
                   <StatusChip tone="warn">Citar (faltan {i.faltan} d)</StatusChip>
                 )}

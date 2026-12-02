@@ -7,6 +7,12 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/cartera/fecha";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { fueraDeFlota } from "@/lib/cartera/pausa-productiva";
+import {
+  avanceGpsDesde,
+  evaluarMarcaInforme,
+  kmDesdeServicio,
+  type LecturaOdo,
+} from "./km-servicio";
 
 export const KM_MANTENIMIENTO = 6000;
 export const KM_AVISO = 5000; // "pronto" antes de llegar a los 6.000
@@ -131,58 +137,126 @@ export type MantenimientoItem = {
   vehiculoNumero: string; empresa: string | null; cliente: string | null; contacto: string | null;
   desde: string; kmDesde: number; faltan: number;
   estado: "vencido" | "pronto" | "ok";
+  /** gps = el tablero más lo que avanzó el aparato. tablero = la foto, sin avance de GPS. */
+  fuente: "gps" | "tablero";
 };
 
+type FotoTablero = { fecha: string; km: number };
+
+const anclasInforme = cache(async function anclasInforme(): Promise<{
+  fotos: Map<string, FotoTablero>;
+  marcas: Map<string, number>;
+  citas: Map<string, string>;
+}> {
+  const vacio = { fotos: new Map<string, FotoTablero>(), marcas: new Map<string, number>(), citas: new Map<string, string>() };
+  const sb = createServerSupabase();
+  const { data, error } = await sb
+    .from("vehiculo_eventos")
+    .select("vehiculo_id, titulo, fecha, km")
+    .eq("origen", "informe")
+    .in("titulo", ["Tablero informe", "Próximo kit", "Cita de revisión"]);
+  if (error) return vacio;
+  for (const r of (data ?? []) as { vehiculo_id: string; titulo: string; fecha: string; km: number | null }[]) {
+    if (r.titulo === "Tablero informe" && r.km != null) vacio.fotos.set(r.vehiculo_id, { fecha: r.fecha, km: Number(r.km) });
+    if (r.titulo === "Próximo kit" && r.km != null) vacio.marcas.set(r.vehiculo_id, Number(r.km));
+    if (r.titulo === "Cita de revisión" && r.fecha) vacio.citas.set(r.vehiculo_id, r.fecha);
+  }
+  return vacio;
+});
+
+const odometrosGps = cache(async function odometrosGps(): Promise<Map<string, LecturaOdo[]>> {
+  const sb = createServerSupabase();
+  const filas: { vehiculo_id: string | null; fecha: string; odometro_fin: number | null }[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await sb
+      .from("gps_dias")
+      .select("vehiculo_id, fecha, odometro_fin")
+      .gte("fecha", "2026-07-01")
+      .not("odometro_fin", "is", null)
+      .order("fecha")
+      .order("id_dispositivo")
+      .range(desde, desde + 999);
+    if (error) return new Map();
+    filas.push(...((data ?? []) as typeof filas));
+    if ((data ?? []).length < 1000) break;
+  }
+  const map = new Map<string, LecturaOdo[]>();
+  for (const r of filas) {
+    if (!r.vehiculo_id || !(Number(r.odometro_fin) > 0)) continue;
+    const lista = map.get(r.vehiculo_id) ?? [];
+    lista.push({ fecha: r.fecha, odometro: Number(r.odometro_fin) });
+    map.set(r.vehiculo_id, lista);
+  }
+  return map;
+});
+
+function kmVivo(
+  id: string,
+  kmActual: number | null,
+  fotos: Map<string, FotoTablero>,
+  lecturas: Map<string, LecturaOdo[]>,
+): number | null {
+  if (kmActual == null || !Number.isFinite(Number(kmActual))) return null;
+  const base = Math.round(Number(kmActual));
+  const foto = fotos.get(id);
+  if (!foto || Math.abs(foto.km - base) > 1) return base;
+  return base + avanceGpsDesde(lecturas.get(id) ?? [], foto.fecha);
+}
+
 /**
- * Km recorridos desde el último mantenimiento = suma del km diario de Diacor
- * (tabla gps_dias) desde `fecha_ultimo_mantenimiento`. Necesita solo la fecha
- * del último mantenimiento por carro; el km lo aporta el GPS.
+ * Km desde el último FULL = odómetro del tablero menos el del servicio.
+ * Desde la foto del tablero se suma lo que avanzó el odómetro del GPS.
  */
 export async function mantenimientoKm(): Promise<{ disponible: boolean; items: MantenimientoItem[] }> {
   const sb = createServerSupabase();
   const { data, error } = await sb
     .from("vehiculos")
-    .select("id, numero, fecha_ultimo_mantenimiento, empresa:empresas(codigo)")
+    .select("id, numero, fecha_ultimo_mantenimiento, km_actual, km_ultimo_mantenimiento, empresa:empresas(codigo)")
     .not("fecha_ultimo_mantenimiento", "is", null);
   if (error) return { disponible: false, items: [] };
-  const vehs = (data ?? []) as unknown as { id: string; numero: string; fecha_ultimo_mantenimiento: string; empresa: { codigo: string } | null }[];
+  const vehs = (data ?? []) as unknown as {
+    id: string;
+    numero: string;
+    fecha_ultimo_mantenimiento: string;
+    km_actual: number | null;
+    km_ultimo_mantenimiento: number | null;
+    empresa: { codigo: string } | null;
+  }[];
   if (vehs.length === 0) return { disponible: true, items: [] };
 
-  // Suma de km de gps_dias por vehículo, desde su fecha de último mantenimiento.
-  const ids = vehs.map((v) => v.id);
-  const anchor = new Map(vehs.map((v) => [v.id, v.fecha_ultimo_mantenimiento]));
-  const minAnchor = vehs.reduce((m, v) => (v.fecha_ultimo_mantenimiento < m ? v.fecha_ultimo_mantenimiento : m), vehs[0].fecha_ultimo_mantenimiento);
-  // PostgREST corta en 1.000 filas: hay que paginar o los km salen recortados.
-  const dias: { vehiculo_id: string | null; fecha: string; km: number | null }[] = [];
-  for (let desde = 0; ; desde += 1000) {
-    const { data: pagina, error: errDias } = await sb
-      .from("gps_dias")
-      .select("vehiculo_id, fecha, km")
-      .in("vehiculo_id", ids)
-      .gte("fecha", minAnchor)
-      .order("fecha")
-      .order("id_dispositivo")
-      .range(desde, desde + 999);
-    if (errDias) return { disponible: false, items: [] };
-    dias.push(...((pagina ?? []) as typeof dias));
-    if ((pagina ?? []).length < 1000) break;
-  }
-  const kmMap = new Map<string, number>();
-  for (const d of dias) {
-    if (!d.vehiculo_id || d.km == null) continue;
-    const a = anchor.get(d.vehiculo_id);
-    if (a && d.fecha >= a) kmMap.set(d.vehiculo_id, (kmMap.get(d.vehiculo_id) ?? 0) + Number(d.km));
-  }
-
-  const clientes = await clientePorVehiculoActivo();
+  const [clientes, anclas, lecturas] = await Promise.all([
+    clientePorVehiculoActivo(),
+    anclasInforme(),
+    odometrosGps(),
+  ]);
   const items = vehs
     .map((v) => {
-      const kmDesde = Math.round(kmMap.get(v.id) ?? 0);
+      const foto = anclas.fotos.get(v.id);
+      const kmActual = v.km_actual == null ? null : Number(v.km_actual);
+      const fechaTablero = foto && kmActual != null && Math.abs(foto.km - Math.round(kmActual)) <= 1 ? foto.fecha : null;
+      const cuenta = kmDesdeServicio({
+        fechaServicio: v.fecha_ultimo_mantenimiento,
+        kmTablero: kmActual,
+        kmEnServicio: v.km_ultimo_mantenimiento == null ? null : Number(v.km_ultimo_mantenimiento),
+        lecturas: lecturas.get(v.id) ?? [],
+        fechaTablero,
+      });
+      const kmDesde = cuenta?.km ?? 0;
       const faltan = KM_MANTENIMIENTO - kmDesde;
       const estado: MantenimientoItem["estado"] =
         kmDesde >= KM_MANTENIMIENTO ? "vencido" : kmDesde >= KM_AVISO ? "pronto" : "ok";
       const c = clientes.get(v.id);
-      return { vehiculoNumero: v.numero, empresa: v.empresa?.codigo ?? null, cliente: c?.nombre ?? null, contacto: c?.contacto ?? null, desde: v.fecha_ultimo_mantenimiento, kmDesde, faltan, estado };
+      return {
+        vehiculoNumero: v.numero,
+        empresa: v.empresa?.codigo ?? null,
+        cliente: c?.nombre ?? null,
+        contacto: c?.contacto ?? null,
+        desde: v.fecha_ultimo_mantenimiento,
+        kmDesde,
+        faltan,
+        estado,
+        fuente: cuenta?.fuente ?? "tablero",
+      };
     })
     .sort((a, b) => b.kmDesde - a.kmDesde);
   return { disponible: true, items };
@@ -247,6 +321,7 @@ export function evaluarAceiteAtf(kmActual: number): {
 
 async function citasPorKm(
   evaluar: (km: number) => { marcaKm: number; faltan: number; estado: KitTiempoItem["estado"] },
+  usarMarcaInforme = false,
 ): Promise<{ disponible: boolean; items: KitTiempoItem[] }> {
   const sb = createServerSupabase();
   const { data, error } = await sb
@@ -256,7 +331,11 @@ async function citasPorKm(
     .neq("estado", "entregado");
   if (error) return { disponible: false, items: [] };
 
-  const clientes = await clientePorVehiculoActivo();
+  const [clientes, anclas, lecturas] = await Promise.all([
+    clientePorVehiculoActivo(),
+    anclasInforme(),
+    odometrosGps(),
+  ]);
   const items = ((data ?? []) as unknown as {
     id: string;
     numero: string;
@@ -266,14 +345,18 @@ async function citasPorKm(
   }[])
     .filter((v) => !fueraDeFlota(v.estado))
     .map((v) => {
-      const ev = evaluar(Number(v.km_actual));
+      const km = kmVivo(v.id, Number(v.km_actual), anclas.fotos, lecturas);
+      const base = km ?? Math.round(Number(v.km_actual));
+      const marca = usarMarcaInforme ? anclas.marcas.get(v.id) : undefined;
+      const delInforme = marca != null ? evaluarMarcaInforme(base, marca, KM_KIT_AVISO, KM_KIT_HOLGURA) : null;
+      const ev = delInforme && delInforme !== "usar_escala" ? delInforme : evaluar(base);
       const c = clientes.get(v.id);
       return {
         vehiculoNumero: v.numero,
         empresa: v.empresa?.codigo ?? null,
         cliente: c?.nombre ?? null,
         contacto: c?.contacto ?? null,
-        kmActual: Math.round(Number(v.km_actual)),
+        kmActual: base,
         marcaKm: ev.marcaKm,
         faltan: ev.faltan,
         estado: ev.estado,
@@ -286,7 +369,7 @@ async function citasPorKm(
 }
 
 export function kitTiempoKm() {
-  return citasPorKm(evaluarKitTiempo);
+  return citasPorKm(evaluarKitTiempo, true);
 }
 
 export function aceiteAtfKm() {
@@ -306,6 +389,8 @@ export type RevisionMensualItem = {
   diasDesde: number;
   faltan: number;
   estado: "vencido" | "pronto" | "ok";
+  /** Cita del calendario del informe, si ese día todavía no se atendió. */
+  cita: string | null;
 };
 
 /** Revisión mensual: una vez al mes, distinta del FULL y del kit. */
@@ -320,7 +405,7 @@ export async function revisionMensual(): Promise<{
     .not("fecha_ultima_revision", "is", null);
   if (error) return { disponible: false, items: [] };
 
-  const clientes = await clientePorVehiculoActivo();
+  const [clientes, anclas] = await Promise.all([clientePorVehiculoActivo(), anclasInforme()]);
   const hoy = hoyPanama();
   const items = ((data ?? []) as unknown as {
     id: string;
@@ -332,7 +417,9 @@ export async function revisionMensual(): Promise<{
     .filter((v) => !fueraDeFlota(v.estado))
     .map((v) => {
       const diasDesde = -diasHasta(v.fecha_ultima_revision, hoy);
-      const faltan = DIAS_REVISION_MENSUAL - diasDesde;
+      const cita = anclas.citas.get(v.id) ?? null;
+      const citaPendiente = cita != null && cita > v.fecha_ultima_revision;
+      const faltan = citaPendiente ? diasHasta(cita, hoy) : DIAS_REVISION_MENSUAL - diasDesde;
       const estado: RevisionMensualItem["estado"] =
         faltan <= 0 ? "vencido" : faltan <= DIAS_REVISION_AVISO ? "pronto" : "ok";
       const c = clientes.get(v.id);
@@ -345,6 +432,7 @@ export async function revisionMensual(): Promise<{
         diasDesde,
         faltan,
         estado,
+        cita: citaPendiente ? cita : null,
       };
     })
     .sort((a, b) => a.faltan - b.faltan);
