@@ -34,6 +34,9 @@ const MUESTRA: Record<
     letraDiaPalabras: string;
     abonoFrase: string;
     panapass: string;
+    /** Marca y modelo como están escritos en la carta de la hoja 13. */
+    ficha: string;
+    anio: string;
   }
 > = {
   gold: {
@@ -53,6 +56,8 @@ const MUESTRA: Record<
     letraDiaPalabras: "TREINTA Y TRES",
     abonoFrase: "DOSCIENTOS CINCUENTA BALBOAS ($250)",
     panapass: "1300853",
+    ficha: "Hyundai GRAND I10 SEDAN MANUAL",
+    anio: "2027",
   },
   autolujo: {
     numero: "003038",
@@ -71,6 +76,8 @@ const MUESTRA: Record<
     letraDiaPalabras: "TREINTA",
     abonoFrase: "CIEN BALBOAS ($100)",
     panapass: "1147351",
+    ficha: "Kia SOLUTO MANUAL",
+    anio: "2024",
   },
   kowua: {
     numero: "003044",
@@ -89,6 +96,8 @@ const MUESTRA: Record<
     letraDiaPalabras: "TREINTA",
     abonoFrase: "CIENTO CINCUENTA BALBOAS ($150)",
     panapass: "1145654",
+    ficha: "Hyundai GRAND I 10 MANUAL",
+    anio: "2024",
   },
   remate: {
     numero: "003029",
@@ -107,6 +116,8 @@ const MUESTRA: Record<
     letraDiaPalabras: "VEINTICINCO",
     abonoFrase: "DOSCIENTOS BALBOAS ($200)",
     panapass: "954032",
+    ficha: "Hyundai GRAND I 10 MANUAL",
+    anio: "2020",
   },
 };
 
@@ -347,6 +358,16 @@ function rellenar(xml: string, d: DatosContratoDoc, cual: PlantillaContrato): st
       p.xml = ponerTrasEtiqueta(p.xml, /^Modelo:\s*$/i, d.modelo);
       p.xml = ponerTrasEtiqueta(p.xml, /^A[nñ]o:\s*$/i, d.anio);
       p.xml = ponerTrasEtiqueta(p.xml, /^Color:\s*$/i, d.color);
+      // La carta de tránsito repite marca, modelo y año en su propia frase.
+      // La ficha de arriba sí se actualizaba; esta frase se quedaba con el carro de muestra.
+      if (/por el vehículo/i.test(texto) && /\ba[nñ]o\b/i.test(texto)) {
+        const marcaModelo = [d.marca, d.modelo]
+          .map((s) => String(s ?? "").trim())
+          .filter((s) => s && s !== "—")
+          .join(" ");
+        if (marcaModelo) p.xml = reemplazarToken(p.xml, m.ficha, marcaModelo);
+        if (d.anio && d.anio !== "—") p.xml = reemplazarToken(p.xml, m.anio, d.anio);
+      }
       if (numero && texto.includes("CONTRATO DE ARRENDAMIENTO")) {
         p.xml = reemplazarToken(p.xml, m.numero, numero);
       }
