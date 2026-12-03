@@ -1,5 +1,4 @@
 import { PageHeader, PageShell } from "@/components/kit";
-import { fueraDeFlota } from "@/lib/cartera/pausa-productiva";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { HojaVidaLista, type FilaHojaVida } from "./lista";
 
@@ -11,11 +10,10 @@ async function listarFlota(): Promise<{ filas: FilaHojaVida[]; error: string | n
     const { data: vehs, error } = await sb
       .from("vehiculos")
       .select("id, numero, placa, marca, modelo, anio, estado, empresa:empresas(codigo)")
-      .neq("estado", "entregado")
       .order("numero");
     if (error) throw error;
 
-    const flota = (vehs ?? []).filter((v) => !fueraDeFlota(v.estado));
+    const flota = vehs ?? [];
     const ids = flota.map((v) => v.id);
     const conteo = new Map<
       string,
@@ -103,7 +101,7 @@ export default async function HojaVidaIndexPage() {
       <PageHeader
         eyebrow="Operaciones"
         title="Hoja de vida"
-        subtitle="Historial del carro: mantenimientos, revisiones, chapistería y entregas. Buscá por carro o por una palabra del historial (ej. ventilador)."
+        subtitle="Historial del carro, también el de los que ya salieron: mantenimientos, revisiones, chapistería y entregas. Buscá por carro o por una palabra del historial."
         action={
           <div className="hidden text-right sm:block">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
