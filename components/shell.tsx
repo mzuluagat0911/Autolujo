@@ -48,6 +48,7 @@ const NAV: Group[] = [
     items: [
       { label: "Panel", href: "/operaciones", status: "active", modulo: "operaciones" },
       { label: "Agenda", href: "/operaciones/agenda", status: "active", modulo: "operaciones" },
+      { label: "Alistamiento", href: "/operaciones/alistamiento", status: "active", modulo: "operaciones" },
       { label: "Conversaciones", href: "/operaciones/conversaciones", status: "active", modulo: "operaciones" },
       { label: "Hoja de vida", href: "/operaciones/hoja-vida", status: "active", modulo: "operaciones" },
       { label: "Mantenimiento", href: "/operaciones/mantenimiento", status: "active", modulo: "operaciones" },

@@ -1,0 +1,226 @@
+import { createServerSupabase } from "@/lib/supabase/server";
+import { etiquetaCarroUi } from "@/lib/cartera/empresa";
+import { hoyPanama } from "@/lib/cartera/fecha";
+import {
+  parseAlistamiento,
+  textoAlistamiento,
+  type Alistamiento,
+  type ConceptoAlistamiento,
+} from "./alistamiento-formato";
+
+const BUCKET = "comprobantes";
+
+export type CarroAlistamiento = {
+  id: string;
+  etiqueta: string;
+  placa: string;
+  modelo: string;
+  conductor: string;
+};
+
+export type FilaAlistamiento = {
+  id: string;
+  fecha: string;
+  km: number | null;
+  carro: string;
+  concepto: string;
+  encargado: string;
+  novedades: number;
+  multaAseo: boolean;
+};
+
+function uno<T>(v: T | T[] | null | undefined): T | null {
+  if (!v) return null;
+  return Array.isArray(v) ? v[0] ?? null : v;
+}
+
+export async function carrosParaAlistamiento(): Promise<CarroAlistamiento[]> {
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("contratos")
+    .select(
+      "cliente:clientes(nombre), vehiculo:vehiculos(id, numero, placa, modelo, empresa:empresas(codigo))",
+    )
+    .eq("estado", "activo")
+    .limit(500);
+  const out: CarroAlistamiento[] = [];
+  for (const row of (data ?? []) as unknown as {
+    cliente: { nombre: string } | { nombre: string }[] | null;
+    vehiculo:
+      | {
+          id: string;
+          numero: string;
+          placa: string | null;
+          modelo: string | null;
+          empresa: { codigo: string } | { codigo: string }[] | null;
+        }
+      | null;
+  }[]) {
+    const veh = uno(row.vehiculo);
+    if (!veh) continue;
+    const emp = uno(veh.empresa);
+    out.push({
+      id: veh.id,
+      etiqueta: etiquetaCarroUi(emp?.codigo, veh.numero),
+      placa: (veh.placa ?? "").trim(),
+      modelo: (veh.modelo ?? "").trim(),
+      conductor: (uno(row.cliente)?.nombre ?? "").trim(),
+    });
+  }
+  out.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es", { numeric: true }));
+  return out;
+}
+
+export async function guardarAlistamiento(input: {
+  vehiculoId: string;
+  fecha: string;
+  km: number | null;
+  ficha: Alistamiento;
+}): Promise<{ ok: true; id: string } | { ok: false; msg: string }> {
+  const sb = createServerSupabase();
+  const { data, error } = await sb
+    .from("vehiculo_eventos")
+    .insert({
+      vehiculo_id: input.vehiculoId,
+      fecha: input.fecha || hoyPanama(),
+      km: input.km,
+      tipo: "revision",
+      titulo: `Alistamiento · ${textoAlistamiento(input.ficha).split(".")[0]}`,
+      detalle: JSON.stringify(input.ficha),
+      origen: "alistamiento",
+    })
+    .select("id")
+    .single();
+  if (error || !data) return { ok: false, msg: error?.message ?? "No pude guardar el formato." };
+  return { ok: true, id: (data as { id: string }).id };
+}
+
+export async function ponerFotosAlistamiento(id: string, ficha: Alistamiento): Promise<{ ok: true } | { ok: false; msg: string }> {
+  const sb = createServerSupabase();
+  const { error } = await sb
+    .from("vehiculo_eventos")
+    .update({ detalle: JSON.stringify(ficha) })
+    .eq("id", id)
+    .eq("origen", "alistamiento");
+  if (error) return { ok: false, msg: error.message };
+  return { ok: true };
+}
+
+export async function borrarAlistamiento(id: string): Promise<void> {
+  const sb = createServerSupabase();
+  await sb.from("vehiculo_eventos").delete().eq("id", id).eq("origen", "alistamiento");
+}
+
+export async function subirFotosAlistamiento(
+  id: string,
+  files: { bytes: Buffer; mime: string; etiqueta: string }[],
+): Promise<{ etiqueta: string; path: string }[]> {
+  const sb = createServerSupabase();
+  const out: { etiqueta: string; path: string }[] = [];
+  const stamp = Date.now();
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i]!;
+    const ext = f.mime.includes("png") ? "png" : f.mime.includes("webp") ? "webp" : "jpg";
+    const path = `alistamiento/${id}/${stamp}-${i}.${ext}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, f.bytes, {
+      contentType: f.mime || "image/jpeg",
+      upsert: false,
+    });
+    if (error) throw new Error(error.message);
+    out.push({ etiqueta: f.etiqueta, path });
+  }
+  return out;
+}
+
+export async function listarAlistamientos(): Promise<FilaAlistamiento[]> {
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("vehiculo_eventos")
+    .select("id, fecha, km, detalle, vehiculo:vehiculos(numero, empresa:empresas(codigo))")
+    .eq("origen", "alistamiento")
+    .order("fecha", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(80);
+  const filas: FilaAlistamiento[] = [];
+  for (const row of (data ?? []) as unknown as {
+    id: string;
+    fecha: string;
+    km: number | null;
+    detalle: string | null;
+    vehiculo: { numero: string; empresa: { codigo: string } | { codigo: string }[] | null } | null;
+  }[]) {
+    const ficha = parseAlistamiento(row.detalle);
+    if (!ficha) continue;
+    const veh = uno(row.vehiculo);
+    const emp = uno(veh?.empresa ?? null);
+    filas.push({
+      id: row.id,
+      fecha: String(row.fecha).slice(0, 10),
+      km: row.km,
+      carro: etiquetaCarroUi(emp?.codigo, veh?.numero),
+      concepto: ficha.concepto,
+      encargado: ficha.encargado,
+      novedades: ficha.items.filter((i) => !i.ok).length,
+      multaAseo: ficha.multaAseo,
+    });
+  }
+  return filas;
+}
+
+export async function alistamientoDe(id: string): Promise<{
+  id: string;
+  fecha: string;
+  km: number | null;
+  carro: string;
+  placa: string;
+  modelo: string;
+  ficha: Alistamiento;
+  fotos: { etiqueta: string; url: string }[];
+} | null> {
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("vehiculo_eventos")
+    .select("id, fecha, km, detalle, vehiculo:vehiculos(numero, placa, modelo, empresa:empresas(codigo))")
+    .eq("id", id)
+    .eq("origen", "alistamiento")
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as unknown as {
+    id: string;
+    fecha: string;
+    km: number | null;
+    detalle: string | null;
+    vehiculo: {
+      numero: string;
+      placa: string | null;
+      modelo: string | null;
+      empresa: { codigo: string } | { codigo: string }[] | null;
+    } | null;
+  };
+  const ficha = parseAlistamiento(row.detalle);
+  if (!ficha) return null;
+  const veh = uno(row.vehiculo);
+  const emp = uno(veh?.empresa ?? null);
+  const paths = ficha.fotos.map((f) => f.path).filter(Boolean);
+  const urls = new Map<string, string>();
+  if (paths.length) {
+    const { data: firmas } = await sb.storage.from(BUCKET).createSignedUrls(paths, 60 * 60);
+    for (const f of firmas ?? []) {
+      if (f.path && f.signedUrl) urls.set(f.path, f.signedUrl);
+    }
+  }
+  return {
+    id: row.id,
+    fecha: String(row.fecha).slice(0, 10),
+    km: row.km,
+    carro: etiquetaCarroUi(emp?.codigo, veh?.numero),
+    placa: veh?.placa ?? "",
+    modelo: veh?.modelo ?? "",
+    ficha,
+    fotos: ficha.fotos.map((f) => ({ etiqueta: f.etiqueta, url: urls.get(f.path) ?? "" })),
+  };
+}
+
+export function conceptoValido(v: string): v is ConceptoAlistamiento {
+  return v === "revision" || v === "mantenimiento" || v === "entrega";
+}

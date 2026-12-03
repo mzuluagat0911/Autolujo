@@ -16,7 +16,7 @@ export const MODULOS = [
   {
     id: "operaciones",
     label: "Operaciones",
-    hint: "Hoja de vida, mantenimiento, chapistería, licencias y placas.",
+    hint: "Alistamiento, hoja de vida, mantenimiento, chapistería, licencias y placas.",
   },
   {
     id: "comercial",

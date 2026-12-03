@@ -101,6 +101,11 @@ export default async function OperacionesPage() {
               desc="Llegó / no llegó, registro FULL·kit·revisión, fotos y próxima visita."
             />
             <SubCard
+              href="/operaciones/alistamiento"
+              title="Revisión y alistamiento"
+              desc="Formato de antes del mantenimiento. OK o novedad, y fotos del carro."
+            />
+            <SubCard
               href="/operaciones/conversaciones"
               title="Conversaciones"
               desc="WhatsApp +507 6623-6501. Confirmaciones y mensajes del taller."

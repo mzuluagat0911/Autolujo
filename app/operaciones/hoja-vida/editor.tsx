@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Field, Select } from "@/components/form";
 import { EmptyState, FiltersBar, StatusChip } from "@/components/kit";
@@ -10,6 +11,7 @@ import {
   tonoTipo,
   type EventoHv,
 } from "@/lib/operaciones/hoja-vida";
+import { parseAlistamiento, textoAlistamiento } from "@/lib/operaciones/alistamiento-formato";
 import { actualizarEvento, borrarEvento, crearEvento } from "./actions";
 
 const INPUT =
@@ -124,11 +126,12 @@ export function TimelineEventos({
     const needle = q.trim().toLowerCase();
     if (!needle) return eventos;
     return eventos.filter((ev) => {
+      const ficha = ev.origen === "alistamiento" ? parseAlistamiento(ev.detalle) : null;
       const blob = [
         ev.tipo,
         etiquetaTipo(ev.tipo),
         ev.titulo,
-        ev.detalle,
+        ficha ? textoAlistamiento(ficha) : ev.detalle,
         ev.lugar,
         ev.fecha,
         ev.km != null ? String(ev.km) : null,
@@ -207,19 +210,25 @@ export function TimelineEventos({
                         )}
                       </div>
                       {ev.titulo && <p className="mt-1.5 text-sm font-medium">{ev.titulo}</p>}
-                      {ev.detalle && (
-                        <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{ev.detalle}</p>
+                      {ev.origen === "alistamiento" ? (
+                        <AlistamientoEnHoja id={ev.id} detalle={ev.detalle} />
+                      ) : (
+                        ev.detalle && (
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{ev.detalle}</p>
+                        )
                       )}
                       {ev.lugar && <p className="mt-1 text-xs text-faint">{ev.lugar}</p>}
                     </div>
                     <div className="flex shrink-0 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditId(ev.id)}
-                        className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-ink ring-1 ring-line hover:bg-surface-2"
-                      >
-                        Editar
-                      </button>
+                      {ev.origen !== "alistamiento" && (
+                        <button
+                          type="button"
+                          onClick={() => setEditId(ev.id)}
+                          className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-ink ring-1 ring-line hover:bg-surface-2"
+                        >
+                          Editar
+                        </button>
+                      )}
                       <BorrarBoton id={ev.id} vehiculoId={vehiculoId} />
                     </div>
                   </div>
@@ -229,6 +238,23 @@ export function TimelineEventos({
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+function AlistamientoEnHoja({ id, detalle }: { id: string; detalle: string | null }) {
+  const ficha = parseAlistamiento(detalle);
+  return (
+    <div className="mt-1">
+      <p className="whitespace-pre-wrap text-sm text-muted">
+        {ficha ? textoAlistamiento(ficha) : detalle}
+      </p>
+      <Link
+        href={`/operaciones/alistamiento/${id}`}
+        className="mt-2 inline-block text-sm font-medium underline-offset-2 hover:underline"
+      >
+        Ver formato y fotos
+      </Link>
     </div>
   );
 }

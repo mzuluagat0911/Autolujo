@@ -11,7 +11,7 @@ const nextConfig = {
   },
   // Una nota de un minuto en WAV pesa ~2 MB. El tope de la acción es 1 MB si no se sube.
   experimental: {
-    serverActions: { bodySizeLimit: "8mb" },
+    serverActions: { bodySizeLimit: "24mb" },
   },
   serverExternalPackages: ["opusscript"],
   outputFileTracingIncludes: {

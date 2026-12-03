@@ -15,6 +15,7 @@ export function Field({
   autoComplete,
   step,
   min,
+  max,
   value,
   onChange,
 }: {
@@ -29,6 +30,7 @@ export function Field({
   autoComplete?: string;
   step?: string | number;
   min?: string | number;
+  max?: string | number;
   value?: string;
   onChange?: (e: ChangeEvent<HTMLInputElement>) => void;
 }) {
@@ -45,6 +47,7 @@ export function Field({
         autoComplete={autoComplete}
         step={step}
         min={min}
+        max={max}
         className={INPUT}
       />
       {hint && <span className="text-xs text-muted">{hint}</span>}
