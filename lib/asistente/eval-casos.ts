@@ -112,7 +112,7 @@ export const CASOS_EVAL: CasoEval[] = [
     id: "ops-04",
     pregunta: "¿Se manda WhatsApp de mantenimiento al cliente?",
     fichas: ["operaciones"],
-    espera: "No: número no guardado",
+    espera: "El WhatsApp automático del sábado no está programado. Las conversaciones del taller sí están en +507 6623-6501",
   },
   {
     id: "ops-05",
@@ -289,5 +289,30 @@ export const CASOS_EVAL: CasoEval[] = [
     ruta: "/seguros/registros",
     fichas: ["seguros"],
     espera: "Registros vehiculares: ver/imprimir y pagos por carro",
+  },
+  {
+    id: "cobro-11",
+    pregunta: "¿Por qué el AL 320 no sale para hacerle contrato?",
+    fichas: ["cobro"],
+    tool: "caso_carro",
+    espera: "Contrato activo: Por entregar no lo libera. Archivar sí.",
+  },
+  {
+    id: "cobro-12",
+    pregunta: "¿Cómo se reparte un pago si hay préstamo?",
+    fichas: ["cobro"],
+    espera: "Letra del día al prestado; acuerdo, domingo, recargo y abono al anterior",
+  },
+  {
+    id: "ops-11",
+    pregunta: "¿Dónde se llena el alistamiento?",
+    fichas: ["operaciones"],
+    espera: "Enlace /operaciones/alistamiento. El aseo de $10 no es un cargo.",
+  },
+  {
+    id: "adm-01",
+    pregunta: "¿Dónde veo el inventario de Juan Díaz?",
+    fichas: ["administrativo"],
+    espera: "Enlace /administrativo/inventario. El stock es por sede.",
   },
 ];

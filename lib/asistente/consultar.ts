@@ -125,7 +125,7 @@ export async function consultarTabla(modulos: readonly ModuloId[], pedido: Pedid
     return { error: "Esa columna no se puede ordenar." };
   }
 
-  const limite = Math.min(Math.max(Math.round(pedido.limite ?? 20), 1), 40);
+  const limite = Math.min(Math.max(Math.round(pedido.limite ?? 20), 1), 80);
   const sb = createServerSupabase();
   let q = aplicarFiltros(sb.from(tabla).select(select), filtros);
   if (pedido.orden) q = q.order(pedido.orden.columna, { ascending: pedido.orden.asc !== false });

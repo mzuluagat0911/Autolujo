@@ -11,6 +11,7 @@ import { textoCatalogo } from "./catalogo";
 import { columnasDe, consultarTabla, resumirTabla, type Filtro } from "./consultar";
 import { resumenComercialAsistente } from "./comercial";
 import { alertasOperaciones } from "./operaciones";
+import { casoDeCarro } from "./caso";
 import { cobroDeCarro, saldoCartera } from "./cobro";
 import { cumpleanosDe, panapassDe } from "./ficha";
 import { manualDe } from "./manual";
@@ -74,13 +75,13 @@ function herramientas(modulos: readonly ModuloId[]) {
     }),
     consultar: tool({
       description:
-        "Lee filas de una tabla permitida. Filtros: eq, neq, gt, gte, lt, lte, ilike, in (valores separados por coma), is (null). Máximo 40 filas. Para un total o un conteo usa resumir.",
+        "Lee filas de una tabla permitida. Filtros: eq, neq, gt, gte, lt, lte, ilike, in (valores separados por coma), is (null). Máximo 80 filas. Para un total o un conteo usa resumir.",
       inputSchema: z.object({
         tabla: z.string(),
         columnas: z.string().optional(),
         filtros: z.array(FiltroZ).optional(),
         orden: z.object({ columna: z.string(), asc: z.boolean().optional() }).optional(),
-        limite: z.number().int().min(1).max(40).optional(),
+        limite: z.number().int().min(1).max(80).optional(),
       }),
       execute: async (input) =>
         consultarTabla(modulos, {
@@ -105,6 +106,12 @@ function herramientas(modulos: readonly ModuloId[]) {
           columna: input.columna,
           filtros: filtrosDe(input.filtros),
         }),
+    }),
+    caso_carro: tool({
+      description:
+        "Un carro completo: total de hoy, por qué no sale para contrato nuevo, préstamo, y los cargos aparte de la letra con el pago que los cubre y la hora en que se cargaron. Acepta 92, AL10, KW130 o G07. Úsala para 'por qué' un saldo, un mantenimiento o una lista. El monto del mensaje sigue siendo aPagarHoy.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => casoDeCarro(input.carro),
     }),
     cobro_hoy: tool({
       description:
@@ -182,9 +189,9 @@ export async function responderAsistente(opts: {
       system,
       messages: msgs,
       tools,
-      stopWhen: ({ steps }) => steps.length >= 6,
+      stopWhen: ({ steps }) => steps.length >= 10,
       temperature: 0.15,
-      maxOutputTokens: 520,
+      maxOutputTokens: 1200,
     });
     for (const step of result.steps) {
       for (const r of step.toolResults) {
@@ -217,9 +224,9 @@ export async function responderAsistente(opts: {
   if (PROMESA.test(texto)) {
     avisos.push("dijiste que ibas a hacer algo y no lo hiciste. Hazlo ahora con las herramientas y entrega la respuesta final. Si no se puede, di qué falló.");
   }
-  if (RELLENO.test(texto) || texto.split(/\n/).filter((l) => l.trim()).length > 8) {
+  if (RELLENO.test(texto) || texto.split(/\n/).filter((l) => l.trim()).length > 16) {
     avisos.push(
-      "tu tono quedó de chatbot o demasiado largo. Reescribe humano y corto: respuesta primero, máximo 4 líneas salvo que pidan un listado. Sin Claro/Por supuesto/Según los datos.",
+      "tu tono quedó de chatbot o demasiado largo. Reescribe humano: respuesta primero, máximo 12 líneas salvo un listado. Sin Claro/Por supuesto/Según los datos.",
     );
   }
   if (avisos.length > 0) {

@@ -3,26 +3,27 @@
 import { moduloDeRuta } from "@/lib/equipo/modulos";
 import { PANTALLAS_ASISTENTE } from "./enlaces";
 
-export type FichaId = "cobro" | "operaciones" | "comercial" | "seguros";
+export type FichaId = "cobro" | "operaciones" | "comercial" | "seguros" | "administrativo";
 
-const TODAS: FichaId[] = ["cobro", "operaciones", "comercial", "seguros"];
+const TODAS: FichaId[] = ["cobro", "operaciones", "comercial", "seguros", "administrativo"];
 
 const DESDE_MODULO: Partial<Record<string, FichaId>> = {
   cartera: "cobro",
   operaciones: "operaciones",
   comercial: "comercial",
   seguros: "seguros",
+  administrativo: "administrativo",
   resumen: "cobro",
 };
 
 const PALABRAS: { ficha: FichaId; re: RegExp }[] = [
   {
     ficha: "cobro",
-    re: /\b(cobr|debe|deuda|letra|cuota|domingo|extracto|estado\s*de\s*cuenta|saldo|recargo|acuerdo|abono|comprobante|concili|pago\s*hoy|a\s*pagar|panapass|cumplea|mensaje|cierre\s*de\s*semana|informes?|reporte|meta\s*de\s*cobranza|ex\s*clientes?|yappy|atribu)/i,
+    re: /\b(cobr|debe|deuda|letra|cuota|domingo|extracto|estado\s*de\s*cuenta|saldo|recargo|acuerdo|abono|comprobante|concili|pago\s*hoy|a\s*pagar|panapass|cumplea|mensaje|cierre\s*de\s*semana|informes?|reporte|meta\s*de\s*cobranza|ex\s*clientes?|yappy|atribu|pr[eé]stamo|archivar|por\s*entregar|carro\s*libre|no\s+sale)/i,
   },
   {
     ficha: "operaciones",
-    re: /\b(mantenim|kit\s*de\s*tiempos|\bkit\b|atf|licencia|placa|revisado|chapist|hoja\s*de\s*vida|od[oó]metro|kilometr|kmdesde|atrasokm|informe\s*de\s*la\s*semana|n[eé]stor|amalia)/i,
+    re: /\b(mantenim|kit\s*de\s*tiempos|\bkit\b|atf|licencia|placa|revisado|chapist|hoja\s*de\s*vida|od[oó]metro|kilometr|kmdesde|atrasokm|informe\s*de\s*la\s*semana|n[eé]stor|amalia|alistamiento|agenda)/i,
   },
   {
     ficha: "comercial",
@@ -31,6 +32,10 @@ const PALABRAS: { ficha: FichaId; re: RegExp }[] = [
   {
     ficha: "seguros",
     re: /\b(seguro|choque|colisi[oó]n|finiquito|audiencia|fud|parte\s*polic|p[oó]liza|reclamo|taller|circulando|aseguradora|registro\s*vehicular)/i,
+  },
+  {
+    ficha: "administrativo",
+    re: /\b(inventario|repuesto|pieza|existenc|stock|juan\s*d[ií]az|chorrera|c[oó]digo\s+de\s+)/i,
   },
 ];
 

@@ -18,8 +18,10 @@ export const MODELO_TEXTO = process.env.AI_MODEL_TEXTO ?? "google/gemini-2.5-fla
 // mismo que TEXTO.
 export const MODELO_COMERCIAL = process.env.AI_MODEL_COMERCIAL ?? MODELO_TEXTO;
 // ASISTENTE = el del equipo, dentro de la plataforma. Perilla aparte
-// (AI_MODEL_ASISTENTE) para subirle el modelo sin tocar cobranza ni ventas.
-export const MODELO_ASISTENTE = process.env.AI_MODEL_ASISTENTE ?? MODELO_TEXTO;
+// (AI_MODEL_ASISTENTE). No hereda el de cobranza: el equipo le pide
+// investigar un carro, y Flash se queda corto.
+export const MODELO_ASISTENTE =
+  process.env.AI_MODEL_ASISTENTE ?? "anthropic/claude-sonnet-5.5";
 
 /** Modelo para leer comprobantes (visión) — barato por defecto. */
 export function modeloVision() {
