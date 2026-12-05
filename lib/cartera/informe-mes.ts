@@ -31,6 +31,8 @@ export type FilaInforme = {
   fecha: string;
   /** Horas de Panamá de los pagos de ese día (HH:MM), por el corte de mediodía. */
   horasPago: string[];
+  /** Fecha y hora real de Panamá de cada pago de ese día ("YYYY-MM-DD HH:MM"). */
+  fechasReales: string[];
   carro: string;
   empresa: string;
   conductor: string;
@@ -105,6 +107,14 @@ export function horaInformePago(pagadoAt: string | null | undefined): string | n
   const instante = new Date(pagadoAt);
   if (Number.isNaN(instante.getTime())) return null;
   return horaPanama(instante);
+}
+
+/** Fecha y hora real de Panamá, "YYYY-MM-DD HH:MM". */
+export function fechaHoraRealPago(pagadoAt: string | null | undefined): string | null {
+  if (!pagadoAt) return null;
+  const instante = new Date(pagadoAt);
+  if (Number.isNaN(instante.getTime())) return null;
+  return `${partesPagoPanama(instante).fecha} ${horaPanama(instante)}`;
 }
 
 export type MetaInforme = {
@@ -454,6 +464,7 @@ export function filasDelInforme(
       let general = 0;
       let efect = 0;
       const horasPago: string[] = [];
+      const fechasReales: string[] = [];
       if (primero) {
         for (const concepto of CONCEPTOS) deudas[concepto] = apertura[concepto];
         primero = false;
@@ -472,12 +483,16 @@ export function filasDelInforme(
         for (const concepto of CONCEPTOS) pagosDia[concepto] = r2(pagosDia[concepto] + parte.pagos[concepto]);
         const hm = horaInformePago(p.pagadoAt);
         if (hm && !horasPago.includes(hm)) horasPago.push(hm);
+        const real = fechaHoraRealPago(p.pagadoAt);
+        if (real && !fechasReales.includes(real)) fechasReales.push(real);
       }
       horasPago.sort();
+      fechasReales.sort();
       saldoCuota = r2(saldoCuota + letra - pagosDia.Cuota);
       filas.push({
         fecha: dia,
         horasPago,
+        fechasReales,
         carro: carro.numero.trim(),
         empresa: carro.empresa,
         conductor: carro.conductor.trim(),

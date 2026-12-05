@@ -64,6 +64,7 @@ const filas = filasDelInforme([carro], cargos, pagos, "2026-10-01", "2026-10-02"
 assert.equal(filas.length, 2);
 const dia1 = filas[0];
 assert.equal(dia1.fecha, "2026-10-01");
+assert.deepEqual(dia1.fechasReales, ["2026-10-01 14:30"]);
 assert.equal(dia1.letra, 30);
 assert.equal(dia1.deudas.Cuota, 60);
 assert.equal(dia1.deudas["Abono inicial financiado"], 50);
@@ -99,8 +100,11 @@ assert.deepEqual(wb.worksheets.map((w) => w.name), [
   "TOTAL_RECAUDO_DISCRI",
 ]);
 const base = wb.getWorksheet("INFORME_2025")!;
-assert.equal(base.getCell("G2").formula, "SUM(I2:J2)");
-assert.equal(base.getCell("U2").formula, "SUM(V2:AE2)-(SUM(K2:T2))+F2");
+assert.equal(base.getCell("F1").value, "Fecha informe");
+assert.equal(base.getCell("G1").value, "Fecha y hora real");
+assert.equal(base.getCell("G2").value, "2026-10-01 14:30");
+assert.equal(base.getCell("I2").formula, "SUM(K2:L2)");
+assert.equal(base.getCell("W2").formula, "SUM(X2:AG2)-(SUM(M2:V2))+H2");
 const extracto = wb.getWorksheet("EXTRACTO_CARRO")!;
 assert.equal(extracto.getCell("A2").value, 166);
 assert.equal(extracto.getCell("B2").value, "KW");
@@ -113,6 +117,20 @@ assert.equal(fechaInformeCartera("2026-10-23T16:59:00.000Z", "2026-10-23"), "202
 assert.equal(fechaInformeCartera("2026-10-23T17:00:00.000Z", "2026-10-23"), "2026-10-23");
 assert.equal(fechaInformeCartera("2026-10-22T20:00:00.000Z", "2026-10-22"), "2026-10-22");
 assert.equal(fechaInformeCartera(null, "2026-10-23"), "2026-10-23");
+
+const pagoManana: PagoInforme = {
+  contratoId: "c1",
+  fecha: "2026-10-01",
+  pagadoAt: "2026-10-02T15:32:00.000Z",
+  monto: 10,
+  metodo: "efectivo",
+  notas: null,
+  rubro: null,
+  asignaciones: [{ tipo: "cuenta_diaria", aplicado: 10 }],
+};
+const corte = filasDelInforme([carro], [], [pagoManana], "2026-10-01", "2026-10-02");
+assert.deepEqual(corte.find((f) => f.fecha === "2026-10-01")?.fechasReales, ["2026-10-02 10:32"]);
+assert.deepEqual(corte.find((f) => f.fecha === "2026-10-02")?.fechasReales, []);
 
 const adelantado: CarroInforme = {
   id: "c2",
