@@ -5,7 +5,7 @@
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { fechaConDia, hoyPanama, sumarDias } from "@/lib/cartera/fecha";
 import { esFeriadoNacional } from "@/lib/comercial/feriados";
-import { fechaAbiertaTaller } from "./confirmar-cita";
+import { diasAbiertosTaller, tomarDiaTaller } from "./confirmar-cita";
 import { normalizarTelefono } from "@/lib/cartera/telefono";
 import { sendTemplate } from "@/lib/whatsapp/client";
 import { createServerSupabase } from "@/lib/supabase/server";
@@ -105,6 +105,45 @@ async function idsYaCitados(hoy: string): Promise<{ carros: Set<string>; cliente
   return { carros, clientes };
 }
 
+/** Citas y propuestas ya puestas en la semana, por sede y día. */
+async function cargaPorSedeDia(desde: string, hasta: string): Promise<Map<string, number>> {
+  const sb = createServerSupabase();
+  const carga = new Map<string, number>();
+  const sumar = (sede: string | null, fecha: string | null) => {
+    if (sede !== "juan_diaz" && sede !== "chorrera") return;
+    const dia = String(fecha ?? "").slice(0, 10);
+    if (!dia) return;
+    const llave = `${sede}|${dia}`;
+    carga.set(llave, (carga.get(llave) ?? 0) + 1);
+  };
+  const { data: citas, error } = await sb
+    .from("citas_taller")
+    .select("fecha, sucursal")
+    .in("estado", ["programada", "llego"])
+    .gte("fecha", desde)
+    .lte("fecha", hasta)
+    .limit(1000);
+  if (error) throw new Error(error.message);
+  for (const f of (citas ?? []) as { fecha: string; sucursal: string | null }[]) sumar(f.sucursal, f.fecha);
+  const { data: propuestas, error: propErr } = await sb
+    .from("propuestas_cita_taller")
+    .select("fecha, sucursal")
+    .eq("estado", "enviada")
+    .gte("fecha", desde)
+    .lte("fecha", hasta)
+    .limit(1000);
+  if (propErr) throw new Error(propErr.message);
+  for (const f of (propuestas ?? []) as { fecha: string; sucursal: string | null }[]) sumar(f.sucursal, f.fecha);
+  return carga;
+}
+
+function ventanaOferta(hoy: string, semanaDesde: string, semanaHasta: string): { desde: string; hasta: string; dias: string[] } {
+  const siguiente = sumarDias(hoy, diaHabil(hoy));
+  const desde = semanaDesde > siguiente ? semanaDesde : siguiente;
+  const hasta = semanaHasta < desde ? desde : semanaHasta;
+  return { desde, hasta, dias: diasAbiertosTaller(desde, hasta) };
+}
+
 async function propuestasAbiertas(): Promise<Set<string>> {
   const sb = createServerSupabase();
   const { data, error } = await sb
@@ -145,6 +184,7 @@ export type FilaPlanAviso = {
   cliente: string | null;
   tipo: "mantenimiento_6000" | "revision_mensual";
   sede: string | null;
+  fecha: string | null;
   estado: "listo" | "ya_citado" | "sin_telefono" | "sin_sede";
 };
 
@@ -152,6 +192,7 @@ export type PlanAviso = {
   ok: boolean;
   error?: string;
   fecha: string;
+  dias: string[];
   filas: FilaPlanAviso[];
   kitEnEspera: number;
 };
@@ -159,7 +200,7 @@ export type PlanAviso = {
 /** Quién recibiría el aviso de esta semana, sin mandar mensajes. */
 export async function planAvisoSemana(): Promise<PlanAviso> {
   const hoy = hoyPanama();
-  const vacio: PlanAviso = { ok: false, fecha: hoy, filas: [], kitEnEspera: 0 };
+  const vacio: PlanAviso = { ok: false, fecha: hoy, dias: [], filas: [], kitEnEspera: 0 };
   try {
     await propuestasAbiertas();
   } catch (e) {
@@ -169,9 +210,13 @@ export async function planAvisoSemana(): Promise<PlanAviso> {
   }
 
   const informe = await informeSemana();
-  const base = informe.semanaDesde < hoy ? sumarDias(hoy, diaHabil(hoy)) : informe.semanaDesde;
-  const fecha = fechaAbiertaTaller(base);
-  const [carros, citados, abiertas] = await Promise.all([carrosActivos(), idsYaCitados(hoy), propuestasAbiertas()]);
+  const ventana = ventanaOferta(hoy, informe.semanaDesde, informe.semanaHasta);
+  const [carros, citados, abiertas, carga] = await Promise.all([
+    carrosActivos(),
+    idsYaCitados(hoy),
+    propuestasAbiertas(),
+    cargaPorSedeDia(ventana.desde, ventana.hasta),
+  ]);
 
   type Destino = { tipo: "mantenimiento_6000" | "revision_mensual"; empresa: string | null; numero: string; cliente: string | null };
   const elegidos = new Map<string, Destino>();
@@ -206,16 +251,18 @@ export async function planAvisoSemana(): Promise<PlanAviso> {
       estado = "ya_citado";
     } else if (!carro.wa) estado = "sin_telefono";
     else if (!sede) estado = "sin_sede";
+    const fecha = estado === "listo" && sede ? tomarDiaTaller(sede, ventana.dias, carga) : null;
     filas.push({
       etiqueta,
       cliente: carro.nombre ?? destino.cliente,
       tipo: destino.tipo,
       sede: sede ? etiquetaSedeTaller(sede) : null,
+      fecha,
       estado,
     });
   }
   filas.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es", { numeric: true }));
-  return { ok: true, fecha, filas, kitEnEspera: informe.kit.length };
+  return { ok: true, fecha: ventana.dias[0] ?? ventana.desde, dias: ventana.dias, filas, kitEnEspera: informe.kit.length };
 }
 
 /** Avisa mantenimiento o revisión a quien no tiene cita abierta. El kit espera su plantilla. */
@@ -231,10 +278,13 @@ export async function avisarSemana(): Promise<Resultado> {
   }
 
   const informe = await informeSemana();
-  const base = informe.semanaDesde < hoy ? sumarDias(hoy, diaHabil(hoy)) : informe.semanaDesde;
-  const fecha = fechaAbiertaTaller(base);
-  const cuando = fechaConDia(fecha);
-  const [carros, citados, abiertas] = await Promise.all([carrosActivos(), idsYaCitados(hoy), propuestasAbiertas()]);
+  const ventana = ventanaOferta(hoy, informe.semanaDesde, informe.semanaHasta);
+  const [carros, citados, abiertas, carga] = await Promise.all([
+    carrosActivos(),
+    idsYaCitados(hoy),
+    propuestasAbiertas(),
+    cargaPorSedeDia(ventana.desde, ventana.hasta),
+  ]);
 
   type Destino = { tipo: "mantenimiento_6000" | "revision_mensual"; empresa: string | null; numero: string };
   const elegidos = new Map<string, Destino>();
@@ -273,6 +323,8 @@ export async function avisarSemana(): Promise<Resultado> {
       res.sinSede += 1;
       continue;
     }
+    const fecha = tomarDiaTaller(sede, ventana.dias, carga);
+    const cuando = fechaConDia(fecha);
     const armado = destino.tipo === "mantenimiento_6000"
       ? armarMantenimiento6000(cuando, "Entre 9AM a 2PM", etiquetaSedeTaller(sede))
       : armarRevisionMensual(cuando);

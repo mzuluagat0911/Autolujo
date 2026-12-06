@@ -95,6 +95,36 @@ export function fechaAbiertaTaller(fecha: string): string {
   return dia;
 }
 
+/** Días de la semana del informe en los que el taller abre. El feriado no entra. */
+export function diasAbiertosTaller(desde: string, hasta: string): string[] {
+  const out: string[] = [];
+  let dia = desde;
+  for (let i = 0; i < 21 && dia <= hasta; i++) {
+    if (!esFeriadoNacional(dia)) out.push(dia);
+    dia = sumarDias(dia, 1);
+  }
+  return out.length ? out : [fechaAbiertaTaller(desde)];
+}
+
+/**
+ * Reserva el día abierto con menos citas en esa sede.
+ * `carga` usa la llave `sede|fecha` y sube al elegir, para ir llenando la semana.
+ */
+export function tomarDiaTaller(sede: string, dias: string[], carga: Map<string, number>): string {
+  if (!dias.length) return fechaAbiertaTaller(hoyPanama());
+  let mejor = dias[0];
+  let menor = carga.get(`${sede}|${mejor}`) ?? 0;
+  for (const dia of dias.slice(1)) {
+    const n = carga.get(`${sede}|${dia}`) ?? 0;
+    if (n < menor) {
+      menor = n;
+      mejor = dia;
+    }
+  }
+  carga.set(`${sede}|${mejor}`, menor + 1);
+  return mejor;
+}
+
 /** Qué hizo el cliente con la fecha que le ofrecimos. */
 export function leerConfirmacion(texto: string, hoy: string, fechaPropuesta: string): LecturaCita {
   const n = plano(texto);
