@@ -5,6 +5,8 @@ export const PLANTILLA_CITA_MECANICA = "op_cita_mecanica";
 export const PLANTILLA_MANTENIMIENTO_6000 = "op_mantenimiento_6000";
 export const PLANTILLA_KIT_TIEMPOS = "op_kit_tiempos";
 export const PLANTILLA_REVISION_MENSUAL = "op_revision_mensual";
+export const PLANTILLA_RECORDATORIO_VISPERA = "op_recordatorio_vispera";
+export const PLANTILLA_RECORDATORIO_DIA = "op_recordatorio_dia";
 
 /** Cuerpo con {{n}} para Meta. */
 export const CUERPO_CITA_MECANICA =
@@ -57,6 +59,21 @@ export const CUERPO_REVISION_MENSUAL =
   "🚫 Recuerde que de no cumplir con la cita se le hará un recargo por inasistencia!\n\n" +
   "Que tenga un excelente fin de semana ☀️";
 
+export const CUERPO_RECORDATORIO_VISPERA =
+  "Buenas tardes estimado cliente.\n\n" +
+  "Le recordamos su cita de {{1}} para mañana, {{2}}.\n\n" +
+  "🕛 Hora: {{3}}\n" +
+  "📍 {{4}}\n\n" +
+  "Si no puede asistir, responda este mensaje.\n\n" +
+  "¡Lo esperamos!";
+
+export const CUERPO_RECORDATORIO_DIA =
+  "Buenos días estimado cliente.\n\n" +
+  "Hoy {{1}} es su cita de {{2}}.\n\n" +
+  "🕛 Hora: {{3}}\n" +
+  "📍 {{4}}\n\n" +
+  "Lo esperamos en el taller.";
+
 export const PLANTILLAS_OPERACIONES = [
   {
     name: PLANTILLA_CITA_MECANICA,
@@ -81,6 +98,18 @@ export const PLANTILLAS_OPERACIONES = [
     category: "UTILITY" as const,
     text: CUERPO_REVISION_MENSUAL,
     example: ["MIERCOLES 25 DE NOVIEMBRE"],
+  },
+  {
+    name: PLANTILLA_RECORDATORIO_VISPERA,
+    category: "UTILITY" as const,
+    text: CUERPO_RECORDATORIO_VISPERA,
+    example: ["mantenimiento", "lunes 8 de diciembre", "Entre 9AM a 2PM", "Juan Díaz"],
+  },
+  {
+    name: PLANTILLA_RECORDATORIO_DIA,
+    category: "UTILITY" as const,
+    text: CUERPO_RECORDATORIO_DIA,
+    example: ["lunes 8 de diciembre", "mantenimiento", "Entre 9AM a 2PM", "Juan Díaz"],
   },
 ] as const;
 
@@ -138,6 +167,30 @@ export function armarKitTiempos(fecha: string, hora: string, sucursal: string, m
       .replace("{{2}}", h)
       .replace("{{3}}", s)
       .replace("{{4}}", m),
+  };
+}
+
+export function armarRecordatorioVispera(trabajo: string, fecha: string, hora: string, sede: string) {
+  const t = parametro(trabajo, "taller");
+  const f = parametro(fecha, "mañana");
+  const h = parametro(hora, "la hora acordada");
+  const s = parametro(sede, "la sucursal");
+  return {
+    name: PLANTILLA_RECORDATORIO_VISPERA,
+    componentes: componentesPlantillaOp([t, f, h, s]),
+    texto: CUERPO_RECORDATORIO_VISPERA.replace("{{1}}", t).replace("{{2}}", f).replace("{{3}}", h).replace("{{4}}", s),
+  };
+}
+
+export function armarRecordatorioDia(fecha: string, trabajo: string, hora: string, sede: string) {
+  const f = parametro(fecha, "hoy");
+  const t = parametro(trabajo, "taller");
+  const h = parametro(hora, "la hora acordada");
+  const s = parametro(sede, "la sucursal");
+  return {
+    name: PLANTILLA_RECORDATORIO_DIA,
+    componentes: componentesPlantillaOp([f, t, h, s]),
+    texto: CUERPO_RECORDATORIO_DIA.replace("{{1}}", f).replace("{{2}}", t).replace("{{3}}", h).replace("{{4}}", s),
   };
 }
 

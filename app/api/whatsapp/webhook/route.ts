@@ -233,6 +233,10 @@ async function procesar(payload: WebhookPayload) {
             waMessageId: msg.id ?? null,
             nombrePerfil: perfilesMant.get(msg.from) || null,
           });
+          if (texto && !texto.startsWith("[")) {
+            const { atenderRespuestaCita } = await import("@/lib/operaciones/confirmar-cita");
+            await atenderRespuestaCita({ waNumero: msg.from, texto });
+          }
         } catch (e) {
           console.error("[whatsapp/webhook] mantenimiento:", e);
         }

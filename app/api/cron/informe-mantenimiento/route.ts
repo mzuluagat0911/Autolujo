@@ -4,7 +4,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 // Viernes 1:00 p.m. de Panamá. Arma el informe de la semana siguiente.
-// El aviso WhatsApp al cliente es otro cron (sábado), cuando haya plantillas.
+// El aviso al cliente sale el sábado a las 2:00 p.m.
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (secret) {
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
       kit: informe.kit.length,
       atf: informe.atf.length,
       revision: rev,
-      avisoCliente: "pendiente_plantillas",
+      avisoCliente: "sabado_14h",
     });
   } catch (e) {
     console.error("[cron/informe-mantenimiento] falló:", e);

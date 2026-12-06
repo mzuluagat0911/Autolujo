@@ -96,8 +96,8 @@ export function InformeSemanaVista({ informe }: { informe: InformeSemana }) {
           {enCurso ? "Semana en curso" : "Para la semana siguiente"}: {tituloSemana(informe)}.
         </p>
         <p className="mt-1 text-sm text-muted">
-          El sistema lo deja listo el viernes a la 1:00 p.m. Néstor cita. Amalia confirma que sí asistan.
-          Plantillas listas (cita mecánica, 6.000 km, kit, revisión mensual). El cron del sábado las manda cuando esté armado.
+          El sistema lo deja listo el viernes a la 1:00 p.m. El sábado a las 2:00 p.m. se le escribe a quien todavía no tiene cita.
+          Si confirma por WhatsApp, la cita queda en la agenda. El día anterior a la 1:00 p.m. y el mismo día a las 8:00 a.m. se le recuerda.
         </p>
       </div>
 
