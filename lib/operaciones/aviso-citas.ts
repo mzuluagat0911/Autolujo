@@ -2,7 +2,10 @@
 // Cuando confirma, confirmar-cita.ts la deja en la agenda.
 // El día anterior y el mismo día se manda el recordatorio, solo si la cita es nueva.
 
+import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { fechaConDia, hoyPanama, sumarDias } from "@/lib/cartera/fecha";
+import { esFeriadoNacional } from "@/lib/comercial/feriados";
+import { fechaAbiertaTaller } from "./confirmar-cita";
 import { normalizarTelefono } from "@/lib/cartera/telefono";
 import { sendTemplate } from "@/lib/whatsapp/client";
 import { createServerSupabase } from "@/lib/supabase/server";
@@ -22,6 +25,7 @@ import { phoneIdMantenimiento } from "./whatsapp";
 type Carro = {
   id: string;
   clienteId: string | null;
+  nombre: string | null;
   wa: string | null;
 };
 
@@ -50,7 +54,7 @@ async function carrosActivos(): Promise<Map<string, Carro>> {
   for (let desde = 0; ; desde += 1000) {
     const { data, error } = await sb
       .from("contratos")
-      .select("cliente_id, vehiculo:vehiculos(id, numero, empresa:empresas(codigo)), cliente:clientes(whatsapp, telefono)")
+      .select("cliente_id, vehiculo:vehiculos(id, numero, empresa:empresas(codigo)), cliente:clientes(nombre, whatsapp, telefono)")
       .eq("estado", "activo")
       .range(desde, desde + 999);
     if (error) throw new Error(error.message);
@@ -61,8 +65,8 @@ async function carrosActivos(): Promise<Map<string, Carro>> {
         | { id: string; numero: string; empresa: { codigo: string } | { codigo: string }[] | null }[]
         | null;
       cliente:
-        | { whatsapp: string | null; telefono: string | null }
-        | { whatsapp: string | null; telefono: string | null }[]
+        | { nombre?: string | null; whatsapp: string | null; telefono: string | null }
+        | { nombre?: string | null; whatsapp: string | null; telefono: string | null }[]
         | null;
     }[];
     for (const f of filas) {
@@ -74,6 +78,7 @@ async function carrosActivos(): Promise<Map<string, Carro>> {
       out.set(`${(emp?.codigo ?? "").toUpperCase()}|${veh.numero.trim()}`, {
         id: veh.id,
         clienteId: f.cliente_id,
+        nombre: cli?.nombre ?? null,
         wa,
       });
     }
@@ -135,6 +140,84 @@ async function mandar(wa: string, name: string, componentes: unknown[], texto: s
   return "ok";
 }
 
+export type FilaPlanAviso = {
+  etiqueta: string;
+  cliente: string | null;
+  tipo: "mantenimiento_6000" | "revision_mensual";
+  sede: string | null;
+  estado: "listo" | "ya_citado" | "sin_telefono" | "sin_sede";
+};
+
+export type PlanAviso = {
+  ok: boolean;
+  error?: string;
+  fecha: string;
+  filas: FilaPlanAviso[];
+  kitEnEspera: number;
+};
+
+/** Quién recibiría el aviso de esta semana, sin mandar mensajes. */
+export async function planAvisoSemana(): Promise<PlanAviso> {
+  const hoy = hoyPanama();
+  const vacio: PlanAviso = { ok: false, fecha: hoy, filas: [], kitEnEspera: 0 };
+  try {
+    await propuestasAbiertas();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (faltaTabla(msg)) return { ...vacio, error: "Falta aplicar la migración 0067." };
+    return { ...vacio, error: msg };
+  }
+
+  const informe = await informeSemana();
+  const base = informe.semanaDesde < hoy ? sumarDias(hoy, diaHabil(hoy)) : informe.semanaDesde;
+  const fecha = fechaAbiertaTaller(base);
+  const [carros, citados, abiertas] = await Promise.all([carrosActivos(), idsYaCitados(hoy), propuestasAbiertas()]);
+
+  type Destino = { tipo: "mantenimiento_6000" | "revision_mensual"; empresa: string | null; numero: string; cliente: string | null };
+  const elegidos = new Map<string, Destino>();
+  for (const item of informe.mantenimiento) {
+    elegidos.set(`${(item.empresa ?? "").toUpperCase()}|${item.vehiculoNumero.trim()}`, {
+      tipo: "mantenimiento_6000",
+      empresa: item.empresa,
+      numero: item.vehiculoNumero,
+      cliente: item.cliente,
+    });
+  }
+  if (informe.revision !== "sin_fecha") {
+    for (const item of informe.revision) {
+      const llave = `${(item.empresa ?? "").toUpperCase()}|${item.vehiculoNumero.trim()}`;
+      if (!elegidos.has(llave)) {
+        elegidos.set(llave, { tipo: "revision_mensual", empresa: item.empresa, numero: item.vehiculoNumero, cliente: item.cliente });
+      }
+    }
+  }
+
+  const ids = [...elegidos.values()].map((d) => carros.get(`${(d.empresa ?? "").toUpperCase()}|${d.numero.trim()}`)?.id).filter((id): id is string => Boolean(id));
+  const sedes = await sedesEntregaDe(ids);
+  const filas: FilaPlanAviso[] = [];
+  for (const destino of elegidos.values()) {
+    const llave = `${(destino.empresa ?? "").toUpperCase()}|${destino.numero.trim()}`;
+    const carro = carros.get(llave);
+    const etiqueta = etiquetaCarroUi(destino.empresa, destino.numero);
+    if (!carro) continue;
+    const sede = sedes.get(carro.id) ?? null;
+    let estado: FilaPlanAviso["estado"] = "listo";
+    if (citados.carros.has(carro.id) || (carro.clienteId && citados.clientes.has(carro.clienteId)) || abiertas.has(carro.id)) {
+      estado = "ya_citado";
+    } else if (!carro.wa) estado = "sin_telefono";
+    else if (!sede) estado = "sin_sede";
+    filas.push({
+      etiqueta,
+      cliente: carro.nombre ?? destino.cliente,
+      tipo: destino.tipo,
+      sede: sede ? etiquetaSedeTaller(sede) : null,
+      estado,
+    });
+  }
+  filas.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es", { numeric: true }));
+  return { ok: true, fecha, filas, kitEnEspera: informe.kit.length };
+}
+
 /** Avisa mantenimiento o revisión a quien no tiene cita abierta. El kit espera su plantilla. */
 export async function avisarSemana(): Promise<Resultado> {
   const hoy = hoyPanama();
@@ -148,7 +231,8 @@ export async function avisarSemana(): Promise<Resultado> {
   }
 
   const informe = await informeSemana();
-  const fecha = informe.semanaDesde < hoy ? sumarDias(hoy, diaHabil(hoy)) : informe.semanaDesde;
+  const base = informe.semanaDesde < hoy ? sumarDias(hoy, diaHabil(hoy)) : informe.semanaDesde;
+  const fecha = fechaAbiertaTaller(base);
   const cuando = fechaConDia(fecha);
   const [carros, citados, abiertas] = await Promise.all([carrosActivos(), idsYaCitados(hoy), propuestasAbiertas()]);
 
@@ -225,6 +309,7 @@ function horaDeCita(tipo: string, hora: string | null): string {
 }
 
 async function avisarCuando(columna: "aviso_vispera_at" | "aviso_dia_at", fecha: string, cual: "vispera" | "dia") {
+  if (esFeriadoNacional(fecha)) return { ok: true, enviados: 0, sinTelefono: 0 };
   const sb = createServerSupabase();
   const { data, error } = await sb
     .from("citas_taller")

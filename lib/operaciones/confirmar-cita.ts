@@ -1,6 +1,7 @@
 // Lee la respuesta del cliente al aviso de taller y, si confirma, deja la cita en la agenda.
 
 import { diaSemana, fechaConDia, hoyPanama, sumarDias } from "@/lib/cartera/fecha";
+import { esFeriadoNacional, feriadoNacional } from "@/lib/comercial/feriados";
 import { normalizarTelefono } from "@/lib/cartera/telefono";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { crearCitaTaller, etiquetaTipoCita, type TipoCitaTaller } from "./agenda";
@@ -85,6 +86,13 @@ function fechaEnTexto(n: string, hoy: string): string | null {
     if (new RegExp(`\\b${dias[i]}\\b`).test(n)) return proximo(hoy, i);
   }
   return null;
+}
+
+/** El taller no abre en feriado. Si la fecha cae en uno, pasa al día siguiente que sí abre. */
+export function fechaAbiertaTaller(fecha: string): string {
+  let dia = fecha;
+  for (let i = 0; i < 14 && esFeriadoNacional(dia); i++) dia = sumarDias(dia, 1);
+  return dia;
 }
 
 /** Qué hizo el cliente con la fecha que le ofrecimos. */
@@ -175,7 +183,9 @@ export async function atenderRespuestaCita(input: { waNumero: string; texto: str
     return;
   }
 
-  const fecha = lectura.tipo === "mueve" ? lectura.fecha : fechaProp;
+  const pedida = lectura.tipo === "mueve" ? lectura.fecha : fechaProp;
+  const festivo = feriadoNacional(pedida);
+  const fecha = fechaAbiertaTaller(pedida);
   const hora = lectura.tipo === "mueve" && lectura.hora ? lectura.hora : prop.hora_texto;
   const { data: ya } = await sb
     .from("citas_taller")
@@ -215,8 +225,11 @@ export async function atenderRespuestaCita(input: { waNumero: string; texto: str
   const sede = etiquetaSedeTaller(prop.sucursal);
   const cuando = fechaConDia(fecha);
   const aLas = hora ? ` a las ${hora}` : "";
+  const aviso = festivo
+    ? `El ${fechaConDia(pedida)} es ${festivo} y el taller no abre. `
+    : "";
   await responder(
     wa,
-    `Listo. Quedó agendada su ${etiquetaTipoCita(prop.tipo).toLowerCase()} para el ${cuando}${aLas}, en ${sede}.`,
+    `${aviso}Listo. Quedó agendada su ${etiquetaTipoCita(prop.tipo).toLowerCase()} para el ${cuando}${aLas}, en ${sede}.`,
   );
 }

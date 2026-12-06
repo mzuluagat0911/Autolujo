@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { leerConfirmacion } from "../lib/operaciones/confirmar-cita.ts";
+import { fechaAbiertaTaller, leerConfirmacion } from "../lib/operaciones/confirmar-cita.ts";
 
 const hoy = "2026-12-06";
 const propuesta = "2026-12-07";
@@ -21,5 +21,8 @@ assert.deepEqual(leerConfirmacion("8 de diciembre a las 2", hoy, propuesta), {
 });
 assert.deepEqual(leerConfirmacion("mañana", hoy, propuesta), { tipo: "mueve", fecha: "2026-12-07", hora: null });
 assert.deepEqual(leerConfirmacion("gracias", hoy, propuesta), { tipo: "no_clara" });
+assert.equal(fechaAbiertaTaller("2026-12-08"), "2026-12-09");
+assert.equal(fechaAbiertaTaller("2026-12-07"), "2026-12-07");
+assert.equal(fechaAbiertaTaller("2026-12-25"), "2026-12-26");
 
 console.log("Aviso de taller: confirmación OK");
