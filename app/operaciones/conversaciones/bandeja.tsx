@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
-import { EmptyState, FiltersBar, Toast } from "@/components/kit";
+import { EmptyState, FilterChip, FiltersBar, Toast } from "@/components/kit";
 import type { ChatMantenimiento, MensajeMantenimiento } from "@/lib/operaciones/chats";
 import {
   cargarBandejaMantenimiento,
@@ -40,6 +40,7 @@ export function BandejaMantenimiento({
   const [chats, setChats] = useState(inicial);
   const [error, setError] = useState(errorInicial);
   const [q, setQ] = useState("");
+  const [filtro, setFiltro] = useState("todas");
   const [sel, setSel] = useState<string | null>(null);
   const [mensajes, setMensajes] = useState<MensajeMantenimiento[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -49,12 +50,18 @@ export function BandejaMantenimiento({
 
   const visibles = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return chats;
-    return chats.filter((c) => {
-      const blob = [c.nombre, c.waNumero, c.ultimoTexto].filter(Boolean).join(" ").toLowerCase();
+    const lista = chats.filter((c) => {
+      if (filtro === "respondieron" && !c.respondio) return false;
+      if (filtro === "sin_respuesta" && c.respondio) return false;
+      if (!needle) return true;
+      const blob = [c.carro, c.nombre, c.waNumero, c.ultimoTexto].filter(Boolean).join(" ").toLowerCase();
       return blob.includes(needle);
     });
-  }, [chats, q]);
+    return lista.sort((a, b) => {
+      if ((b.noLeidos > 0) !== (a.noLeidos > 0)) return (b.noLeidos > 0 ? 1 : 0) - (a.noLeidos > 0 ? 1 : 0);
+      return (a.carro || a.nombre || a.waNumero).localeCompare(b.carro || b.nombre || b.waNumero, "es", { numeric: true });
+    });
+  }, [chats, q, filtro]);
 
   useEffect(() => {
     if (!stickBottom.current) return;
@@ -91,6 +98,7 @@ export function BandejaMantenimiento({
 
   const elegido = chats.find((c) => c.id === sel) ?? null;
   const noLeidos = chats.reduce((n, c) => n + (c.noLeidos || 0), 0);
+  const respondieron = chats.filter((c) => c.respondio).length;
 
   function onScrollHilo() {
     const el = fondo.current;
@@ -134,10 +142,14 @@ export function BandejaMantenimiento({
             <h1 className="text-2xl font-bold tracking-tight text-ink">Conversaciones</h1>
             <p className="mt-1 text-sm text-muted">
               WhatsApp +507 6623-6501
+              {" · "}
+              <span className="tabular-nums">{chats.length}</span> chats
+              {" · "}
+              <span className="tabular-nums">{respondieron}</span> respondieron
               {noLeidos > 0 ? (
                 <>
-                  {" "}
-                  · <span className="font-medium tabular-nums text-ink">{noLeidos}</span> sin leer
+                  {" · "}
+                  <span className="font-medium tabular-nums text-ink">{noLeidos}</span> sin leer
                 </>
               ) : null}
             </p>
@@ -165,8 +177,19 @@ export function BandejaMantenimiento({
             <FiltersBar
               variant="bare"
               search={{ value: q, onChange: setQ }}
-              searchPlaceholder="Nombre o número…"
+              searchPlaceholder="Carro, cliente o número…"
             />
+            <div className="mt-2 flex gap-2">
+              <FilterChip active={filtro === "todas"} onClick={() => setFiltro("todas")}>
+                Todas
+              </FilterChip>
+              <FilterChip active={filtro === "sin_respuesta"} onClick={() => setFiltro("sin_respuesta")}>
+                Sin respuesta
+              </FilterChip>
+              <FilterChip active={filtro === "respondieron"} onClick={() => setFiltro("respondieron")}>
+                Respondieron
+              </FilterChip>
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {visibles.length === 0 ? (
@@ -192,7 +215,7 @@ export function BandejaMantenimiento({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-sm font-medium text-ink">
-                      {c.nombre || telefono(c.waNumero)}
+                      {c.carro || c.nombre || telefono(c.waNumero)}
                     </span>
                     {c.noLeidos > 0 && (
                       <span className="rounded-full bg-ink px-1.5 text-[11px] font-medium tabular-nums text-white">
@@ -200,9 +223,9 @@ export function BandejaMantenimiento({
                       </span>
                     )}
                   </div>
-                  {c.nombre && (
-                    <p className="mt-0.5 truncate text-[11px] text-muted">{telefono(c.waNumero)}</p>
-                  )}
+                  <p className="mt-0.5 truncate text-[11px] text-muted">
+                    {[c.carro ? c.nombre : null, telefono(c.waNumero)].filter(Boolean).join(" · ")}
+                  </p>
                   <p className="mt-1 truncate text-[12px] text-muted">{c.ultimoTexto || "Sin mensajes"}</p>
                   <p className="mt-0.5 text-[10px] text-faint">{hora(c.ultimoMensajeAt)}</p>
                 </button>
@@ -230,9 +253,14 @@ export function BandejaMantenimiento({
                   ← Chats
                 </button>
                 <p className="text-sm font-semibold text-ink">
-                  {elegido.nombre || telefono(elegido.waNumero)}
+                  {elegido.carro || elegido.nombre || telefono(elegido.waNumero)}
                 </p>
-                <p className="mt-0.5 text-xs text-muted">{telefono(elegido.waNumero)}</p>
+                <p className="mt-0.5 text-xs text-muted">
+                  {[elegido.carro ? elegido.nombre : null, telefono(elegido.waNumero)].filter(Boolean).join(" · ")}
+                </p>
+                <p className={`mt-0.5 text-xs ${elegido.respondio ? "text-verde" : "text-ambar"}`}>
+                  {elegido.respondio ? "Respondió" : "Sin respuesta"}
+                </p>
               </div>
 
               <div

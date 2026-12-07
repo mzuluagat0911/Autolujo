@@ -165,7 +165,13 @@ async function vencerPropuestasViejas(hoy: string) {
     .lt("fecha", limite);
 }
 
-async function mandar(wa: string, name: string, componentes: unknown[], texto: string): Promise<"ok" | "plantilla"> {
+async function mandar(
+  wa: string,
+  name: string,
+  componentes: unknown[],
+  texto: string,
+  vinculo?: { vehiculoId?: string | null; nombre?: string | null },
+): Promise<"ok" | "plantilla"> {
   const phoneId = phoneIdMantenimiento();
   if (!phoneId) throw new Error("Falta WHATSAPP_MANTENIMIENTO_PHONE_NUMBER_ID.");
   try {
@@ -175,7 +181,13 @@ async function mandar(wa: string, name: string, componentes: unknown[], texto: s
     if (plantillaAunNoListaOp(msg)) return "plantilla";
     throw e;
   }
-  await guardarMensajeMantenimiento({ waNumero: wa, texto, direccion: "out" });
+  await guardarMensajeMantenimiento({
+    waNumero: wa,
+    texto,
+    direccion: "out",
+    vehiculoId: vinculo?.vehiculoId,
+    nombreCliente: vinculo?.nombre,
+  });
   return "ok";
 }
 
@@ -328,7 +340,10 @@ export async function avisarSemana(): Promise<Resultado> {
     const armado = destino.tipo === "mantenimiento_6000"
       ? armarMantenimiento6000(cuando, "Entre 9AM a 2PM", etiquetaSedeTaller(sede))
       : armarRevisionMensual(cuando);
-    const envio = await mandar(carro.wa, armado.name, armado.componentes, armado.texto);
+    const envio = await mandar(carro.wa, armado.name, armado.componentes, armado.texto, {
+      vehiculoId: carro.id,
+      nombre: carro.nombre,
+    });
     if (envio === "plantilla") return { ...res, ok: false, error: `La plantilla ${armado.name} todavía no está aprobada.` };
     const { error } = await sb.from("propuestas_cita_taller").insert({
       vehiculo_id: carro.id,
@@ -365,7 +380,7 @@ async function avisarCuando(columna: "aviso_vispera_at" | "aviso_dia_at", fecha:
   const sb = createServerSupabase();
   const { data, error } = await sb
     .from("citas_taller")
-    .select("id, tipo, fecha, hora_texto, sucursal, cliente:clientes(whatsapp, telefono)")
+    .select("id, vehiculo_id, tipo, fecha, hora_texto, sucursal, cliente:clientes(nombre, whatsapp, telefono)")
     .eq("estado", "programada")
     .eq("fecha", fecha)
     .is(columna, null)
@@ -378,13 +393,14 @@ async function avisarCuando(columna: "aviso_vispera_at" | "aviso_dia_at", fecha:
   let sinTelefono = 0;
   for (const raw of (data ?? []) as unknown as {
     id: string;
+    vehiculo_id: string | null;
     tipo: TipoCitaTaller;
     fecha: string;
     hora_texto: string | null;
     sucursal: string | null;
     cliente:
-      | { whatsapp: string | null; telefono: string | null }
-      | { whatsapp: string | null; telefono: string | null }[]
+      | { nombre?: string | null; whatsapp: string | null; telefono: string | null }
+      | { nombre?: string | null; whatsapp: string | null; telefono: string | null }[]
       | null;
   }[]) {
     const cli = uno(raw.cliente);
@@ -400,7 +416,10 @@ async function avisarCuando(columna: "aviso_vispera_at" | "aviso_dia_at", fecha:
     const armado = cual === "vispera"
       ? armarRecordatorioVispera(trabajo, cuando, hora, sede)
       : armarRecordatorioDia(cuando, trabajo, hora, sede);
-    const envio = await mandar(wa, armado.name, armado.componentes, armado.texto);
+    const envio = await mandar(wa, armado.name, armado.componentes, armado.texto, {
+      vehiculoId: raw.vehiculo_id,
+      nombre: cli?.nombre,
+    });
     if (envio === "plantilla") {
       return { ok: false, enviados, sinTelefono, error: `La plantilla ${armado.name} todavía no está aprobada.` };
     }

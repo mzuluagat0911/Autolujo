@@ -1,5 +1,6 @@
 // Bandeja del WhatsApp de mantenimiento (+507 6623-6501). No mezcla cobro ni comercial.
 
+import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { normalizarTelefono } from "@/lib/cartera/telefono";
 import { sendText } from "@/lib/whatsapp/client";
@@ -9,9 +10,11 @@ export type ChatMantenimiento = {
   id: string;
   waNumero: string;
   nombre: string | null;
+  carro: string | null;
   ultimoTexto: string | null;
   ultimoMensajeAt: string | null;
   noLeidos: number;
+  respondio: boolean;
 };
 
 export type MensajeMantenimiento = {
@@ -21,6 +24,11 @@ export type MensajeMantenimiento = {
   createdAt: string;
   autorNombre: string | null;
 };
+
+function uno<T>(v: T | T[] | null | undefined): T | null {
+  if (Array.isArray(v)) return v[0] ?? null;
+  return v ?? null;
+}
 
 function tablaAusente(message: string): boolean {
   return /conversaciones_mantenimiento|mensajes_mantenimiento|schema cache|could not find the table/i.test(
@@ -33,26 +41,38 @@ export async function listarChatsMantenimiento(): Promise<{
   error: string | null;
 }> {
   const sb = createServerSupabase();
-  const { data, error } = await sb
-    .from("conversaciones_mantenimiento")
-    .select("id, wa_numero, nombre, ultimo_texto, ultimo_mensaje_at, no_leidos")
-    .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
-    .limit(80);
-  if (error) {
-    if (tablaAusente(error.message)) {
-      return { chats: [], error: "Falta aplicar la migración 0058 (chats de mantenimiento)." };
+  const filas: Record<string, unknown>[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await sb
+      .from("conversaciones_mantenimiento")
+      .select("id, wa_numero, nombre, ultimo_texto, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, vehiculo:vehiculos(numero, empresa:empresas(codigo))")
+      .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+      .range(desde, desde + 999);
+    if (error) {
+      if (tablaAusente(error.message)) {
+        return { chats: [], error: "Falta aplicar la migración 0058 (chats de mantenimiento)." };
+      }
+      return { chats: [], error: error.message };
     }
-    return { chats: [], error: error.message };
+    const lote = (data ?? []) as Record<string, unknown>[];
+    filas.push(...lote);
+    if (lote.length < 1000) break;
   }
   return {
-    chats: ((data ?? []) as Record<string, unknown>[]).map((r) => ({
-      id: String(r.id),
-      waNumero: String(r.wa_numero ?? ""),
-      nombre: (r.nombre as string | null) ?? null,
-      ultimoTexto: (r.ultimo_texto as string | null) ?? null,
-      ultimoMensajeAt: (r.ultimo_mensaje_at as string | null) ?? null,
-      noLeidos: Number(r.no_leidos) || 0,
-    })),
+    chats: filas.map((r) => {
+      const veh = uno(r.vehiculo as { numero: string; empresa: { codigo: string } | { codigo: string }[] | null } | null);
+      const emp = uno(veh?.empresa ?? null);
+      return {
+        id: String(r.id),
+        waNumero: String(r.wa_numero ?? ""),
+        nombre: (r.nombre as string | null) ?? null,
+        carro: veh ? etiquetaCarroUi(emp?.codigo, veh.numero) : null,
+        ultimoTexto: (r.ultimo_texto as string | null) ?? null,
+        ultimoMensajeAt: (r.ultimo_mensaje_at as string | null) ?? null,
+        noLeidos: Number(r.no_leidos) || 0,
+        respondio: Boolean(r.ultimo_entrante_at),
+      };
+    }),
     error: null,
   };
 }
@@ -86,22 +106,44 @@ export async function hiloMantenimiento(conversacionId: string): Promise<{
 }
 
 /** Entrante o saliente desde el webhook / la bandeja. */
+async function vinculoDelNumero(wa: string): Promise<{ vehiculoId: string | null; nombre: string | null }> {
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("propuestas_cita_taller")
+    .select("vehiculo_id, cliente:clientes(nombre)")
+    .eq("wa_numero", wa)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const fila = data as { vehiculo_id?: string | null; cliente?: { nombre?: string | null } | { nombre?: string | null }[] | null } | null;
+  const cli = uno(fila?.cliente ?? null);
+  return { vehiculoId: fila?.vehiculo_id ?? null, nombre: cli?.nombre?.trim() || null };
+}
+
 export async function guardarMensajeMantenimiento(input: {
   waNumero: string;
   texto: string | null;
   direccion: "in" | "out";
   waMessageId?: string | null;
   nombrePerfil?: string | null;
+  nombreCliente?: string | null;
+  vehiculoId?: string | null;
   autorId?: string | null;
 }): Promise<{ conversacionId: string } | null> {
   const wa = normalizarTelefono(input.waNumero) ?? String(input.waNumero ?? "").replace(/\D/g, "");
   if (!wa) return null;
   const sb = createServerSupabase();
   const ahora = new Date().toISOString();
+  const pedido = {
+    vehiculoId: input.vehiculoId ?? null,
+    nombre: input.nombreCliente?.trim() || null,
+  };
+  const vinculo = pedido.vehiculoId ? pedido : await vinculoDelNumero(wa);
+  const nombre = vinculo.nombre || input.nombrePerfil?.trim() || null;
 
   const { data: prev } = await sb
     .from("conversaciones_mantenimiento")
-    .select("id, no_leidos, nombre")
+    .select("id, no_leidos, nombre, vehiculo_id")
     .eq("wa_numero", wa)
     .maybeSingle();
 
@@ -111,7 +153,8 @@ export async function guardarMensajeMantenimiento(input: {
       .from("conversaciones_mantenimiento")
       .insert({
         wa_numero: wa,
-        nombre: input.nombrePerfil?.trim() || null,
+        nombre,
+        vehiculo_id: vinculo.vehiculoId,
         ultimo_mensaje_at: ahora,
         ultimo_entrante_at: input.direccion === "in" ? ahora : null,
         ultimo_texto: (input.texto ?? "").slice(0, 280) || null,
@@ -136,9 +179,9 @@ export async function guardarMensajeMantenimiento(input: {
       patch.ultimo_entrante_at = ahora;
       patch.no_leidos = noLeidos + 1;
     }
-    if (input.nombrePerfil?.trim() && !(prev as { nombre?: string | null }).nombre) {
-      patch.nombre = input.nombrePerfil.trim();
-    }
+    const previa = prev as { nombre?: string | null; vehiculo_id?: string | null };
+    if (!previa.vehiculo_id && vinculo.vehiculoId) patch.vehiculo_id = vinculo.vehiculoId;
+    if (!previa.nombre && nombre) patch.nombre = nombre;
     await sb.from("conversaciones_mantenimiento").update(patch).eq("id", conversacionId);
   }
 
