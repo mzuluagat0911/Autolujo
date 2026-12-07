@@ -49,7 +49,7 @@ export function cubetaDeCargoAjuste(c: {
 export function cargosPendientesActivos<T extends CargoAjustable>(
   cargos: T[],
   pagos: { id?: string; fecha?: string | null; asignaciones: unknown }[],
-): T[] {
+): (T & { cubierto: number })[] {
   const cover = new Map<string, number>();
   for (const p of pagos) {
     const raw = p.asignaciones as
