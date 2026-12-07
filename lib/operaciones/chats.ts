@@ -127,7 +127,7 @@ export async function hiloMantenimiento(
       .limit(PAGINA_HILO + 1);
     if (antesDe) q2 = q2.lt("created_at", antesDe);
     const segundo = await q2;
-    data = segundo.data;
+    data = (segundo.data ?? null) as typeof data;
     error = segundo.error;
   }
   if (error) return { mensajes: [], hayAnteriores: false, error: error.message };
