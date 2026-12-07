@@ -174,6 +174,7 @@ export function EditorLedger({
         concepto: c.concepto,
         concepto_codigo: c.concepto_codigo,
         monto: c.monto,
+        cubierto: c.cubierto ?? 0,
         monto_diario: c.monto_diario ?? null,
         monto_domingo: c.monto_domingo ?? null,
         modo_cobro: c.modo_cobro ?? null,
@@ -196,6 +197,7 @@ export function EditorLedger({
         fecha_especifica: a.fecha_especifica ?? null,
         motivo_cierre: a.motivo_cierre ?? "",
         cerrado_at: a.cerrado_at ?? null,
+        yaInactivo: a.yaInactivo ?? false,
         borrar: false,
       })),
     );
@@ -945,6 +947,11 @@ export function EditorLedger({
                       />
                       Activo
                     </label>
+                    {a.yaInactivo && !a.activo && !a.borrar && (
+                      <p className="text-[11px] text-muted sm:col-span-4">
+                        Sigue con saldo y no entra al cobro. Marcá Activo para que vuelva.
+                      </p>
+                    )}
                     <div className="flex items-end gap-2">
                       {a.borrar || !a.activo ? (
                         <button
@@ -980,7 +987,7 @@ export function EditorLedger({
                         </button>
                       )}
                     </div>
-                    {(a.borrar || !a.activo) && (
+                    {(a.borrar || (!a.activo && !a.yaInactivo)) && (
                       <label className="flex flex-col gap-1 sm:col-span-4">
                         <span className="text-[11px] text-muted">Motivo de cierre / suspensión (obligatorio)</span>
                         <textarea

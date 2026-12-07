@@ -223,6 +223,51 @@ const ajuste = cargosPendientesActivos(
 );
 check("los cierres pagados salen de ajustar", ajuste.map((c) => c.id), ["mant"]);
 
+const domingoAMedias = cargosPendientesActivos(
+  [
+    {
+      id: "paq",
+      fecha: "2026-11-01",
+      tipo: "otras",
+      concepto: "Domingos (3 × $30)",
+      concepto_codigo: "DOMINGOS",
+      monto: 90,
+      pago_id: "p1",
+    },
+  ],
+  [
+    {
+      id: "p1",
+      fecha: "2026-11-02",
+      asignaciones: { asignaciones: [{ tipo: "domingo", etiqueta: "Domingo", aplicado: 30 }] },
+    },
+  ],
+);
+check("el paquete de domingos a medias sigue en ajustar", domingoAMedias.map((c) => c.id), ["paq"]);
+check("el saldo editable es lo que falta", (domingoAMedias[0]?.monto ?? 0) - (domingoAMedias[0]?.cubierto ?? 0), 60);
+
+const domingoPagado = cargosPendientesActivos(
+  [
+    {
+      id: "paq2",
+      fecha: "2026-11-01",
+      tipo: "otras",
+      concepto: "Domingos (3 × $30)",
+      concepto_codigo: "DOMINGOS",
+      monto: 90,
+      pago_id: "p2",
+    },
+  ],
+  [
+    {
+      id: "p2",
+      fecha: "2026-11-02",
+      asignaciones: { asignaciones: [{ tipo: "domingo", etiqueta: "Domingo", aplicado: 90 }] },
+    },
+  ],
+);
+check("el paquete de domingos ya pagado no se lista", domingoPagado.map((c) => c.id), []);
+
 console.log("\n· Situación: pago futuro no adelanta si todavía debe");
 check(
   "KW 104: $71 fechado domingo no adelanta con $88.95 de cuenta",

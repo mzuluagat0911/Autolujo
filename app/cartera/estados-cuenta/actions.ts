@@ -71,6 +71,7 @@ export type CargoEditable = {
   concepto: string;
   concepto_codigo: string | null;
   monto: number;
+  cubierto?: number;
   monto_diario?: number | null;
   monto_domingo?: number | null;
   /** diario = lun–sáb y domingo registrados. fecha = el saldo completo ese día. */
@@ -94,6 +95,7 @@ export type AcuerdoEditable = {
   /** Por qué se suspendió o canceló. */
   motivo_cierre: string;
   cerrado_at: string | null;
+  yaInactivo?: boolean;
 };
 
 export type LedgerEditable = {
@@ -115,6 +117,8 @@ export type CargoDraft = {
   concepto: string;
   concepto_codigo: string | null;
   monto: number;
+  /** Lo ya pagado de este cargo. Al guardar se suma de nuevo al monto. */
+  cubierto?: number;
   /** Recargo: cuota de lun–sáb. Si viene, el monto que entra es el del día de la fecha. */
   monto_diario?: number | null;
   /** Recargo: cuota del domingo. */
@@ -138,6 +142,8 @@ export type AcuerdoDraft = {
   fecha_especifica: string | null;
   motivo_cierre: string;
   cerrado_at: string | null;
+  /** Ya estaba suspendido al abrir. Guardar no pide otro motivo. */
+  yaInactivo?: boolean;
   borrar?: boolean;
 };
 
@@ -216,17 +222,22 @@ export async function cargarLedgerEditable(contratoId: string): Promise<
   }
   if (!row) return { ok: false, error: "Contrato no encontrado." };
 
-  const { data: cargosData, error: carErr } = await sb
-    .from("cargos")
-    .select("id, fecha, tipo, concepto, concepto_codigo, monto, pago_id")
-    .eq("contrato_id", contratoId)
-    .not("tipo", "in", "(renta,cuenta_diaria)")
-    .order("fecha", { ascending: false })
-    .limit(80);
+  const cargosData: CargoEditable[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error: carErr } = await sb
+      .from("cargos")
+      .select("id, fecha, tipo, concepto, concepto_codigo, monto, pago_id")
+      .eq("contrato_id", contratoId)
+      .not("tipo", "in", "(renta,cuenta_diaria)")
+      .order("fecha", { ascending: false })
+      .range(desde, desde + 999);
+    if (carErr) return { ok: false, error: carErr.message };
+    const chunk = (data ?? []) as CargoEditable[];
+    cargosData.push(...chunk);
+    if (chunk.length < 1000) break;
+  }
 
-  if (carErr) return { ok: false, error: carErr.message };
-
-  const cargosCrudos = ((cargosData ?? []) as CargoEditable[]).filter(
+  const cargosCrudos = cargosData.filter(
     (c) => !(c.concepto ?? "").includes("[[qc]]"),
   );
   const { data: pagosCubiertos } = await sb
@@ -288,20 +299,29 @@ export async function cargarLedgerEditable(contratoId: string): Promise<
         const plan = leerPlanCargo(c.concepto);
         const conCuota = esCargoConCuota(c);
         const modo = plan.modo === "fecha" ? "fecha" : conCuota ? "diario" : null;
+        const bruto = Number(c.monto) || 0;
+        const cubierto = Math.max(Number(c.cubierto) || 0, 0);
         return {
           id: c.id,
           fecha: plan.fecha ?? String(c.fecha).slice(0, 10),
           tipo: c.tipo,
           concepto: conceptoSinMarca(c.concepto ?? ""),
           concepto_codigo: c.concepto_codigo ?? null,
-          monto: Number(c.monto) || 0,
+          monto: Math.round((bruto - cubierto) * 100) / 100,
+          cubierto,
           monto_diario: modo === "diario" ? (plan.diario ?? 0) : null,
           monto_domingo: modo === "diario" ? (plan.domingo ?? 0) : null,
           modo_cobro: modo,
         };
       }),
       acuerdos: ((acuData ?? []) as AcuerdoEditable[])
-        .filter((a) => a.activo !== false && Number(a.saldo) > 0.009)
+        .filter((a) => {
+          if ((Number(a.saldo) || 0) <= 0.009) return false;
+          if (a.activo !== false) return true;
+          const motivo = String((a as { motivo_cierre?: string | null }).motivo_cierre ?? "").trim();
+          const cerrado = (a as { cerrado_at?: string | null }).cerrado_at;
+          return !motivo && !cerrado;
+        })
         .map((a) => ({
         id: a.id,
         tipo: a.tipo,
@@ -320,6 +340,7 @@ export async function cargarLedgerEditable(contratoId: string): Promise<
         ),
         motivo_cierre: String((a as { motivo_cierre?: string | null }).motivo_cierre ?? ""),
         cerrado_at: (a as { cerrado_at?: string | null }).cerrado_at ?? null,
+        yaInactivo: a.activo === false,
       })),
       prioridadAbono: await prioridadAbonoDe(sb, contratoId),
     },
@@ -377,7 +398,7 @@ export async function guardarLedgerEditable(
     const conCuota = esCargoConCuota({ tipo, concepto: c.concepto, concepto_codigo: codigo });
     const diario = n(c.monto_diario);
     const domingo = n(c.monto_domingo);
-    const monto = n(c.monto);
+    const monto = Math.round((n(c.monto) + Math.max(n(c.cubierto), 0)) * 100) / 100;
     const conceptoBase = conceptoSinMarca(String(c.concepto || "").trim() || tipo);
     const enFecha = conCuota && c.modo_cobro === "fecha";
     const concepto = enFecha
@@ -426,7 +447,7 @@ export async function guardarLedgerEditable(
   for (const a of input.acuerdos ?? []) {
     const comentario = String(a.comentario ?? "").trim();
     const motivoCierre = String(a.motivo_cierre ?? "").trim();
-    const cerrar = Boolean(a.borrar) || a.activo === false;
+    const cerrar = Boolean(a.borrar) || (a.activo === false && !a.yaInactivo);
 
     if (cerrar && a.id) {
       if (!motivoCierre) {

@@ -13,6 +13,8 @@ export type CargoAjustable = {
   concepto_codigo: string | null;
   monto: number;
   pago_id?: string | null;
+  /** Parte del monto que ya cubrió un pago. El saldo editable es monto − cubierto. */
+  cubierto?: number;
 };
 
 function cubetaDeAsignacion(a: { tipo?: string; etiqueta?: string }): string | null {
@@ -78,24 +80,28 @@ export function cargosPendientesActivos<T extends CargoAjustable>(
     })),
   );
   const hidden = new Set<string>(cruzado.cubiertos);
-  const ordered = [...cargos].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
-  for (const c of ordered) {
-    if (c.pago_id) {
+  const ordered = [...cargos]
+    .map((c) => ({ ...c, cubierto: 0 }))
+    .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  const aplicar = (c: (typeof ordered)[number]) => {
+    if (hidden.has(c.id) || c.tipo === "acuerdo") {
       hidden.add(c.id);
-      continue;
-    }
-    if (c.tipo === "acuerdo") {
-      hidden.add(c.id);
-      continue;
+      return;
     }
     const key = cubetaDeCargoAjuste(c);
-    if (!key) continue;
+    if (!key) return;
     const monto = Number(c.monto) || 0;
     const disponible = cover.get(key) ?? 0;
-    if (monto > 0.009 && disponible + 0.009 >= monto) {
-      cover.set(key, Math.round((disponible - monto) * 100) / 100);
-      hidden.add(c.id);
+    const toma = Math.min(Math.max(monto, 0), Math.max(disponible, 0));
+    if (toma > 0.009) {
+      cover.set(key, Math.round((disponible - toma) * 100) / 100);
+      c.cubierto = Math.round(toma * 100) / 100;
     }
-  }
-  return cargos.filter((c) => !hidden.has(c.id));
+    if (monto > 0.009 && toma + 0.009 >= monto) hidden.add(c.id);
+  };
+  // El cargo marcado por un pago absorbe primero lo ya pagado. Si el paquete
+  // sigue más grande (domingos 3×30 con una sola tajada), queda el resto.
+  for (const c of ordered) if (c.pago_id) aplicar(c);
+  for (const c of ordered) if (!c.pago_id) aplicar(c);
+  return ordered.filter((c) => !hidden.has(c.id));
 }
