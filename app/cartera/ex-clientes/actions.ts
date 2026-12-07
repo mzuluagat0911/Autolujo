@@ -4,8 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { telefonosDeAlta } from "@/lib/cartera/enlazar-alta";
-import { aplicarPagoEnObligaciones, textoComoSeAplico } from "@/lib/cartera/aplicar-pago";
-import { money } from "@/lib/cartera/estado-cuenta";
+import { aplicarPagoEnObligaciones } from "@/lib/cartera/aplicar-pago";
 import { invalidarLecturaEstados } from "@/lib/cartera/estado-cuenta-cache";
 import {
   aplicarAbonoExClienteSaldo,
@@ -145,11 +144,7 @@ export async function registrarEfectivoExCliente(formData: FormData): Promise<vo
     }
     revalidatePath("/cartera/ex-clientes");
     revalidatePath("/cartera/pagos");
-    aviso(
-      abono.saldo <= 0.009
-        ? `Efectivo de ${pesos(monto)} registrado. ${dest.nombre} quedó en cero.`
-        : `Efectivo de ${pesos(monto)} registrado. Saldo de ${dest.nombre}: ${pesos(abono.saldo)}.`,
-    );
+    redirect(`/cartera/pagos/${(pago as { id: string }).id}/recibo?imprimir=1`);
   }
 
   const { data: contrato, error: cErr } = await sb
@@ -182,27 +177,17 @@ export async function registrarEfectivoExCliente(formData: FormData): Promise<vo
   if (error || !pago) aviso(error?.message ?? "No pude registrar el efectivo.");
 
   const pagoId = (pago as { id: string }).id;
-  let como = "";
   try {
-    const aplicado = await aplicarPagoEnObligaciones(pagoId);
-    if (aplicado) como = textoComoSeAplico(aplicado, money);
+    await aplicarPagoEnObligaciones(pagoId);
   } catch (e) {
     console.error("[ex-clientes] efectivo", e);
   }
   await invalidarLecturaEstados(dest.contratoId);
 
-  const { data: luego } = await sb.from("ex_clientes").select("saldo, nombre").eq("id", id).maybeSingle();
-  const saldo = Number((luego as { saldo: number } | null)?.saldo ?? 0);
-  const nombre = (luego as { nombre: string } | null)?.nombre ?? "el ex cliente";
-
   revalidatePath("/cartera/ex-clientes");
   revalidatePath("/cartera/pagos");
   revalidatePath("/cartera");
-  aviso(
-    saldo <= 0.009
-      ? `Efectivo de ${pesos(monto)} registrado. ${nombre} quedó en cero.${como ? ` ${como}` : ""}`
-      : `Efectivo de ${pesos(monto)} registrado. Saldo de ${nombre}: ${pesos(saldo)}.${como ? ` ${como}` : ""}`,
-  );
+  redirect(`/cartera/pagos/${pagoId}/recibo?imprimir=1`);
 }
 
 /** Sacamos del cobro: nos bloquearon o ya no responden / no pagan. */

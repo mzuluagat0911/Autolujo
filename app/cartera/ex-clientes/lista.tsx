@@ -323,16 +323,20 @@ export function ListaExClientes({
                     {f.estado === "baja" ? f.motivoBaja ?? f.motivo ?? "—" : f.motivo ?? "—"}
                   </td>
                   <td className="px-4 py-2.5">
-                    {puedeDarDeBaja(f.estado) ? (
-                      <div className="flex flex-col items-start gap-2">
-                        {f.saldo > 0.009 && (
-                          <EfectivoFila id={f.id} nombre={f.nombre} saldo={f.saldo} />
-                        )}
-                        <BajaFila id={f.id} nombre={f.nombre} />
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted">—</span>
-                    )}
+                    <div className="flex flex-col items-start gap-2">
+                      {puedeDarDeBaja(f.estado) && f.saldo > 0.009 && (
+                        <EfectivoFila id={f.id} nombre={f.nombre} saldo={f.saldo} />
+                      )}
+                      {puedeDarDeBaja(f.estado) && <BajaFila id={f.id} nombre={f.nombre} />}
+                      <a
+                        href={`/cartera/ex-clientes/${f.id}/recibo?imprimir=1`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-medium text-ink underline-offset-2 hover:underline"
+                      >
+                        Imprimir recibo
+                      </a>
+                    </div>
                   </td>
                 </tr>
               ))}

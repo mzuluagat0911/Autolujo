@@ -94,12 +94,59 @@ function uno<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }
 
+async function exClienteDelPago(notas: string | null): Promise<{
+  nombre: string | null;
+  cedula: string | null;
+  carro: string | null;
+  empresa: { codigo: string | null; nombre: string | null } | { codigo: string | null; nombre: string | null }[] | null;
+} | null> {
+  const id = notas?.match(/EX_CLIENTE:([0-9a-f-]{36})/i)?.[1];
+  if (!id) return null;
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("ex_clientes")
+    .select("nombre, cedula, carro, empresa:empresas(codigo, nombre)")
+    .eq("id", id)
+    .maybeSingle();
+  return (data as {
+    nombre: string | null;
+    cedula: string | null;
+    carro: string | null;
+    empresa: { codigo: string | null; nombre: string | null } | { codigo: string | null; nombre: string | null }[] | null;
+  } | null) ?? null;
+}
+
+export async function ultimoPagoDeExCliente(exClienteId: string): Promise<string | null> {
+  const id = exClienteId.trim();
+  if (!id) return null;
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("pagos")
+    .select("id")
+    .ilike("notas", `%EX_CLIENTE:${id}%`)
+    .order("pagado_at", { ascending: false })
+    .limit(1);
+  const directo = (data as { id: string }[] | null)?.[0]?.id;
+  if (directo) return directo;
+  const { data: ex } = await sb.from("ex_clientes").select("contrato_id").eq("id", id).maybeSingle();
+  const contratoId = (ex as { contrato_id: string | null } | null)?.contrato_id;
+  if (!contratoId) return null;
+  const { data: delContrato } = await sb
+    .from("pagos")
+    .select("id")
+    .eq("contrato_id", contratoId)
+    .in("estado_conciliacion", ["manual", "conciliado"])
+    .order("pagado_at", { ascending: false })
+    .limit(1);
+  return (delContrato as { id: string }[] | null)?.[0]?.id ?? null;
+}
+
 export async function cargarRecibo(pagoId: string, atendio: string): Promise<ReciboCaja | null> {
   const sb = createServerSupabase();
   const { data, error } = await sb
     .from("pagos")
     .select(
-      "id, fecha, pagado_at, monto, metodo, numero_carro, rubro, asignaciones, cliente:clientes(nombre, cedula), contrato:contratos(letra_diaria, vehiculo:vehiculos(numero, placa, empresa:empresas(codigo, nombre)))",
+      "id, fecha, pagado_at, monto, metodo, numero_carro, rubro, notas, asignaciones, cliente:clientes(nombre, cedula), contrato:contratos(letra_diaria, vehiculo:vehiculos(numero, placa, empresa:empresas(codigo, nombre)))",
     )
     .eq("id", pagoId)
     .maybeSingle();
@@ -113,6 +160,7 @@ export async function cargarRecibo(pagoId: string, atendio: string): Promise<Rec
     metodo: string | null;
     numero_carro: string | null;
     rubro: string | null;
+    notas: string | null;
     asignaciones: unknown;
     cliente: { nombre: string | null; cedula: string | null } | { nombre: string | null; cedula: string | null }[] | null;
     contrato: {
@@ -129,25 +177,31 @@ export async function cargarRecibo(pagoId: string, atendio: string): Promise<Rec
   const contrato = uno(row.contrato);
   const veh = uno(contrato?.vehiculo ?? null);
   const emp = uno(veh?.empresa ?? null);
-  const sigla = siglaEmpresa(emp?.codigo ?? null);
+  const ex = cliente ? null : await exClienteDelPago(row.notas);
+  const empEx = uno(ex?.empresa ?? null);
+  const sigla = siglaEmpresa(emp?.codigo ?? empEx?.codigo ?? null);
   const razon = RAZON[sigla] ?? {
-    nombre: emp?.nombre?.trim() || "AutoLujo",
+    nombre: (emp?.nombre ?? empEx?.nombre)?.trim() || "AutoLujo",
     correo: null,
   };
   const monto = Number(row.monto) || 0;
+  const lineas = lineasDe(row.asignaciones, row.rubro, monto);
+  if (ex && lineas.length === 1 && lineas[0]?.concepto === etiquetaRubro(null)) {
+    lineas[0] = { concepto: "Abono", valor: monto };
+  }
 
   return {
     numero: numeroRecibo(row.id),
     fechaPago: fechaRecibo(row.pagado_at ?? (row.fecha ? `${row.fecha}T12:00:00-05:00` : null)),
     empresa: razon.nombre,
     correo: razon.correo,
-    nombre: (cliente?.nombre ?? "—").toUpperCase(),
-    cedula: cliente?.cedula?.trim() || "—",
+    nombre: (cliente?.nombre ?? ex?.nombre ?? "—").toUpperCase(),
+    cedula: (cliente?.cedula ?? ex?.cedula)?.trim() || "—",
     placa: veh?.placa?.trim() || "—",
-    unidad: (veh?.numero ?? row.numero_carro ?? "—").trim(),
+    unidad: (veh?.numero ?? ex?.carro ?? row.numero_carro ?? "—").trim(),
     metodo: metodoVisible(row.metodo),
     monto,
-    lineas: lineasDe(row.asignaciones, row.rubro, monto),
+    lineas,
     letra: contrato?.letra_diaria != null ? Number(contrato.letra_diaria) : null,
     atendio: atendio.trim() || "Oficina",
   };
