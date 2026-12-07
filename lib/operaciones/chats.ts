@@ -13,6 +13,7 @@ export type ChatMantenimiento = {
   carro: string | null;
   ultimoTexto: string | null;
   ultimoMensajeAt: string | null;
+  ultimoEntranteAt: string | null;
   noLeidos: number;
   respondio: boolean;
 };
@@ -20,7 +21,9 @@ export type ChatMantenimiento = {
 export type MensajeMantenimiento = {
   id: string;
   direccion: "in" | "out";
+  tipo: "text" | "audio" | "image" | "system";
   texto: string | null;
+  mediaUrl: string | null;
   createdAt: string;
   autorNombre: string | null;
 };
@@ -69,6 +72,7 @@ export async function listarChatsMantenimiento(): Promise<{
         carro: veh ? etiquetaCarroUi(emp?.codigo, veh.numero) : null,
         ultimoTexto: (r.ultimo_texto as string | null) ?? null,
         ultimoMensajeAt: (r.ultimo_mensaje_at as string | null) ?? null,
+        ultimoEntranteAt: (r.ultimo_entrante_at as string | null) ?? null,
         noLeidos: Number(r.no_leidos) || 0,
         respondio: Boolean(r.ultimo_entrante_at),
       };
@@ -77,31 +81,87 @@ export async function listarChatsMantenimiento(): Promise<{
   };
 }
 
-export async function hiloMantenimiento(conversacionId: string): Promise<{
+const PAGINA_HILO = 80;
+
+function faltaColumnaMedia(message: string): boolean {
+  return /tipo|media_path|schema cache|could not find the column/i.test(message);
+}
+
+/** WhatsApp solo deja texto libre 24 h después del último mensaje del cliente. */
+export function ventanaWhatsAppAbierta(iso: string | null, ahora = Date.now()): boolean {
+  if (!iso) return false;
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) && ahora - t < 24 * 60 * 60 * 1000;
+}
+
+export async function hiloMantenimiento(
+  conversacionId: string,
+  antesDe?: string | null,
+): Promise<{
   mensajes: MensajeMantenimiento[];
+  hayAnteriores: boolean;
   error: string | null;
 }> {
   const sb = createServerSupabase();
-  await sb.from("conversaciones_mantenimiento").update({ no_leidos: 0 }).eq("id", conversacionId);
-  const { data, error } = await sb
+  if (!antesDe) {
+    await sb.from("conversaciones_mantenimiento").update({ no_leidos: 0 }).eq("id", conversacionId);
+  }
+  const campos = "id, direccion, texto, tipo, media_path, created_at, autor:equipo!mensajes_mantenimiento_autor_id_fkey(nombre)";
+  const base = "id, direccion, texto, created_at, autor:equipo!mensajes_mantenimiento_autor_id_fkey(nombre)";
+  let conMedia = true;
+  let q = sb
     .from("mensajes_mantenimiento")
-    .select("id, direccion, texto, created_at, autor:equipo!mensajes_mantenimiento_autor_id_fkey(nombre)")
+    .select(campos)
     .eq("conversacion_id", conversacionId)
-    .order("created_at", { ascending: true })
-    .limit(200);
-  if (error) return { mensajes: [], error: error.message };
+    .order("created_at", { ascending: false })
+    .limit(PAGINA_HILO + 1);
+  if (antesDe) q = q.lt("created_at", antesDe);
+  let { data, error } = await q;
+  if (error && faltaColumnaMedia(error.message)) {
+    conMedia = false;
+    let q2 = sb
+      .from("mensajes_mantenimiento")
+      .select(base)
+      .eq("conversacion_id", conversacionId)
+      .order("created_at", { ascending: false })
+      .limit(PAGINA_HILO + 1);
+    if (antesDe) q2 = q2.lt("created_at", antesDe);
+    const segundo = await q2;
+    data = segundo.data;
+    error = segundo.error;
+  }
+  if (error) return { mensajes: [], hayAnteriores: false, error: error.message };
+
+  const crudos = ((data ?? []) as Record<string, unknown>[]).slice().reverse();
+  const hayAnteriores = crudos.length > PAGINA_HILO;
+  const pagina = hayAnteriores ? crudos.slice(crudos.length - PAGINA_HILO) : crudos;
+  const paths = conMedia
+    ? pagina.map((r) => (r.media_path as string | null) ?? "").filter(Boolean)
+    : [];
+  const firmas = new Map<string, string>();
+  if (paths.length) {
+    const { data: urls } = await sb.storage.from("comprobantes").createSignedUrls(paths, 3600);
+    for (const item of urls ?? []) {
+      if (item.path && item.signedUrl) firmas.set(item.path, item.signedUrl);
+    }
+  }
   return {
-    mensajes: ((data ?? []) as Record<string, unknown>[]).map((r) => {
-      const autor = Array.isArray(r.autor) ? r.autor[0] : r.autor;
+    hayAnteriores,
+    error: null,
+    mensajes: pagina.map((r) => {
+      const autor = uno(r.autor as { nombre?: string } | { nombre?: string }[] | null);
+      const path = conMedia ? ((r.media_path as string | null) ?? null) : null;
+      const tipo = (conMedia ? r.tipo : "text") as MensajeMantenimiento["tipo"];
       return {
         id: String(r.id),
         direccion: r.direccion as "in" | "out",
+        tipo: tipo === "audio" || tipo === "image" || tipo === "system" ? tipo : "text",
         texto: (r.texto as string | null) ?? null,
+        mediaUrl: path ? (firmas.get(path) ?? null) : null,
         createdAt: String(r.created_at ?? ""),
-        autorNombre: (autor as { nombre?: string } | null)?.nombre ?? null,
+        autorNombre: autor?.nombre ?? null,
       };
     }),
-    error: null,
   };
 }
 
@@ -128,8 +188,10 @@ export async function guardarMensajeMantenimiento(input: {
   nombrePerfil?: string | null;
   nombreCliente?: string | null;
   vehiculoId?: string | null;
+  tipo?: "text" | "audio" | "image" | "system";
+  mediaPath?: string | null;
   autorId?: string | null;
-}): Promise<{ conversacionId: string } | null> {
+}): Promise<{ conversacionId: string; mensajeId: string | null } | null> {
   const wa = normalizarTelefono(input.waNumero) ?? String(input.waNumero ?? "").replace(/\D/g, "");
   if (!wa) return null;
   const sb = createServerSupabase();
@@ -191,18 +253,40 @@ export async function guardarMensajeMantenimiento(input: {
       .select("id")
       .eq("wa_message_id", input.waMessageId)
       .maybeSingle();
-    if (dup) return { conversacionId };
+    if (dup) return { conversacionId, mensajeId: String((dup as { id: string }).id) };
   }
 
-  const { error: mErr } = await sb.from("mensajes_mantenimiento").insert({
+  const fila = {
     conversacion_id: conversacionId,
     direccion: input.direccion,
     texto: input.texto,
     wa_message_id: input.waMessageId ?? null,
     autor_id: input.autorId ?? null,
-  });
+    tipo: input.tipo ?? "text",
+    media_path: input.mediaPath ?? null,
+  };
+  let { data: creado, error: mErr } = await sb.from("mensajes_mantenimiento").insert(fila).select("id").single();
+  if (mErr && faltaColumnaMedia(mErr.message)) {
+    const { tipo: _t, media_path: _m, ...sinMedia } = fila;
+    const segundo = await sb.from("mensajes_mantenimiento").insert(sinMedia).select("id").single();
+    creado = segundo.data;
+    mErr = segundo.error;
+  }
   if (mErr) console.error("[mant-chat] mensaje", mErr.message);
-  return { conversacionId };
+  return { conversacionId, mensajeId: creado ? String((creado as { id: string }).id) : null };
+}
+
+export async function adjuntarMediaMantenimiento(
+  mensajeId: string,
+  tipo: "audio" | "image",
+  mediaPath: string,
+) {
+  const sb = createServerSupabase();
+  const { error } = await sb
+    .from("mensajes_mantenimiento")
+    .update({ tipo, media_path: mediaPath })
+    .eq("id", mensajeId);
+  if (error && !faltaColumnaMedia(error.message)) console.error("[mant-chat] media", error.message);
 }
 
 export async function responderMantenimiento(input: {
@@ -218,12 +302,19 @@ export async function responderMantenimiento(input: {
   const sb = createServerSupabase();
   const { data: conv, error } = await sb
     .from("conversaciones_mantenimiento")
-    .select("id, wa_numero")
+    .select("id, wa_numero, ultimo_entrante_at")
     .eq("id", input.conversacionId)
     .maybeSingle();
   if (error || !conv) return { ok: false, error: error?.message ?? "No encontré el chat." };
+  const fila = conv as { wa_numero: string; ultimo_entrante_at: string | null };
+  if (!ventanaWhatsAppAbierta(fila.ultimo_entrante_at)) {
+    return {
+      ok: false,
+      error: "La ventana de 24 horas está cerrada. El cliente tiene que escribir primero para poder responderle.",
+    };
+  }
 
-  const to = String((conv as { wa_numero: string }).wa_numero);
+  const to = String(fila.wa_numero);
   try {
     await sendText(to, texto, phoneId);
   } catch (e) {

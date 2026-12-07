@@ -219,21 +219,40 @@ async function procesar(payload: WebhookPayload) {
     await Promise.all(
       messages.map(async (msg) => {
         if (!msg.from) return;
+        const tipoEntrada = msg.type === "audio" ? "audio" : msg.type === "image" ? "image" : "text";
         const texto =
           msg.text?.body ??
           msg.button?.text ??
           msg.interactive?.button_reply?.title ??
           msg.interactive?.list_reply?.title ??
-          (msg.type === "audio" ? "[nota de voz]" : msg.type === "image" ? "[imagen]" : null);
+          msg.image?.caption ??
+          (tipoEntrada === "audio" ? "🎤 Nota de voz" : tipoEntrada === "image" ? "📷 Foto" : null);
         try {
-          await guardarMensajeMantenimiento({
+          const guardado = await guardarMensajeMantenimiento({
             waNumero: msg.from,
             texto,
             direccion: "in",
+            tipo: tipoEntrada,
             waMessageId: msg.id ?? null,
             nombrePerfil: perfilesMant.get(msg.from) || null,
           });
-          if (texto && !texto.startsWith("[")) {
+          if (guardado?.mensajeId && tipoEntrada !== "text") {
+            const mediaId = msg.audio?.id ?? msg.image?.id;
+            if (mediaId) {
+              try {
+                const bytes = await downloadMedia(mediaId);
+                const mime = msg.audio?.mime_type ?? msg.image?.mime_type ?? "";
+                const path = tipoEntrada === "audio"
+                  ? await subirAudioChat(guardado.conversacionId, bytes, mime || "audio/ogg")
+                  : await subirComprobante(bytes, mime || "image/jpeg");
+                const { adjuntarMediaMantenimiento } = await import("@/lib/operaciones/chats");
+                await adjuntarMediaMantenimiento(guardado.mensajeId, tipoEntrada, path);
+              } catch (mediaErr) {
+                console.error("[whatsapp/webhook] media mantenimiento", mediaErr);
+              }
+            }
+          }
+          if (texto && !texto.startsWith("[") && !texto.startsWith("🎤") && !texto.startsWith("📷")) {
             const { atenderRespuestaCita } = await import("@/lib/operaciones/confirmar-cita");
             await atenderRespuestaCita({ waNumero: msg.from, texto });
           }
