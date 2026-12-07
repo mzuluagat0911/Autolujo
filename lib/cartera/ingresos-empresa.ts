@@ -70,7 +70,7 @@ export async function crearIngresoEmpresa(input: {
   fecha: string;
   monto: number;
   concepto: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   const concepto = input.concepto.trim().replace(/\s+/g, " ");
   if (concepto.length < 2 || concepto.length > 80) {
     return { ok: false, error: "El concepto tiene que tener entre 2 y 80 caracteres." };
@@ -90,15 +90,21 @@ export async function crearIngresoEmpresa(input: {
   if (empErr) return { ok: false, error: empErr.message };
   const empresaId = (emp as { id: string } | null)?.id;
   if (!empresaId) return { ok: false, error: "No encontré esa empresa." };
-  const { error } = await sb.from("ingresos_empresa").insert({
-    empresa_id: empresaId,
-    fecha: input.fecha,
-    monto: Math.round(input.monto * 100) / 100,
-    concepto,
-  });
+  const { data: creado, error } = await sb
+    .from("ingresos_empresa")
+    .insert({
+      empresa_id: empresaId,
+      fecha: input.fecha,
+      monto: Math.round(input.monto * 100) / 100,
+      concepto,
+    })
+    .select("id")
+    .single();
   if (error) {
     if (faltaTabla(error.message)) return { ok: false, error: "Falta aplicar la migración 0069." };
     return { ok: false, error: error.message };
   }
-  return { ok: true };
+  const id = (creado as { id: string } | null)?.id;
+  if (!id) return { ok: false, error: "Se guardó, pero no pude abrir el recibo." };
+  return { ok: true, id };
 }

@@ -154,3 +154,56 @@ export async function cargarRecibo(pagoId: string, atendio: string): Promise<Rec
 }
 
 export const DATOS_OFICINA = OFICINA;
+
+export type ReciboIngreso = {
+  numero: string;
+  fecha: string;
+  empresa: string;
+  correo: string | null;
+  concepto: string;
+  monto: number;
+  atendio: string;
+};
+
+export function fechaDiaRecibo(isoDate: string): string {
+  const d = new Date(`${isoDate.slice(0, 10)}T12:00:00-05:00`);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("es-PA", {
+    timeZone: "America/Panama",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(d);
+}
+
+export async function cargarReciboIngreso(id: string, atendio: string): Promise<ReciboIngreso | null> {
+  const sb = createServerSupabase();
+  const { data, error } = await sb
+    .from("ingresos_empresa")
+    .select("id, fecha, monto, concepto, empresa:empresas(codigo, nombre)")
+    .eq("id", id)
+    .maybeSingle();
+  if (error || !data) return null;
+  const row = data as unknown as {
+    id: string;
+    fecha: string;
+    monto: number | string;
+    concepto: string;
+    empresa: { codigo: string | null; nombre: string | null } | { codigo: string | null; nombre: string | null }[] | null;
+  };
+  const emp = uno(row.empresa);
+  const sigla = siglaEmpresa(emp?.codigo ?? null);
+  const razon = RAZON[sigla] ?? {
+    nombre: emp?.nombre?.trim() || "AutoLujo",
+    correo: null,
+  };
+  return {
+    numero: numeroRecibo(row.id),
+    fecha: fechaDiaRecibo(String(row.fecha)),
+    empresa: razon.nombre,
+    correo: razon.correo,
+    concepto: row.concepto,
+    monto: Number(row.monto) || 0,
+    atendio: atendio.trim() || "Oficina",
+  };
+}

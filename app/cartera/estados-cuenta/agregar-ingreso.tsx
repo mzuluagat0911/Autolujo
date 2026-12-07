@@ -40,6 +40,7 @@ export function AgregarIngreso({
       }
       setAviso(null);
       setAbierto(false);
+      window.open(`/cartera/ingresos/${r.id}/recibo?imprimir=1`, "_blank", "noopener,noreferrer");
     });
   }
 
@@ -108,7 +109,17 @@ export function AgregarIngreso({
                 {" · "}
                 {f.concepto}
               </span>
-              <span className="font-medium tabular-nums text-ink">{dinero(f.monto)}</span>
+              <span className="flex items-center gap-3">
+                <span className="font-medium tabular-nums text-ink">{dinero(f.monto)}</span>
+                <a
+                  href={`/cartera/ingresos/${f.id}/recibo?imprimir=1`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm font-medium text-ink underline-offset-2 hover:underline"
+                >
+                  Imprimir recibo
+                </a>
+              </span>
             </li>
           ))}
         </ul>
