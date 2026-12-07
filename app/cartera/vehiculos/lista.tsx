@@ -153,6 +153,7 @@ export function ListaVehiculos({
   const router = useRouter();
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("en_flota");
+  const [estadoFiltro, setEstadoFiltro] = useState("todos");
   const [editando, setEditando] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [msg, setMsg] = useState<string | null>(null);
@@ -164,23 +165,29 @@ export function ListaVehiculos({
     [filas],
   );
 
+  function pasaLista(v: FilaVehiculo, cual: Filtro): boolean {
+    if (cual === "en_flota" && !enFlota(v)) return false;
+    if (cual === "fuera" && enFlota(v)) return false;
+    if (cual === "sin_gps" && v.gps_id) return false;
+    if (cual === "sin_contrato" && v.contratoId) return false;
+    if (cual === "salida" && !v.salida) return false;
+    if (cual === "exceso_km" && !(v.kmMes != null && v.kmMes > topeKmMes)) return false;
+    if (cual === "alerta") {
+      const mala =
+        Boolean(v.alertaGps) ||
+        v.salida?.gpsEstado === "desvio" ||
+        v.salida?.gpsEstado === "sin_aval" ||
+        (v.kmMes != null && v.kmMes > topeKmMes);
+      if (!mala) return false;
+    }
+    return true;
+  }
+
   const visibles = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return filas.filter((v) => {
-      if (filtro === "en_flota" && !enFlota(v)) return false;
-      if (filtro === "fuera" && enFlota(v)) return false;
-      if (filtro === "sin_gps" && v.gps_id) return false;
-      if (filtro === "sin_contrato" && v.contratoId) return false;
-      if (filtro === "salida" && !v.salida) return false;
-      if (filtro === "exceso_km" && !(v.kmMes != null && v.kmMes > topeKmMes)) return false;
-      if (filtro === "alerta") {
-        const mala =
-          Boolean(v.alertaGps) ||
-          v.salida?.gpsEstado === "desvio" ||
-          v.salida?.gpsEstado === "sin_aval" ||
-          (v.kmMes != null && v.kmMes > topeKmMes);
-        if (!mala) return false;
-      }
+      if (!pasaLista(v, filtro)) return false;
+      if (estadoFiltro !== "todos" && estadoMostrado(v) !== estadoFiltro) return false;
       if (!needle) return true;
       const hay = [
         v.numero,
@@ -199,7 +206,24 @@ export function ListaVehiculos({
         .toLowerCase();
       return hay.includes(needle);
     });
-  }, [filas, q, filtro, topeKmMes]);
+  }, [filas, q, filtro, estadoFiltro, topeKmMes]);
+
+  const chipsEstado = useMemo(() => {
+    const enVista = filas.filter((v) => pasaLista(v, filtro));
+    const cuentas = new Map<string, number>();
+    for (const v of enVista) {
+      const e = estadoMostrado(v);
+      cuentas.set(e, (cuentas.get(e) ?? 0) + 1);
+    }
+    const orden = [
+      ...OPCIONES_ESTADO.filter((id) => cuentas.has(id)),
+      ...[...cuentas.keys()].filter((id) => !OPCIONES_ESTADO.includes(id)),
+    ];
+    return [
+      { id: "todos", label: "Cualquier estado" },
+      ...orden.map((id) => ({ id, label: ESTADOS[id] ?? id, count: cuentas.get(id) ?? 0 })),
+    ];
+  }, [filas, filtro, topeKmMes]);
 
   const chips: { id: Filtro; label: string; n: number }[] = [
     { id: "en_flota", label: "En flota", n: filas.filter(enFlota).length },
@@ -316,9 +340,24 @@ export function ListaVehiculos({
       <FiltersBar
         search={{ value: q, onChange: setQ }}
         searchPlaceholder="Buscar carro, placa, cliente, zona…"
-        chips={chips.map((c) => ({ id: c.id, label: c.label, count: c.n }))}
-        activeChip={filtro}
-        onChip={(id) => setFiltro(id as typeof filtro)}
+        chipGroups={[
+          {
+            chips: chips.map((c) => ({ id: c.id, label: c.label, count: c.n })),
+            active: filtro,
+            onChip: (id) => {
+              const siguiente = id as Filtro;
+              setFiltro(siguiente);
+              if (estadoFiltro !== "todos" && !filas.some((v) => pasaLista(v, siguiente) && estadoMostrado(v) === estadoFiltro)) {
+                setEstadoFiltro("todos");
+              }
+            },
+          },
+          {
+            chips: chipsEstado,
+            active: estadoFiltro,
+            onChip: setEstadoFiltro,
+          },
+        ]}
         actions={
           <>
             <p className="text-sm text-muted">
