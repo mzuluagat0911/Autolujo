@@ -65,6 +65,7 @@ export async function libroInforme(
   hojaPago(wb, filas, desde, hasta, ultima);
   hojaDeuda(wb, filas, desde, hasta, ultima);
   hojaDiscri(wb, filas, desde, hasta, ultima);
+  hojaIngresos(wb, filas);
   const out = await wb.xlsx.writeBuffer();
   return Buffer.from(out);
 }
@@ -106,11 +107,13 @@ function hojaBase(wb: ExcelJS.Workbook, filas: FilaInforme[]) {
     "Deuda Panapass",
     "Deuda Otras",
     "Observaciones",
+    "Concepto ingreso",
+    "Valor ingreso",
   ];
   ws.addRow(headers);
   ws.getRow(1).font = { bold: true };
   ws.views = [{ state: "frozen", ySplit: 1 }];
-  ws.autoFilter = { from: "A1", to: "AH1" };
+  ws.autoFilter = { from: "A1", to: "AJ1" };
 
   filas.forEach((fila, i) => {
     const r = i + 2;
@@ -139,6 +142,11 @@ function hojaBase(wb: ExcelJS.Workbook, filas: FilaInforme[]) {
       formula: `SUM(X${r}:AG${r})-(SUM(M${r}:V${r}))+H${r}`,
       result: totalDeudaDe(fila),
     };
+    if (fila.ingresoConcepto) {
+      row.getCell(35).value = fila.ingresoConcepto;
+      row.getCell(36).value = monto(fila.ingresoMonto ?? 0);
+      row.getCell(36).numFmt = "#,##0.00";
+    }
     for (const col of [8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]) {
       row.getCell(col).numFmt = "#,##0.00";
     }
@@ -149,6 +157,8 @@ function hojaBase(wb: ExcelJS.Workbook, filas: FilaInforme[]) {
   ws.getColumn(6).width = 16;
   ws.getColumn(7).width = 22;
   ws.getColumn(10).width = 28;
+  ws.getColumn(35).width = 24;
+  ws.getColumn(36).width = 16;
   for (let c = 8; c <= 33; c++) if (c !== 10) ws.getColumn(c).width = 16;
 }
 
@@ -425,4 +435,26 @@ function hojaDiscri(wb: ExcelJS.Workbook, filas: FilaInforme[], desde: string, h
     ws.getCell(total, c).numFmt = "#,##0.00";
     ws.getCell(total, c).font = { bold: true };
   }
+}
+
+function hojaIngresos(wb: ExcelJS.Workbook, filas: FilaInforme[]) {
+  const ws = wb.addWorksheet("INGRESOS");
+  ws.addRow(["Fecha", "Empresa", "Concepto", "Valor"]);
+  ws.getRow(1).font = { bold: true };
+  ws.views = [{ state: "frozen", ySplit: 1 }];
+  const ingresos = filas.filter((f) => f.ingresoConcepto && (f.ingresoMonto ?? 0) > 0.009);
+  ingresos.forEach((fila, i) => {
+    const r = i + 2;
+    ws.getCell(r, 1).value = fechaCelda(fila.fecha);
+    ws.getCell(r, 1).numFmt = "yyyy-mm-dd";
+    ws.getCell(r, 2).value = fila.empresa;
+    ws.getCell(r, 3).value = fila.ingresoConcepto;
+    ws.getCell(r, 4).value = monto(fila.ingresoMonto ?? 0);
+    ws.getCell(r, 4).numFmt = "#,##0.00";
+  });
+  ws.autoFilter = { from: "A1", to: "D1" };
+  ws.getColumn(1).width = 16;
+  ws.getColumn(2).width = 16;
+  ws.getColumn(3).width = 28;
+  ws.getColumn(4).width = 14;
 }

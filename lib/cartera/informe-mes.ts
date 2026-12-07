@@ -42,6 +42,9 @@ export type FilaInforme = {
   detalle: string;
   pagos: MontosInforme;
   deudas: MontosInforme;
+  /** Ingreso de la empresa, sin carro. No entra en el pago ni en la deuda. */
+  ingresoConcepto?: string | null;
+  ingresoMonto?: number;
 };
 
 export type TramoInforme = {
@@ -510,6 +513,32 @@ export function filasDelInforme(
   return filas;
 }
 
+export function unirIngresos(filas: FilaInforme[], extras: FilaInforme[]): FilaInforme[] {
+  if (!extras.length) return filas;
+  return [...filas, ...extras].sort(cmpCarro);
+}
+
+export function filasDeIngresos(
+  ingresos: { fecha: string; empresa: string; concepto: string; monto: number }[],
+): FilaInforme[] {
+  return ingresos.map((i) => ({
+    fecha: i.fecha.slice(0, 10),
+    horasPago: [],
+    fechasReales: [],
+    carro: "",
+    empresa: empresaInforme(i.empresa),
+    conductor: "",
+    letra: 0,
+    general: 0,
+    efect: 0,
+    detalle: i.concepto,
+    pagos: montosVacios(),
+    deudas: montosVacios(),
+    ingresoConcepto: i.concepto,
+    ingresoMonto: Math.round(i.monto * 100) / 100,
+  }));
+}
+
 export function pagoDe(fila: FilaInforme): number {
   return r2(fila.general + fila.efect);
 }
@@ -566,6 +595,7 @@ export function conductoresDe(filas: FilaInforme[]): string[] {
 export function carrosDe(filas: FilaInforme[]): { empresa: string; carro: string; conductor: string }[] {
   const vistos = new Map<string, { empresa: string; carro: string; conductor: string; fecha: string }>();
   for (const fila of filas) {
+    if (!fila.carro.trim()) continue;
     const clave = `${fila.empresa}|${fila.carro}`;
     const previo = vistos.get(clave);
     if (!previo || fila.fecha >= previo.fecha) {

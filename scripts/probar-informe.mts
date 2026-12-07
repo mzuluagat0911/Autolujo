@@ -9,6 +9,8 @@ import {
   partirPago,
   totalDeudaDe,
   tramosDeEventos,
+  unirIngresos,
+  filasDeIngresos,
   type CargoInforme,
   type CarroInforme,
   type PagoInforme,
@@ -98,6 +100,7 @@ assert.deepEqual(wb.worksheets.map((w) => w.name), [
   "TOTAL_PAGO_RECAUDO",
   "TOTAL_DEUDA",
   "TOTAL_RECAUDO_DISCRI",
+  "INGRESOS",
 ]);
 const base = wb.getWorksheet("INFORME_2025")!;
 assert.equal(base.getCell("F1").value, "Fecha informe");
@@ -105,6 +108,24 @@ assert.equal(base.getCell("G1").value, "Fecha y hora real");
 assert.equal(base.getCell("G2").value, "2026-10-01 14:30");
 assert.equal(base.getCell("I2").formula, "SUM(K2:L2)");
 assert.equal(base.getCell("W2").formula, "SUM(X2:AG2)-(SUM(M2:V2))+H2");
+assert.equal(base.getCell("AI1").value, "Concepto ingreso");
+assert.equal(base.getCell("AJ1").value, "Valor ingreso");
+const conIngreso = unirIngresos(
+  filas,
+  filasDeIngresos([{ fecha: "2026-10-01", empresa: "KOWUA", concepto: "Intereses bancos", monto: 12.5 }]),
+);
+const bufIngreso = await libroInforme(conIngreso, meta, "2026-10-01", "2026-10-02");
+const wbIngreso = new ExcelJS.Workbook();
+await wbIngreso.xlsx.load(bufIngreso as never);
+const baseIngreso = wbIngreso.getWorksheet("INFORME_2025")!;
+const filaIngreso = baseIngreso.getColumn(35).values.findIndex((v) => v === "Intereses bancos");
+assert.ok(filaIngreso > 1);
+assert.equal(baseIngreso.getCell(filaIngreso, 36).value, 12.5);
+assert.equal(baseIngreso.getCell(filaIngreso, 10).value, "Intereses bancos");
+assert.equal(pagoDe(conIngreso.find((f) => f.ingresoConcepto)!), 0);
+const hojaIngresos = wbIngreso.getWorksheet("INGRESOS")!;
+assert.equal(hojaIngresos.getCell("C2").value, "Intereses bancos");
+assert.equal(hojaIngresos.getCell("D2").value, 12.5);
 const extracto = wb.getWorksheet("EXTRACTO_CARRO")!;
 assert.equal(extracto.getCell("A2").value, 166);
 assert.equal(extracto.getCell("B2").value, "KW");

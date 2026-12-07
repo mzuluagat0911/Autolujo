@@ -9,6 +9,8 @@ import {
   letraCubiertaEnExtracto,
   metaDelInforme,
   tramosDeEventos,
+  unirIngresos,
+  filasDeIngresos,
   type CargoInforme,
   type CarroInforme,
   type FilaInforme,
@@ -16,6 +18,7 @@ import {
   type PagoInforme,
 } from "./informe-mes";
 import { libroInforme } from "./informe-xlsx";
+import { ingresosEmpresa } from "./ingresos-empresa";
 
 type Sb = ReturnType<typeof createServerSupabase>;
 
@@ -302,9 +305,11 @@ export async function datosInforme(desde: string, hasta: string): Promise<{ fila
     hasta,
   );
   await alinearDetalleHoyConExtracto(filas, desde, hasta);
-  const flota = new Set(filas.map((f) => `${f.empresa}|${f.carro}`)).size;
+  const ingresos = await ingresosEmpresa(desde, hasta);
+  const conIngreso = unirIngresos(filas, filasDeIngresos(ingresos.filas));
+  const flota = new Set(conIngreso.filter((f) => f.carro.trim()).map((f) => `${f.empresa}|${f.carro}`)).size;
   return {
-    filas,
+    filas: conIngreso,
     meta: metaDelInforme(desde, hasta, metaRow?.meta100 ?? null, metaRow?.nota ?? null, flota),
   };
 }

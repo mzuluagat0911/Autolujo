@@ -10,6 +10,9 @@ import { DeudoresCerrados } from "./deudores-cerrados";
 import { ultimosPagosPorContrato } from "@/lib/cartera/ultimos-pagos";
 import { EstadosTabla } from "./tabla";
 import { EsqueletoEstados } from "./esqueleto";
+import { AgregarIngreso } from "./agregar-ingreso";
+import { ingresosEmpresa } from "@/lib/cartera/ingresos-empresa";
+import { hoyPanama } from "@/lib/cartera/fecha";
 import type { EstadoCuentaFila } from "./types";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +90,8 @@ async function EstadosCuerpo() {
             <PruebaEnvio />
           </div>
 
+          <IngresosEmpresa />
+
           <EstadosTabla estados={estados} ultimosPagos={ultimosPagos} />
 
           <div className="mt-10">
@@ -111,6 +116,18 @@ async function EstadosCuerpo() {
         </>
       )}
     </>
+  );
+}
+
+async function IngresosEmpresa() {
+  const [hoy, ingresos] = await Promise.all([Promise.resolve(hoyPanama()), ingresosEmpresa()]);
+  return (
+    <AgregarIngreso
+      hoy={hoy}
+      conceptos={ingresos.conceptos}
+      recientes={ingresos.filas}
+      errorLista={ingresos.error}
+    />
   );
 }
 
