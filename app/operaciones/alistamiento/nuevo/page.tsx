@@ -5,6 +5,7 @@ import { carrosParaAlistamiento } from "@/lib/operaciones/alistamiento";
 import { FormAlistamiento } from "../form";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export default async function NuevoAlistamientoPage() {
   const carros = await carrosParaAlistamiento();

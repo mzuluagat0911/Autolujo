@@ -5,6 +5,7 @@ import { hoyPanama, sumarDias } from "@/lib/cartera/fecha";
 import { DIAS_REVISION_MENSUAL } from "./alertas";
 import { etiquetaSedeTaller, type SedeTaller } from "./sede-entrega";
 import type { TipoCitaTaller } from "./agenda";
+import { extensionFoto, tipoFoto } from "./foto-archivo";
 
 export const ITEMS_FULL = [
   { id: "filtro_ac", label: "Filtro de A/C", campo: "full_filtro_ac" },
@@ -234,7 +235,10 @@ export async function guardarRegistroTaller(
       es_sticker: !!f.esSticker,
     }));
     const { error: fErr } = await sb.from("registros_taller_fotos").insert(rows);
-    if (fErr) console.error("[registro-taller] fotos", fErr.message);
+    if (fErr) {
+      await sb.from("registros_taller").delete().eq("id", registroId);
+      return { ok: false, msg: "Las fotos no quedaron ligadas al registro. Volvé a guardar." };
+    }
   }
 
   // Anclas + hoja de vida solo si llegó y se atendió
@@ -355,10 +359,10 @@ export async function subirFotosRegistro(
   const stamp = Date.now();
   for (let i = 0; i < files.length; i++) {
     const f = files[i]!;
-    const ext = f.mime.includes("png") ? "png" : f.mime.includes("webp") ? "webp" : "jpg";
+    const ext = extensionFoto(f.mime, f.name);
     const path = `taller/${registroIdPlaceholder}/${stamp}-${i}.${ext}`;
     const { error } = await sb.storage.from(BUCKET).upload(path, f.bytes, {
-      contentType: f.mime,
+      contentType: tipoFoto(f.mime, ext),
       upsert: false,
     });
     if (error) throw new Error(error.message);

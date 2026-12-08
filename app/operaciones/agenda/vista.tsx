@@ -17,6 +17,7 @@ import {
   PRECIO_KIT_AUTO,
   PRECIO_KIT_MANUAL,
 } from "@/lib/operaciones/registro-taller";
+import { achicarFotos, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
 import {
   cargarNotasCita,
   cerrarCitaAction,
@@ -146,7 +147,14 @@ export function AgendaVista({
     const fd = new FormData(e.currentTarget);
     fd.set("cita_id", sel);
     start(async () => {
-      const r = await cerrarCitaAction(fd);
+      let r: Awaited<ReturnType<typeof cerrarCitaAction>>;
+      try {
+        await achicarFotos(fd, ["fotos"]);
+        r = await cerrarCitaAction(fd);
+      } catch (err) {
+        setAviso(mensajeFotoCliente(err));
+        return;
+      }
       setAviso(r.msg);
       if (!r.ok) return;
       setCitas((prev) =>
@@ -534,8 +542,12 @@ export function AgendaVista({
                           multiple
                           required
                           onChange={(e) => setFotoCount(e.target.files?.length ?? 0)}
-                          className="text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2 file:text-sm file:font-medium file:text-white"
+                          className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
                         />
+                        <span className="text-xs text-muted">
+                          Cámara o galería. Se achican al guardar.
+                          {fotoCount > 0 ? ` ${fotoCount} lista${fotoCount === 1 ? "" : "s"}.` : ""}
+                        </span>
                       </label>
                       {fotoCount > 0 && elegida.tipo === "mantenimiento_6000" && (
                         <label className="flex flex-col gap-1.5">

@@ -7,6 +7,7 @@ import {
   type Alistamiento,
   type ConceptoAlistamiento,
 } from "./alistamiento-formato";
+import { extensionFoto, tipoFoto } from "./foto-archivo";
 
 const BUCKET = "comprobantes";
 
@@ -120,10 +121,10 @@ export async function subirFotosAlistamiento(
   const stamp = Date.now();
   for (let i = 0; i < files.length; i++) {
     const f = files[i]!;
-    const ext = f.mime.includes("png") ? "png" : f.mime.includes("webp") ? "webp" : "jpg";
+    const ext = extensionFoto(f.mime);
     const path = `alistamiento/${id}/${stamp}-${i}.${ext}`;
     const { error } = await sb.storage.from(BUCKET).upload(path, f.bytes, {
-      contentType: f.mime || "image/jpeg",
+      contentType: tipoFoto(f.mime, ext),
       upsert: false,
     });
     if (error) throw new Error(error.message);

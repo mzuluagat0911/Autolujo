@@ -9,6 +9,7 @@ import {
   ITEMS_ALISTAMIENTO,
 } from "@/lib/operaciones/alistamiento-formato";
 import type { CarroAlistamiento } from "@/lib/operaciones/alistamiento";
+import { achicarFotos, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
 import { guardarAlistamientoAction } from "./actions";
 
 export function FormAlistamiento({
@@ -25,6 +26,7 @@ export function FormAlistamiento({
   );
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [fotosListas, setFotosListas] = useState<Record<string, string>>({});
 
   const carro = useMemo(() => carros.find((c) => c.id === carroId) ?? null, [carros, carroId]);
   const grupos = useMemo(() => {
@@ -41,13 +43,24 @@ export function FormAlistamiento({
   async function onSubmit(formData: FormData) {
     setError("");
     setGuardando(true);
-    const r = await guardarAlistamientoAction(formData);
-    setGuardando(false);
-    if (!r.ok) {
-      setError(r.msg);
-      return;
+    let listo = false;
+    try {
+      await achicarFotos(formData, [
+        ...FOTOS_ALISTAMIENTO.map((f) => `foto_${f.id}`),
+        "foto_novedad",
+      ]);
+      const r = await guardarAlistamientoAction(formData);
+      if (!r.ok) {
+        setError(r.msg);
+        return;
+      }
+      listo = true;
+      router.push(`/operaciones/alistamiento/${r.id}`);
+    } catch (e) {
+      setError(mensajeFotoCliente(e));
+    } finally {
+      if (!listo) setGuardando(false);
     }
-    router.push(`/operaciones/alistamiento/${r.id}`);
   }
 
   return (
@@ -160,7 +173,7 @@ export function FormAlistamiento({
       <section>
         <h2 className="text-sm font-semibold">Fotos</h2>
         <p className="mt-1 text-sm text-muted">
-          Antes de pasar el carro a mecánica: kilometraje y pantalla, batería y líquidos, carrocería y maletero. Si hay novedad, una foto de esa novedad.
+          Antes de pasar el carro a mecánica: kilometraje y pantalla, batería y líquidos, carrocería y maletero. Si hay novedad, una foto de esa novedad. Desde la cámara o la galería. Se achican al guardar, para que el celular no se cierre.
         </p>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {FOTOS_ALISTAMIENTO.map((f) => (
@@ -170,15 +183,34 @@ export function FormAlistamiento({
                 type="file"
                 name={`foto_${f.id}`}
                 accept="image/*"
-                capture="environment"
                 required
-                className="text-sm"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  setFotosListas((prev) => ({ ...prev, [f.id]: file?.name ?? "" }));
+                }}
+                className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
               />
+              {fotosListas[f.id] ? (
+                <span className="text-xs text-verde">Lista</span>
+              ) : null}
             </label>
           ))}
           <label className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Foto de la novedad</span>
-            <input type="file" name="foto_novedad" accept="image/*" capture="environment" multiple className="text-sm" />
+            <input
+              type="file"
+              name="foto_novedad"
+              accept="image/*"
+              multiple
+              onChange={(e) => {
+                const n = e.target.files?.length ?? 0;
+                setFotosListas((prev) => ({ ...prev, novedad: n > 0 ? String(n) : "" }));
+              }}
+              className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
+            />
+            {fotosListas.novedad ? (
+              <span className="text-xs text-verde">{fotosListas.novedad} lista{fotosListas.novedad === "1" ? "" : "s"}</span>
+            ) : null}
           </label>
         </div>
       </section>

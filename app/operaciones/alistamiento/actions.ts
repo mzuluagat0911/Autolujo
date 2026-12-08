@@ -70,6 +70,9 @@ export async function guardarAlistamientoAction(formData: FormData) {
   });
   const falta = fotosBase.find((f) => !f.file);
   if (falta) return { ok: false as const, msg: `Falta la foto de ${falta.label.toLowerCase()}.` };
+  if (fotosBase.some((f) => (f.file?.size ?? 0) > 4_000_000)) {
+    return { ok: false as const, msg: "Una foto pesa demasiado. Volvé a tomarla desde el celular." };
+  }
 
   const hayNovedad = items.some((i) => !i.ok);
   const extra = formData
@@ -77,6 +80,9 @@ export async function guardarAlistamientoAction(formData: FormData) {
     .filter((x): x is File => x instanceof File && x.size > 0);
   if (hayNovedad && extra.length === 0) {
     return { ok: false as const, msg: "Hay una novedad. Subí la foto de esa novedad." };
+  }
+  if (extra.some((f) => f.size > 4_000_000)) {
+    return { ok: false as const, msg: "Una foto de la novedad pesa demasiado. Volvé a tomarla." };
   }
 
   const fichaSinFotos: Alistamiento = {
@@ -119,7 +125,13 @@ export async function guardarAlistamientoAction(formData: FormData) {
     }
   } catch (e) {
     await borrarAlistamiento(guardado.id);
-    return { ok: false as const, msg: e instanceof Error ? e.message : "No pude subir las fotos." };
+    const m = e instanceof Error ? e.message : "";
+    return {
+      ok: false as const,
+      msg: /mime|not supported|invalid/i.test(m)
+        ? "Ese formato de foto no se puede guardar. Tomala de nuevo con la cámara."
+        : m || "No pude subir las fotos.",
+    };
   }
 
   revalidatePath("/operaciones/alistamiento");

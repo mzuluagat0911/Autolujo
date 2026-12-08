@@ -125,6 +125,9 @@ export async function cerrarCitaAction(formData: FormData) {
   if (files.length < FOTOS_MINIMAS) {
     return { ok: false as const, msg: `Subí al menos ${FOTOS_MINIMAS} fotos.` };
   }
+  if (files.some((f) => f.size > 4_000_000)) {
+    return { ok: false as const, msg: "Una foto pesa demasiado. Volvé a tomarla desde el celular." };
+  }
 
   const tempKey = `tmp-${gate.sesion.id}-${Date.now()}`;
   let fotoPaths: { path: string; esSticker: boolean }[] = [];
@@ -139,9 +142,12 @@ export async function cerrarCitaAction(formData: FormData) {
     );
     fotoPaths = await subirFotosRegistro(tempKey, buffers);
   } catch (e) {
+    const m = e instanceof Error ? e.message : "";
     return {
       ok: false as const,
-      msg: e instanceof Error ? e.message : "No pude subir las fotos.",
+      msg: /mime|not supported|invalid/i.test(m)
+        ? "Ese formato de foto no se puede guardar. Tomala de nuevo con la cámara."
+        : m || "No pude subir las fotos.",
     };
   }
 

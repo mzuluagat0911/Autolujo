@@ -6,6 +6,7 @@ import { listarRegistrosDelDia } from "@/lib/operaciones/registro-taller";
 import { AgendaVista } from "./vista";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export default async function AgendaTallerPage() {
   const hoy = hoyPanama();
