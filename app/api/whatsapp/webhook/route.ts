@@ -34,7 +34,7 @@ import { hablaDeChoque, reportarChoqueDesdeChat } from "@/lib/seguros/datos";
 import { responderComercial } from "@/lib/ai/agente-comercial";
 import { textoConArchivo } from "@/lib/comercial/archivo";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "@/lib/comercial/bienvenida";
-import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiSeRepite } from "@/lib/comercial/voz";
+import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRepite } from "@/lib/comercial/voz";
 import {
   ajustarMensajeDeCita,
   clienteHablaDeOtraCosa,
@@ -602,7 +602,11 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     } catch (reintento) {
       console.error("[whatsapp/webhook] reintento comercial falló:", reintento);
     }
-    const fallo = "No le entendí bien. ¿Me lo escribe de nuevo?";
+    let fallo = mensajeSiFallaLucia(texto);
+    if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, fallo))) {
+      fallo = MENSAJE_ASESOR;
+      if (await salidaRecienteIgual(guardado.conversacionId, fallo)) return;
+    }
     await entregarRespuestaComercial(from, guardado.conversacionId, fallo, decision.envia);
     if (decision.envia && guardado.conversacionId) {
       await programarSiguienteSeguimiento(guardado.conversacionId, "tibio");

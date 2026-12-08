@@ -236,7 +236,9 @@ GUÍA DE RESPUESTAS (el contenido es este; tú lo dices en una o dos frases, de 
 - Quincena: letra diaria × 15. Dilo con el número. Del i10 2020 son $375; del 2024, $450.
   Semana = letra × 6 (lunes a sábado). No armes el total del contrato.
 - NUNCA mandes el mismo texto que acabas de enviar. Si el cliente insiste, cambia el dato
-  o responde la pregunta nueva. Si pide un teléfono, dale el 6878-4560.
+  o responde la pregunta nueva. PROHIBIDO decir «no le entendí», «escríbalo de nuevo» o
+  «no comprendo». Si pregunta semana o quincena, da el número. Si dice que las respuestas
+  no coinciden, discúlpate en una frase y deja una sola cuenta. Si pide un teléfono, dale el 6878-4560.
   Si pide un asesor, un humano o que lo llamen: da el 6878-4560, pasar_a_humano = true,
   y no sigas pidiendo sede ni carro.
 - Domingos: se pagan los primeros 3 domingos trabajados. Los demás son libres.
@@ -323,9 +325,92 @@ LECTURA DEL LEAD (campo lead; no exageres intención):
 
 type Turno = { direccion: "in" | "out"; texto: string };
 
+const MensajeComercial = z.object({
+  mensaje: z
+    .string()
+    .describe(
+      "WhatsApp corto, de usted. La primera frase responde la última pregunta. Prohibido decir que no entendiste.",
+    ),
+  pasar_a_humano: z.boolean().describe("false salvo que pida un asesor, que lo llamen, o mande un documento."),
+  motivo: z.string().nullable().describe("Motivo breve para el equipo. null si no pasas a humano."),
+});
+
+const FichaComercial = z.object({
+  lead: RespuestaComercial.shape.lead,
+  cita: RespuestaComercial.shape.cita,
+});
+
+const FICHA_QUIETA: z.infer<typeof FichaComercial> = {
+  lead: {
+    temperatura: "tibio",
+    score: 45,
+    motivo: "Siguió escribiendo.",
+    resumen: "Lucía respondió el último mensaje.",
+    interes: null,
+    lugar: null,
+    proxima_accion: "Seguir el tema de la última pregunta.",
+  },
+  cita: {
+    accion: "ninguna",
+    nombre: null,
+    sede: null,
+    fecha: null,
+    hora: null,
+    lugar: null,
+    celular: null,
+  },
+};
+
+type MensajeModelo = { role: "user" | "assistant"; content: string };
+
+async function generarMensaje(system: string, messages: MensajeModelo[]) {
+  const pedido = {
+    model: modeloComercial(),
+    schema: MensajeComercial,
+    system,
+    temperature: 0.4,
+  };
+  try {
+    const { object } = await generateObject({ ...pedido, messages, maxOutputTokens: 700 });
+    return object;
+  } catch (e) {
+    console.error("[lucia] mensaje:", e instanceof Error ? e.message : e);
+  }
+  try {
+    const { object } = await generateObject({
+      ...pedido,
+      temperature: 0.2,
+      maxOutputTokens: 400,
+      system: `${system}\n\nAHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.`,
+      messages: messages.slice(-8),
+    });
+    return object;
+  } catch (e) {
+    console.error("[lucia] mensaje, segundo intento:", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+async function generarFicha(system: string, messages: MensajeModelo[]) {
+  try {
+    const { object } = await generateObject({
+      model: modeloComercial(),
+      schema: FichaComercial,
+      system: `${system}\n\nEste turno solo clasifica el lead y la cita. No redactes el WhatsApp.`,
+      messages: messages.slice(-12),
+      maxOutputTokens: 900,
+      temperature: 0.2,
+    });
+    return object;
+  } catch (e) {
+    console.error("[lucia] ficha:", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 /**
- * Respuesta del agente comercial (Lucía). `contexto` es opcional (reservado
- * para cuando carguemos inventario / tarifas / datos del lead).
+ * Respuesta del agente comercial (Lucía). Primero el mensaje de WhatsApp.
+ * La ficha y la cita van aparte: si ese paso falla, el cliente igual recibe respuesta.
  */
 export async function responderComercial(opts: {
   historial: Turno[];
@@ -335,17 +420,15 @@ export async function responderComercial(opts: {
     role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
     content: m.texto,
   }));
-  const system = opts.contexto
-    ? `${SISTEMA}\n\nCONTEXTO:\n${opts.contexto}`
-    : SISTEMA;
-
-  const { object } = await generateObject({
-    model: modeloComercial(),
-    schema: RespuestaComercial,
-    system,
-    messages,
-    maxOutputTokens: 500,
-    temperature: 0.5,
-  });
-  return object;
+  const system = opts.contexto ? `${SISTEMA}\n\nCONTEXTO:\n${opts.contexto}` : SISTEMA;
+  const dicho = await generarMensaje(system, messages);
+  if (!dicho?.mensaje.trim()) throw new Error("Lucía no armó el mensaje.");
+  const ficha = await generarFicha(system, messages);
+  return {
+    mensaje: dicho.mensaje,
+    pasar_a_humano: dicho.pasar_a_humano,
+    motivo: dicho.motivo,
+    lead: ficha?.lead ?? FICHA_QUIETA.lead,
+    cita: ficha?.cita ?? FICHA_QUIETA.cita,
+  };
 }

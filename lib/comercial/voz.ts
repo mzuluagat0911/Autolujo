@@ -282,6 +282,24 @@ function pideQuincena(cliente: string): boolean {
   return /quincen|cada 15|quince dias|15 dias/.test(plano(cliente));
 }
 
+function pideSemana(cliente: string): boolean {
+  const c = plano(cliente);
+  if (/abono/.test(c)) return false;
+  return /pago semanal|por semana|cada semana|es semanal|\bla semana\b/.test(c);
+}
+
+function explicaSemana(texto: string): boolean {
+  return /por 6|x 6|por seis|lunes a s[aá]bado/.test(plano(texto));
+}
+
+function respuestasDistintas(cliente: string): boolean {
+  return /no son las mismas|no coincid|respuestas distintas|varios lugares/.test(plano(cliente));
+}
+
+function seRetira(cliente: string): boolean {
+  return /no me conven|no segu[ií]|no me sirve|dej[eé] de escribir/.test(plano(cliente));
+}
+
 function pideUsados(cliente: string): boolean {
   return /usad[oa]s?|son nuevos|cero kilomet|0 km|kilometr/.test(plano(cliente));
 }
@@ -309,6 +327,22 @@ function aniosDelContrato(texto: string, cliente: string, hayCita: boolean): str
       : { cuotas: n && n > 200 ? n : 1275, anios: "unos 3 años y medio" };
   return conCierreVisita(
     `El contrato son ${fila.cuotas} cuotas diarias, ${fila.anios}. ¿Le agendo la visita para verlo?`,
+    hayCita,
+  );
+}
+
+function semanaDelContrato(texto: string, cliente: string, hayCita: boolean): string | null {
+  if (!pideSemana(cliente) || explicaSemana(texto)) return null;
+  const fila = filaDe(`${cliente} ${texto}`);
+  if (fila) {
+    const semana = fila.letra * 6;
+    return conCierreVisita(
+      `La letra es diaria, $${fila.letra}. La semana se adelanta y queda en $${semana}: esa letra por 6, de lunes a sábado. ¿Le agendo la visita para verlo?`,
+      hayCita,
+    );
+  }
+  return conCierreVisita(
+    "La letra es diaria. La semana se adelanta: es la letra por 6, de lunes a sábado. Del i10 2020 son $150; del 2024, $180. La quincena es la letra por 15. ¿Qué año le interesa?",
     hayCita,
   );
 }
@@ -418,6 +452,13 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
     });
   }
   if (pideAsesorHumano(cliente)) return MENSAJE_ASESOR;
+  if (seRetira(cliente) && !/que le vaya bien/.test(t)) return RETIRO;
+  if (respuestasDistintas(cliente) && !explicaSemana(texto) && !explicaPago(texto)) {
+    return conCierreVisita(
+      "Tiene razón, le dejo una sola cuenta. La letra es diaria. La semana es esa letra por 6, de lunes a sábado, y la quincena es la letra por 15. Siempre por adelantado. ¿Qué año está mirando?",
+      hayCita,
+    );
+  }
   if (/\bno gracias\b|dejelo asi|ya no gracias/i.test(plano(cliente)) && /que dia|a que hora|le agendo|le queda mejor|cuenteme/i.test(t)) {
     return RETIRO;
   }
@@ -446,6 +487,8 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
   }
   const anios = aniosDelContrato(texto, cliente, hayCita);
   if (anios) return anios;
+  const semana = semanaDelContrato(texto, cliente, hayCita);
+  if (semana) return semana;
   const quincena = quincenaDelContrato(texto, cliente, hayCita);
   if (quincena) return quincena;
   if (pideUsados(cliente) && !/usad|kilometr|cero kilomet/.test(t)) {
@@ -534,6 +577,15 @@ function conSaludo(texto: string, cliente: string): string {
 /** Si el modelo iba a repetir el mensaje anterior, no se vuelve a llamar: se empuja la visita. */
 export function mensajeSiSeRepite(): string {
   return "¿Juan Díaz o La Chorrera le queda mejor? Si ya tiene día, se lo dejo.";
+}
+
+/** El modelo no contestó. Se responde la pregunta con la guía, sin pedir que la escriba otra vez. */
+export function mensajeSiFallaLucia(cliente: string): string {
+  const salida = mensajeNaturalLucia("Le confirmo eso.", cliente);
+  if (/le confirmo eso/i.test(salida)) {
+    return "La asesora en Panamá es 6878-4560 si quiere llamarla. Por aquí le sigo: ¿qué carro está mirando?";
+  }
+  return salida;
 }
 
 /** Lo que sale a WhatsApp. Lucía no se presenta como sistema ni repite al cliente. */

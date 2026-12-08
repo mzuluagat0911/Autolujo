@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { partirArchivo, textoConArchivo } from "../lib/comercial/archivo.ts";
 import { pideUbicacion, sedesParaVideo } from "../lib/comercial/video-sede.ts";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "../lib/comercial/bienvenida.ts";
-import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiSeRepite } from "../lib/comercial/voz.ts";
+import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRepite } from "../lib/comercial/voz.ts";
 import { avisoCitaPendiente } from "../lib/comercial/avisos-cita.ts";
 import {
   ajustarMensajeDeCita,
@@ -298,6 +298,17 @@ assert.ok(
 );
 assert.ok(
   mensajeNaturalLucia("La letra del i10 2020 es $25.", "¿Cuánto sería la quincena del i10 2020?").includes("$375"),
+);
+assert.ok(
+  mensajeNaturalLucia("Le confirmo eso.", "Me dijo q es pago semanal???").includes("$150"),
+);
+assert.match(
+  mensajeNaturalLucia("Le confirmo eso.", "Escribí varios lugares y las respuesta no son las mimas"),
+  /una sola cuenta/,
+);
+assert.match(
+  mensajeSiFallaLucia("Y si no seguí con la conversa debe ser q no me convenia"),
+  /Que le vaya bien/,
 );
 assert.ok(
   mensajeNaturalLucia("Por el momento no tenemos cobertura en esa zona.", "Soy de Veracruz").includes("sí puede venir"),
