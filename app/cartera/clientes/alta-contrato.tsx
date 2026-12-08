@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { Field, Select, Textarea } from "@/components/form";
 import {
   DIAS_SEMANA,
@@ -177,6 +177,21 @@ export function AltaContratoForm({
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const onInv = (e: Event) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement)) return;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      const label = el.closest("label")?.querySelector("span")?.textContent?.replace(/\*/g, "").trim();
+      setErr(label ? `Falta completar: ${label}.` : "Falta un dato obligatorio.");
+    };
+    form.addEventListener("invalid", onInv, true);
+    return () => form.removeEventListener("invalid", onInv, true);
+  }, []);
 
   const [cobraDomingo, setCobraDomingo] = useState(
     () => valorInicial(iniciales, "cobra_domingo", "on") === "on",
@@ -192,7 +207,9 @@ export function AltaContratoForm({
   );
   const [abonoPactado, setAbonoPactado] = useState(() => valorInicial(iniciales, "abono_inicial"));
   /** Solo cobro real (cartera / Claudia / Marcela). No lo usa comercial sin permiso. */
-  const [abonoPagado, setAbonoPagado] = useState(() => valorInicial(iniciales, "abono_pagado"));
+  const [abonoPagado, setAbonoPagado] = useState(() =>
+    valorInicial(iniciales, "abono_pagado", valorInicial(iniciales, "abono_en_entrega")),
+  );
   /** Propuesta comercial: cuánto paga al firmar. No crea pago ni cargo. */
   const [abonoEnEntrega, setAbonoEnEntrega] = useState(() =>
     valorInicial(iniciales, "abono_en_entrega", valorInicial(iniciales, "abono_inicial")),
@@ -206,7 +223,11 @@ export function AltaContratoForm({
     valorInicial(iniciales, "panapass_pagado", String(PANAPASS)),
   );
   const [domingosPagado, setDomingosPagado] = useState(() =>
-    valorInicial(iniciales, "domingos_pagado", String(DIAS_DOMINGO * CUOTA_DOMINGO)),
+    valorInicial(
+      iniciales,
+      "domingos_pagado",
+      iniciales ? "0" : String(DIAS_DOMINGO * CUOTA_DOMINGO),
+    ),
   );
   const [prepagoLetras, setPrepagoLetras] = useState(() => valorInicial(iniciales, "prepago_letras", "0"));
   const [prepagoDomingos, setPrepagoDomingos] = useState(() =>
@@ -216,7 +237,9 @@ export function AltaContratoForm({
     () => (valorInicial(iniciales, "extension_motivo") as MotivoExtension | "") || "",
   );
   const [extPactado, setExtPactado] = useState(() => valorInicial(iniciales, "extension_pactado"));
-  const [extPagado, setExtPagado] = useState(() => valorInicial(iniciales, "extension_pagado"));
+  const [extPagado, setExtPagado] = useState(() =>
+    valorInicial(iniciales, "extension_pagado", valorInicial(iniciales, "extension_en_entrega")),
+  );
   const [extEnEntrega, setExtEnEntrega] = useState(() =>
     valorInicial(iniciales, "extension_en_entrega", valorInicial(iniciales, "extension_pactado")),
   );
@@ -321,7 +344,7 @@ export function AltaContratoForm({
   const ini = (key: string, fallback = "") => valorInicial(iniciales, key, fallback);
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-5">
+    <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-5">
       {extras}
       {/* Cliente */}
       <section className="grid grid-cols-1 gap-4 rounded-xl bg-surface p-5 ring-1 ring-line sm:grid-cols-2 lg:grid-cols-3">
@@ -442,7 +465,7 @@ export function AltaContratoForm({
           name="fecha_inicio_letra"
           type="date"
           required
-          defaultValue={fechaHoy}
+          defaultValue={ini("fecha_inicio_letra", fechaHoy)}
           hint="Desde cuándo corre la letra diaria"
         />
         <label className="flex flex-col gap-1.5">
@@ -461,8 +484,22 @@ export function AltaContratoForm({
             className="rounded-lg bg-surface px-3 py-2.5 text-sm ring-1 ring-line outline-none transition placeholder:text-faint focus:ring-2 focus:ring-ink/20"
           />
         </label>
-        <Field label="Nº cuotas totales" name="num_cuotas_total" type="number" min="1" placeholder="1275" />
-        <Field label="Desc. puntual" name="descuento_puntual" type="number" step="0.01" min="0" defaultValue={5} />
+        <Field
+          label="Nº cuotas totales"
+          name="num_cuotas_total"
+          type="number"
+          min="1"
+          placeholder="1275"
+          defaultValue={ini("num_cuotas_total")}
+        />
+        <Field
+          label="Desc. puntual"
+          name="descuento_puntual"
+          type="number"
+          step="0.01"
+          min="0"
+          defaultValue={ini("descuento_puntual", "5")}
+        />
 
         <label className="flex items-center gap-2 text-sm text-muted">
           <input
@@ -1035,6 +1072,7 @@ export function AltaContratoForm({
               name="metodo"
               required
               placeholder="Elegí…"
+              defaultValue={ini("metodo")}
               options={[
                 { value: "efectivo", label: "Efectivo (confirmado)" },
                 { value: "tarjeta", label: "Tarjeta (confirmado)" },
