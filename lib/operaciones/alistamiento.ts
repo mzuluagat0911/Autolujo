@@ -96,6 +96,29 @@ export async function guardarAlistamiento(input: {
   return { ok: true, id: (data as { id: string }).id };
 }
 
+export async function actualizarAlistamiento(input: {
+  id: string;
+  vehiculoId: string;
+  fecha: string;
+  km: number | null;
+  ficha: Alistamiento;
+}): Promise<{ ok: true } | { ok: false; msg: string }> {
+  const sb = createServerSupabase();
+  const { error } = await sb
+    .from("vehiculo_eventos")
+    .update({
+      vehiculo_id: input.vehiculoId,
+      fecha: input.fecha || hoyPanama(),
+      km: input.km,
+      titulo: `Alistamiento · ${textoAlistamiento(input.ficha).split(".")[0]}`,
+      detalle: JSON.stringify(input.ficha),
+    })
+    .eq("id", input.id)
+    .eq("origen", "alistamiento");
+  if (error) return { ok: false, msg: error.message };
+  return { ok: true };
+}
+
 export async function ponerFotosAlistamiento(id: string, ficha: Alistamiento): Promise<{ ok: true } | { ok: false; msg: string }> {
   const sb = createServerSupabase();
   const { error } = await sb
@@ -257,6 +280,7 @@ export async function listarAlistamientos(): Promise<FilaAlistamiento[]> {
 
 export async function alistamientoDe(id: string): Promise<{
   id: string;
+  vehiculoId: string;
   fecha: string;
   km: number | null;
   carro: string;
@@ -268,13 +292,14 @@ export async function alistamientoDe(id: string): Promise<{
   const sb = createServerSupabase();
   const { data } = await sb
     .from("vehiculo_eventos")
-    .select("id, fecha, km, detalle, vehiculo:vehiculos(numero, placa, modelo, empresa:empresas(codigo))")
+    .select("id, vehiculo_id, fecha, km, detalle, vehiculo:vehiculos(numero, placa, modelo, empresa:empresas(codigo))")
     .eq("id", id)
     .eq("origen", "alistamiento")
     .maybeSingle();
   if (!data) return null;
   const row = data as unknown as {
     id: string;
+    vehiculo_id: string;
     fecha: string;
     km: number | null;
     detalle: string | null;
@@ -299,6 +324,7 @@ export async function alistamientoDe(id: string): Promise<{
   }
   return {
     id: row.id,
+    vehiculoId: row.vehiculo_id,
     fecha: String(row.fecha).slice(0, 10),
     km: row.km,
     carro: etiquetaCarroUi(emp?.codigo, veh?.numero),

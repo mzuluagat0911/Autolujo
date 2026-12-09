@@ -7,10 +7,23 @@ import {
   CONCEPTOS_ALISTAMIENTO,
   FOTOS_ALISTAMIENTO,
   ITEMS_ALISTAMIENTO,
+  type Alistamiento,
 } from "@/lib/operaciones/alistamiento-formato";
 import type { CarroAlistamiento } from "@/lib/operaciones/alistamiento";
 import { fotoParaSubir, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
-import { guardarAlistamientoAction, subirFotoAlistamientoAction } from "./actions";
+import {
+  actualizarAlistamientoAction,
+  guardarAlistamientoAction,
+  subirFotoAlistamientoAction,
+} from "./actions";
+
+export type InicialAlistamiento = {
+  id: string;
+  vehiculoId: string;
+  fecha: string;
+  km: number | null;
+  ficha: Alistamiento;
+};
 
 const BORRADOR_KEY = "autolujo:alistamiento:borrador:v1";
 
@@ -58,29 +71,64 @@ function slotsIniciales(): Record<string, SlotFoto> {
   );
 }
 
+function slotsDesdeFicha(ficha?: Alistamiento): Record<string, SlotFoto> {
+  const base = slotsIniciales();
+  if (!ficha) return base;
+  for (const f of FOTOS_ALISTAMIENTO) {
+    const match = ficha.fotos.find((x) => x.etiqueta === f.label && x.path);
+    if (match) base[f.id] = { estado: "lista", path: match.path };
+  }
+  return base;
+}
+
+function novedadDesdeFicha(ficha?: Alistamiento): string[] {
+  if (!ficha) return [];
+  const labelsBase = new Set<string>(FOTOS_ALISTAMIENTO.map((f) => f.label));
+  return ficha.fotos
+    .filter((x) => !labelsBase.has(x.etiqueta) && x.path)
+    .map((x) => x.path);
+}
+
 export function FormAlistamiento({
   carros,
   hoy,
+  inicial,
 }: {
   carros: CarroAlistamiento[];
   hoy: string;
+  inicial?: InicialAlistamiento;
 }) {
   const router = useRouter();
-  const [intentoId, setIntentoId] = useState<string>(() => nuevoIntentoId());
-  const [carroId, setCarroId] = useState("");
-  const [concepto, setConcepto] = useState("");
-  const [transmision, setTransmision] = useState("");
-  const [conductor, setConductor] = useState("");
-  const [encargado, setEncargado] = useState("");
-  const [fecha, setFecha] = useState(hoy);
-  const [km, setKm] = useState("");
-  const [aseo, setAseo] = useState("");
-  const [multaAseo, setMultaAseo] = useState(false);
-  const [observacion, setObservacion] = useState("");
-  const [ok, setOk] = useState<Record<string, boolean>>(okInicial);
-  const [notas, setNotas] = useState<Record<string, string>>({});
-  const [fotosBase, setFotosBase] = useState<Record<string, SlotFoto>>(slotsIniciales);
-  const [fotosNovedad, setFotosNovedad] = useState<string[]>([]);
+  const esEdicion = Boolean(inicial);
+  const [intentoId, setIntentoId] = useState<string>(() => inicial?.ficha.intentoId || nuevoIntentoId());
+  const [carroId, setCarroId] = useState(inicial?.vehiculoId ?? "");
+  const [concepto, setConcepto] = useState<string>(inicial?.ficha.concepto ?? "");
+  const [transmision, setTransmision] = useState<string>(inicial?.ficha.transmision ?? "");
+  const [conductor, setConductor] = useState(inicial?.ficha.conductor ?? "");
+  const [encargado, setEncargado] = useState(inicial?.ficha.encargado ?? "");
+  const [fecha, setFecha] = useState(inicial?.fecha ?? hoy);
+  const [km, setKm] = useState(inicial?.km != null ? String(inicial.km) : "");
+  const [aseo, setAseo] = useState(inicial ? String(inicial.ficha.aseo) : "");
+  const [multaAseo, setMultaAseo] = useState(inicial?.ficha.multaAseo ?? false);
+  const [observacion, setObservacion] = useState(inicial?.ficha.observacion ?? "");
+  const [ok, setOk] = useState<Record<string, boolean>>(() => {
+    const base = okInicial();
+    if (inicial) {
+      for (const item of inicial.ficha.items) base[item.id] = item.ok;
+    }
+    return base;
+  });
+  const [notas, setNotas] = useState<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    if (inicial) {
+      for (const item of inicial.ficha.items) {
+        if (item.nota) out[item.id] = item.nota;
+      }
+    }
+    return out;
+  });
+  const [fotosBase, setFotosBase] = useState<Record<string, SlotFoto>>(() => slotsDesdeFicha(inicial?.ficha));
+  const [fotosNovedad, setFotosNovedad] = useState<string[]>(() => novedadDesdeFicha(inicial?.ficha));
   const [subiendoNovedad, setSubiendoNovedad] = useState(0);
   const [errorNovedad, setErrorNovedad] = useState("");
   const [borradorRestaurado, setBorradorRestaurado] = useState(false);
@@ -100,8 +148,12 @@ export function FormAlistamiento({
     }));
   }, []);
 
-  // Restaurar borrador si existe y tiene menos de 24 horas.
+  // Restaurar borrador si existe y tiene menos de 24 horas (solo al crear uno nuevo).
   useEffect(() => {
+    if (esEdicion) {
+      setHidratado(true);
+      return;
+    }
     try {
       const raw = localStorage.getItem(BORRADOR_KEY);
       if (raw) {
@@ -146,9 +198,9 @@ export function FormAlistamiento({
     }
   }, []);
 
-  // Guardar borrador automático en cada cambio.
+  // Guardar borrador automático en cada cambio (solo al crear uno nuevo).
   useEffect(() => {
-    if (!hidratado) return;
+    if (!hidratado || esEdicion) return;
     try {
       const fotosBasePaths: Record<string, string> = {};
       for (const f of FOTOS_ALISTAMIENTO) {
@@ -331,18 +383,24 @@ export function FormAlistamiento({
         fd.set("foto_novedad_paths", JSON.stringify(fotosNovedad));
       }
 
-      const r = await guardarAlistamientoAction(fd);
+      if (inicial) fd.set("id", inicial.id);
+      const r = inicial
+        ? await actualizarAlistamientoAction(fd)
+        : await guardarAlistamientoAction(fd);
       if (!r.ok) {
         setError(r.msg);
         return;
       }
       listo = true;
-      try {
-        localStorage.removeItem(BORRADOR_KEY);
-      } catch {
-        // Nada.
+      if (!inicial) {
+        try {
+          localStorage.removeItem(BORRADOR_KEY);
+        } catch {
+          // Nada.
+        }
       }
       router.push(`/operaciones/alistamiento/${r.id}`);
+      router.refresh();
     } catch (err) {
       setError(mensajeFotoCliente(err));
     } finally {
@@ -593,7 +651,13 @@ export function FormAlistamiento({
         disabled={guardando || hayFotoSubiendo}
         className="rounded-lg bg-ink px-5 py-2.5 text-sm font-medium text-white transition hover:bg-black disabled:opacity-50"
       >
-        {hayFotoSubiendo ? "Subiendo fotos…" : guardando ? "Guardando…" : "Guardar alistamiento"}
+        {hayFotoSubiendo
+          ? "Subiendo fotos…"
+          : guardando
+            ? "Guardando…"
+            : esEdicion
+              ? "Guardar cambios"
+              : "Guardar alistamiento"}
       </button>
     </form>
   );

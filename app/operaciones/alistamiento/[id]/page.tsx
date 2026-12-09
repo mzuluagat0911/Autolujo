@@ -30,9 +30,17 @@ export default async function AlistamientoDetallePage({
         title={`${fila.carro} · ${etiquetaConcepto(a.concepto)}`}
         subtitle={`${fecha(fila.fecha)}${fila.km != null ? ` · ${fila.km.toLocaleString("es-PA")} km` : ""}${fila.placa ? ` · placa ${fila.placa}` : ""}`}
         action={
-          <Link href="/operaciones/alistamiento" className="text-sm font-medium underline-offset-2 hover:underline">
-            Volver
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href={`/operaciones/alistamiento/${fila.id}/editar`}
+              className="rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white hover:bg-black"
+            >
+              Editar
+            </Link>
+            <Link href="/operaciones/alistamiento" className="text-sm font-medium underline-offset-2 hover:underline">
+              Volver
+            </Link>
+          </div>
         }
       />
 

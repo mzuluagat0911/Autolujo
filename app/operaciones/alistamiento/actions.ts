@@ -10,6 +10,8 @@ import {
   type FotoAlistamiento,
 } from "@/lib/operaciones/alistamiento-formato";
 import {
+  actualizarAlistamiento,
+  alistamientoDe,
   borrarAlistamiento,
   buscarAlistamientoDuplicado,
   conceptoValido,
@@ -256,4 +258,113 @@ export async function eliminarAlistamientoAction(input: {
   revalidatePath("/operaciones/hoja-vida");
   revalidatePath(`/operaciones/hoja-vida/${res.vehiculoId}`);
   return { ok: true as const };
+}
+
+export async function actualizarAlistamientoAction(formData: FormData) {
+  const gate = await exigirOperaciones();
+  if (!gate.ok) return { ok: false as const, msg: gate.msg };
+
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) return { ok: false as const, msg: "Falta el identificador del formato." };
+  const existente = await alistamientoDe(id);
+  if (!existente) return { ok: false as const, msg: "Ese alistamiento ya no existe." };
+
+  const vehiculoId = String(formData.get("vehiculo_id") ?? "").trim();
+  const concepto = String(formData.get("concepto") ?? "").trim();
+  const conductor = String(formData.get("conductor") ?? "").trim();
+  const encargado = String(formData.get("encargado") ?? "").trim();
+  const transmision = String(formData.get("transmision") ?? "").trim();
+  const fecha = String(formData.get("fecha") ?? "").trim() || hoyPanama();
+  const kmRaw = String(formData.get("km") ?? "").trim().replace(",", ".");
+  const aseo = Number(String(formData.get("aseo") ?? "").trim());
+  const observacion = String(formData.get("observacion") ?? "").trim();
+
+  if (!vehiculoId) return { ok: false as const, msg: "Elegí el carro." };
+  if (!conceptoValido(concepto)) return { ok: false as const, msg: "Elegí si es revisión, mantenimiento o entrega." };
+  if (encargado.length < 2) return { ok: false as const, msg: "Falta quién hace la revisión." };
+  if (transmision !== "manual" && transmision !== "automatico") {
+    return { ok: false as const, msg: "Marcá si la transmisión es manual o automática." };
+  }
+  if (!Number.isFinite(aseo) || aseo < 1 || aseo > 10) {
+    return { ok: false as const, msg: "El aseo va de 1 a 10." };
+  }
+  const km = kmRaw ? Number(kmRaw) : null;
+  if (km != null && (!Number.isFinite(km) || km < 0 || km > 800_000)) {
+    return { ok: false as const, msg: "El kilometraje no es válido." };
+  }
+
+  const items = ITEMS_ALISTAMIENTO.map((item) => {
+    const ok = formData.get(`ok_${item.id}`) === "on";
+    const nota = String(formData.get(`nota_${item.id}`) ?? "").trim();
+    return { id: item.id, ok, nota };
+  });
+  const incompleto = items.find((i) => !i.ok && i.nota.length < 2);
+  if (incompleto) {
+    const label = ITEMS_ALISTAMIENTO.find((i) => i.id === incompleto.id)?.label ?? "un punto";
+    return { ok: false as const, msg: `En ${label} escribí la novedad, o marcalo OK.` };
+  }
+
+  const fotosBase = FOTOS_ALISTAMIENTO.map((f) => {
+    const pre = String(formData.get(`foto_path_${f.id}`) ?? "").trim();
+    return { id: f.id, label: f.label, path: pathValido(pre) ? pre : null };
+  });
+  const falta = fotosBase.find((f) => !f.path);
+  if (falta) return { ok: false as const, msg: `Falta la foto de ${falta.label.toLowerCase()}.` };
+
+  let extraPaths: string[] = [];
+  const rawExtra = String(formData.get("foto_novedad_paths") ?? "").trim();
+  if (rawExtra) {
+    try {
+      const arr = JSON.parse(rawExtra);
+      if (Array.isArray(arr)) {
+        extraPaths = arr.filter((x): x is string => typeof x === "string" && pathValido(x));
+      }
+    } catch {
+      extraPaths = [];
+    }
+  }
+  const hayNovedad = items.some((i) => !i.ok);
+  if (hayNovedad && extraPaths.length === 0) {
+    return { ok: false as const, msg: "Hay una novedad. Subí la foto de esa novedad." };
+  }
+
+  const fotos: FotoAlistamiento[] = [
+    ...fotosBase.map((f) => ({ etiqueta: f.label, path: f.path! })),
+    ...extraPaths.map((path, i) => ({
+      etiqueta: extraPaths.length > 1 ? `Novedad ${i + 1}` : "Novedad",
+      path,
+    })),
+  ];
+
+  const ficha: Alistamiento = {
+    v: 1,
+    ...(existente.ficha.intentoId ? { intentoId: existente.ficha.intentoId } : {}),
+    concepto,
+    conductor,
+    encargado,
+    transmision,
+    aseo: Math.round(aseo),
+    multaAseo: formData.get("multa_aseo") === "on",
+    observacion,
+    items,
+    fotos,
+  };
+
+  const actualizado = await actualizarAlistamiento({
+    id,
+    vehiculoId,
+    fecha,
+    km: km == null ? null : Math.round(km),
+    ficha,
+  });
+  if (!actualizado.ok) return actualizado;
+
+  revalidatePath("/operaciones/alistamiento");
+  revalidatePath(`/operaciones/alistamiento/${id}`);
+  revalidatePath("/operaciones/hoja-vida");
+  revalidatePath(`/operaciones/hoja-vida/${existente.vehiculoId}`);
+  if (vehiculoId !== existente.vehiculoId) {
+    revalidatePath(`/operaciones/hoja-vida/${vehiculoId}`);
+  }
+  return { ok: true as const, id };
 }
