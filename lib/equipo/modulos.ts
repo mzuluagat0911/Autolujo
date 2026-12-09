@@ -82,6 +82,7 @@ export function moduloDeRuta(path: string): ModuloId | null {
   if (path === "/cartera/empresas" || path.startsWith("/cartera/empresas/")) return "configuracion";
   if (path === "/admin" || path.startsWith("/admin/")) return "resumen";
   if (path === "/cartera" || path.startsWith("/cartera/")) return "cartera";
+  if (path === "/operaciones/alistamiento" || path.startsWith("/operaciones/alistamiento/")) return null;
   if (path === "/operaciones" || path.startsWith("/operaciones/")) return "operaciones";
   if (path === "/comercial" || path.startsWith("/comercial/")) return "comercial";
   if (path === "/seguros" || path.startsWith("/seguros/")) return "seguros";

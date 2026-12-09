@@ -25,9 +25,6 @@ import {
 async function exigirOperaciones() {
   const sesion = await sesionEquipo();
   if (!sesion) return { ok: false as const, msg: "Tenés que iniciar sesión." };
-  if (!sesion.modulos.includes("operaciones") && !sesion.modulos.includes("cartera")) {
-    return { ok: false as const, msg: "No tenés permiso de operaciones." };
-  }
   return { ok: true as const, msg: "", usuario: sesion.nombre || sesion.email || "equipo" };
 }
 
