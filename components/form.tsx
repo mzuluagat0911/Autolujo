@@ -106,6 +106,8 @@ export function Textarea({
   rows = 3,
   hint,
   defaultValue,
+  value,
+  onChange,
 }: {
   label: string;
   name: string;
@@ -114,6 +116,8 @@ export function Textarea({
   rows?: number;
   hint?: string;
   defaultValue?: string;
+  value?: string;
+  onChange?: (e: ChangeEvent<HTMLTextAreaElement>) => void;
 }) {
   return (
     <label className="flex flex-col gap-1.5">
@@ -123,7 +127,7 @@ export function Textarea({
         required={required}
         placeholder={placeholder}
         rows={rows}
-        defaultValue={defaultValue}
+        {...(value !== undefined ? { value, onChange } : { defaultValue })}
         className={`${INPUT} resize-y`}
       />
       {hint && <span className="text-xs text-muted">{hint}</span>}

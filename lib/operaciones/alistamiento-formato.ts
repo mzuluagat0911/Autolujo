@@ -65,6 +65,7 @@ export type FotoAlistamiento = {
 
 export type Alistamiento = {
   v: 1;
+  intentoId?: string;
   concepto: ConceptoAlistamiento;
   conductor: string;
   encargado: string;

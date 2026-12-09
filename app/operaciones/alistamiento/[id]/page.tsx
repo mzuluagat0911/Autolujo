@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader, PageShell, StatusChip } from "@/components/kit";
 import { ITEMS_ALISTAMIENTO, etiquetaConcepto, textoAlistamiento } from "@/lib/operaciones/alistamiento-formato";
 import { alistamientoDe } from "@/lib/operaciones/alistamiento";
+import { EliminarAlistamiento } from "./eliminar";
 
 export const dynamic = "force-dynamic";
 
@@ -99,6 +100,8 @@ export default async function AlistamientoDetallePage({
       )}
 
       <p className="mt-8 text-sm text-muted">{textoAlistamiento(a)}</p>
+
+      <EliminarAlistamiento id={fila.id} carro={fila.carro} />
     </PageShell>
   );
 }

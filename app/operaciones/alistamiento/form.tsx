@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Field, Select, Textarea } from "@/components/form";
 import {
@@ -9,8 +9,54 @@ import {
   ITEMS_ALISTAMIENTO,
 } from "@/lib/operaciones/alistamiento-formato";
 import type { CarroAlistamiento } from "@/lib/operaciones/alistamiento";
-import { achicarFotos, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
-import { guardarAlistamientoAction } from "./actions";
+import { fotoParaSubir, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
+import { guardarAlistamientoAction, subirFotoAlistamientoAction } from "./actions";
+
+const BORRADOR_KEY = "autolujo:alistamiento:borrador:v1";
+
+type EstadoFoto = "vacia" | "subiendo" | "lista" | "error";
+
+type SlotFoto = {
+  estado: EstadoFoto;
+  path: string;
+  error?: string;
+};
+
+type Borrador = {
+  intentoId: string;
+  carroId: string;
+  concepto: string;
+  transmision: string;
+  conductor: string;
+  encargado: string;
+  fecha: string;
+  km: string;
+  aseo: string;
+  multaAseo: boolean;
+  observacion: string;
+  ok: Record<string, boolean>;
+  notas: Record<string, string>;
+  fotosBase: Record<string, string>;
+  fotosNovedad: string[];
+  guardadoEn: number;
+};
+
+function nuevoIntentoId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `al-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function okInicial(): Record<string, boolean> {
+  return Object.fromEntries(ITEMS_ALISTAMIENTO.map((i) => [i.id, true]));
+}
+
+function slotsIniciales(): Record<string, SlotFoto> {
+  return Object.fromEntries(
+    FOTOS_ALISTAMIENTO.map((f) => [f.id, { estado: "vacia" as EstadoFoto, path: "" }]),
+  );
+}
 
 export function FormAlistamiento({
   carros,
@@ -20,13 +66,27 @@ export function FormAlistamiento({
   hoy: string;
 }) {
   const router = useRouter();
+  const [intentoId, setIntentoId] = useState<string>(() => nuevoIntentoId());
   const [carroId, setCarroId] = useState("");
-  const [ok, setOk] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(ITEMS_ALISTAMIENTO.map((i) => [i.id, true])),
-  );
+  const [concepto, setConcepto] = useState("");
+  const [transmision, setTransmision] = useState("");
+  const [conductor, setConductor] = useState("");
+  const [encargado, setEncargado] = useState("");
+  const [fecha, setFecha] = useState(hoy);
+  const [km, setKm] = useState("");
+  const [aseo, setAseo] = useState("");
+  const [multaAseo, setMultaAseo] = useState(false);
+  const [observacion, setObservacion] = useState("");
+  const [ok, setOk] = useState<Record<string, boolean>>(okInicial);
+  const [notas, setNotas] = useState<Record<string, string>>({});
+  const [fotosBase, setFotosBase] = useState<Record<string, SlotFoto>>(slotsIniciales);
+  const [fotosNovedad, setFotosNovedad] = useState<string[]>([]);
+  const [subiendoNovedad, setSubiendoNovedad] = useState(0);
+  const [errorNovedad, setErrorNovedad] = useState("");
+  const [borradorRestaurado, setBorradorRestaurado] = useState(false);
+  const [hidratado, setHidratado] = useState(false);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const [fotosListas, setFotosListas] = useState<Record<string, string>>({});
 
   const carro = useMemo(() => carros.find((c) => c.id === carroId) ?? null, [carros, carroId]);
   const grupos = useMemo(() => {
@@ -40,31 +100,271 @@ export function FormAlistamiento({
     }));
   }, []);
 
-  async function onSubmit(formData: FormData) {
+  // Restaurar borrador si existe y tiene menos de 24 horas.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(BORRADOR_KEY);
+      if (raw) {
+        const b = JSON.parse(raw) as Partial<Borrador>;
+        const fresco = typeof b.guardadoEn === "number" && Date.now() - b.guardadoEn < 24 * 60 * 60 * 1000;
+        if (fresco && (b.carroId || b.encargado || b.km || Object.keys(b.fotosBase ?? {}).length > 0)) {
+          if (b.intentoId) setIntentoId(b.intentoId);
+          if (b.carroId) setCarroId(b.carroId);
+          if (b.concepto) setConcepto(b.concepto);
+          if (b.transmision) setTransmision(b.transmision);
+          if (typeof b.conductor === "string") setConductor(b.conductor);
+          if (typeof b.encargado === "string") setEncargado(b.encargado);
+          if (b.fecha) setFecha(b.fecha);
+          if (typeof b.km === "string") setKm(b.km);
+          if (typeof b.aseo === "string") setAseo(b.aseo);
+          if (typeof b.multaAseo === "boolean") setMultaAseo(b.multaAseo);
+          if (typeof b.observacion === "string") setObservacion(b.observacion);
+          if (b.ok) setOk({ ...okInicial(), ...b.ok });
+          if (b.notas) setNotas(b.notas);
+          if (b.fotosBase) {
+            setFotosBase((prev) => {
+              const next = { ...prev };
+              for (const f of FOTOS_ALISTAMIENTO) {
+                const p = b.fotosBase?.[f.id];
+                if (typeof p === "string" && p.startsWith("alistamiento/")) {
+                  next[f.id] = { estado: "lista", path: p };
+                }
+              }
+              return next;
+            });
+          }
+          if (Array.isArray(b.fotosNovedad)) {
+            setFotosNovedad(b.fotosNovedad.filter((p) => typeof p === "string" && p.startsWith("alistamiento/")));
+          }
+          setBorradorRestaurado(true);
+        }
+      }
+    } catch {
+      // Sin almacenamiento disponible.
+    } finally {
+      setHidratado(true);
+    }
+  }, []);
+
+  // Guardar borrador automático en cada cambio.
+  useEffect(() => {
+    if (!hidratado) return;
+    try {
+      const fotosBasePaths: Record<string, string> = {};
+      for (const f of FOTOS_ALISTAMIENTO) {
+        const s = fotosBase[f.id];
+        if (s?.estado === "lista" && s.path) fotosBasePaths[f.id] = s.path;
+      }
+      const borrador: Borrador = {
+        intentoId,
+        carroId,
+        concepto,
+        transmision,
+        conductor,
+        encargado,
+        fecha,
+        km,
+        aseo,
+        multaAseo,
+        observacion,
+        ok,
+        notas,
+        fotosBase: fotosBasePaths,
+        fotosNovedad,
+        guardadoEn: Date.now(),
+      };
+      localStorage.setItem(BORRADOR_KEY, JSON.stringify(borrador));
+    } catch {
+      // Ignorar cuota o modo privado.
+    }
+  }, [
+    hidratado,
+    intentoId,
+    carroId,
+    concepto,
+    transmision,
+    conductor,
+    encargado,
+    fecha,
+    km,
+    aseo,
+    multaAseo,
+    observacion,
+    ok,
+    notas,
+    fotosBase,
+    fotosNovedad,
+  ]);
+
+  function limpiarBorrador() {
+    try {
+      localStorage.removeItem(BORRADOR_KEY);
+    } catch {
+      // Nada.
+    }
+    setIntentoId(nuevoIntentoId());
+    setCarroId("");
+    setConcepto("");
+    setTransmision("");
+    setConductor("");
+    setEncargado("");
+    setFecha(hoy);
+    setKm("");
+    setAseo("");
+    setMultaAseo(false);
+    setObservacion("");
+    setOk(okInicial());
+    setNotas({});
+    setFotosBase(slotsIniciales());
+    setFotosNovedad([]);
+    setErrorNovedad("");
     setError("");
+    setBorradorRestaurado(false);
+  }
+
+  async function subirFotoBase(slotId: string, file: File | undefined) {
+    if (!file || file.size <= 0) return;
+    setError("");
+    setFotosBase((prev) => ({
+      ...prev,
+      [slotId]: { estado: "subiendo", path: prev[slotId]?.path ?? "" },
+    }));
+    try {
+      const chica = await fotoParaSubir(file);
+      const fd = new FormData();
+      fd.set("intento_id", intentoId);
+      fd.set("foto", chica);
+      const res = await subirFotoAlistamientoAction(fd);
+      if (!res.ok) {
+        setFotosBase((prev) => ({
+          ...prev,
+          [slotId]: { estado: "error", path: "", error: res.msg },
+        }));
+        return;
+      }
+      setFotosBase((prev) => ({
+        ...prev,
+        [slotId]: { estado: "lista", path: res.path },
+      }));
+    } catch (e) {
+      setFotosBase((prev) => ({
+        ...prev,
+        [slotId]: { estado: "error", path: "", error: mensajeFotoCliente(e) },
+      }));
+    }
+  }
+
+  async function subirFotosNovedad(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setErrorNovedad("");
+    setError("");
+    const lista = Array.from(files).filter((f) => f.size > 0);
+    if (lista.length === 0) return;
+    setSubiendoNovedad((n) => n + lista.length);
+    const nuevas: string[] = [];
+    for (const file of lista) {
+      try {
+        const chica = await fotoParaSubir(file);
+        const fd = new FormData();
+        fd.set("intento_id", intentoId);
+        fd.set("foto", chica);
+        const res = await subirFotoAlistamientoAction(fd);
+        if (!res.ok) {
+          setErrorNovedad(res.msg);
+        } else {
+          nuevas.push(res.path);
+        }
+      } catch (e) {
+        setErrorNovedad(mensajeFotoCliente(e));
+      } finally {
+        setSubiendoNovedad((n) => Math.max(0, n - 1));
+      }
+    }
+    if (nuevas.length > 0) {
+      setFotosNovedad((prev) => [...prev, ...nuevas]);
+    }
+  }
+
+  const hayFotoSubiendo =
+    subiendoNovedad > 0 ||
+    FOTOS_ALISTAMIENTO.some((f) => fotosBase[f.id]?.estado === "subiendo");
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (guardando || hayFotoSubiendo) return;
+    setError("");
+
+    for (const f of FOTOS_ALISTAMIENTO) {
+      if (fotosBase[f.id]?.estado !== "lista" || !fotosBase[f.id]?.path) {
+        setError(`Falta la foto de ${f.label.toLowerCase()}.`);
+        return;
+      }
+    }
+
     setGuardando(true);
     let listo = false;
     try {
-      await achicarFotos(formData, [
-        ...FOTOS_ALISTAMIENTO.map((f) => `foto_${f.id}`),
-        "foto_novedad",
-      ]);
-      const r = await guardarAlistamientoAction(formData);
+      const fd = new FormData();
+      fd.set("intento_id", intentoId);
+      fd.set("vehiculo_id", carroId);
+      fd.set("concepto", concepto);
+      fd.set("transmision", transmision);
+      fd.set("conductor", conductor);
+      fd.set("encargado", encargado);
+      fd.set("fecha", fecha);
+      fd.set("km", km);
+      fd.set("aseo", aseo);
+      if (multaAseo) fd.set("multa_aseo", "on");
+      fd.set("observacion", observacion);
+
+      for (const item of ITEMS_ALISTAMIENTO) {
+        if (ok[item.id] !== false) {
+          fd.set(`ok_${item.id}`, "on");
+        } else {
+          fd.set(`nota_${item.id}`, notas[item.id] ?? "");
+        }
+      }
+      for (const f of FOTOS_ALISTAMIENTO) {
+        fd.set(`foto_path_${f.id}`, fotosBase[f.id]?.path ?? "");
+      }
+      if (fotosNovedad.length > 0) {
+        fd.set("foto_novedad_paths", JSON.stringify(fotosNovedad));
+      }
+
+      const r = await guardarAlistamientoAction(fd);
       if (!r.ok) {
         setError(r.msg);
         return;
       }
       listo = true;
+      try {
+        localStorage.removeItem(BORRADOR_KEY);
+      } catch {
+        // Nada.
+      }
       router.push(`/operaciones/alistamiento/${r.id}`);
-    } catch (e) {
-      setError(mensajeFotoCliente(e));
+    } catch (err) {
+      setError(mensajeFotoCliente(err));
     } finally {
       if (!listo) setGuardando(false);
     }
   }
 
   return (
-    <form action={onSubmit} className="mt-8 space-y-8">
+    <form onSubmit={onSubmit} className="mt-8 space-y-8">
+      {borradorRestaurado && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 px-4 py-3 text-sm ring-1 ring-line">
+          <span>Se recuperó tu borrador anterior, con las fotos que ya habías subido.</span>
+          <button
+            type="button"
+            onClick={limpiarBorrador}
+            className="font-medium underline underline-offset-2 hover:text-ink"
+          >
+            Empezar de cero
+          </button>
+        </div>
+      )}
+
       <section className="grid gap-4 rounded-xl bg-surface p-5 ring-1 ring-line sm:grid-cols-2">
         <Select
           label="Carro"
@@ -72,7 +372,12 @@ export function FormAlistamiento({
           required
           placeholder="Elegí el carro"
           value={carroId}
-          onChange={(e) => setCarroId(e.target.value)}
+          onChange={(e) => {
+            const id = e.target.value;
+            setCarroId(id);
+            const encontrado = carros.find((c) => c.id === id);
+            if (encontrado) setConductor(encontrado.conductor);
+          }}
           options={carros.map((c) => ({ value: c.id, label: c.etiqueta }))}
         />
         <div className="grid grid-cols-2 gap-4">
@@ -90,6 +395,8 @@ export function FormAlistamiento({
           name="concepto"
           required
           placeholder="Revisión, mantenimiento o entrega"
+          value={concepto}
+          onChange={(e) => setConcepto(e.target.value)}
           options={CONCEPTOS_ALISTAMIENTO.map((c) => ({ value: c.id, label: c.label }))}
         />
         <Select
@@ -97,21 +404,46 @@ export function FormAlistamiento({
           name="transmision"
           required
           placeholder="Manual o automática"
+          value={transmision}
+          onChange={(e) => setTransmision(e.target.value)}
           options={[
             { value: "manual", label: "Manual" },
             { value: "automatico", label: "Automática" },
           ]}
         />
         <Field
-          key={carroId || "sin-carro"}
           label="Conductor"
           name="conductor"
-          defaultValue={carro?.conductor ?? ""}
+          value={conductor}
+          onChange={(e) => setConductor(e.target.value)}
           placeholder="Nombre del conductor"
         />
-        <Field label="Encargado de la revisión" name="encargado" required placeholder="Quién revisa el carro" />
-        <Field label="Fecha" name="fecha" type="date" required defaultValue={hoy} />
-        <Field label="Kilometraje" name="km" type="number" required min={0} placeholder="Número del tablero" />
+        <Field
+          label="Encargado de la revisión"
+          name="encargado"
+          required
+          value={encargado}
+          onChange={(e) => setEncargado(e.target.value)}
+          placeholder="Quién revisa el carro"
+        />
+        <Field
+          label="Fecha"
+          name="fecha"
+          type="date"
+          required
+          value={fecha}
+          onChange={(e) => setFecha(e.target.value)}
+        />
+        <Field
+          label="Kilometraje"
+          name="km"
+          type="number"
+          required
+          min={0}
+          value={km}
+          onChange={(e) => setKm(e.target.value)}
+          placeholder="Número del tablero"
+        />
       </section>
 
       {grupos.map((g) => (
@@ -139,6 +471,8 @@ export function FormAlistamiento({
                     <input
                       name={`nota_${item.id}`}
                       required
+                      value={notas[item.id] ?? ""}
+                      onChange={(e) => setNotas((prev) => ({ ...prev, [item.id]: e.target.value }))}
                       placeholder="Qué novedad tiene"
                       className="mt-3 w-full rounded-lg bg-surface px-3 py-2.5 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-ink/20"
                     />
@@ -159,69 +493,107 @@ export function FormAlistamiento({
           min={1}
           max={10}
           step={1}
+          value={aseo}
+          onChange={(e) => setAseo(e.target.value)}
           hint="Si el carro llega sucio, marcá la multa de $10. No se cobra sola: queda anotada."
         />
         <label className="flex items-end gap-2 pb-2 text-sm">
-          <input type="checkbox" name="multa_aseo" className="size-4 accent-ink" />
+          <input
+            type="checkbox"
+            name="multa_aseo"
+            checked={multaAseo}
+            onChange={(e) => setMultaAseo(e.target.checked)}
+            className="size-4 accent-ink"
+          />
           Multa de $10 por aseo
         </label>
         <div className="sm:col-span-2">
-          <Textarea label="Observación" name="observacion" rows={3} placeholder="Algo que no esté en la lista" />
+          <Textarea
+            label="Observación"
+            name="observacion"
+            rows={3}
+            value={observacion}
+            onChange={(e) => setObservacion(e.target.value)}
+            placeholder="Algo que no esté en la lista"
+          />
         </div>
       </section>
 
       <section>
         <h2 className="text-sm font-semibold">Fotos</h2>
         <p className="mt-1 text-sm text-muted">
-          Antes de pasar el carro a mecánica: kilometraje y pantalla, batería y líquidos, carrocería y maletero. Si hay novedad, una foto de esa novedad. Desde la cámara o la galería. Se achican al guardar, para que el celular no se cierre.
+          Cada foto se achica y se sube apenas la tomás. Así al tocar Guardar el formato entra al instante.
         </p>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          {FOTOS_ALISTAMIENTO.map((f) => (
-            <label key={f.id} className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">{f.label}</span>
+          {FOTOS_ALISTAMIENTO.map((f) => {
+            const slot = fotosBase[f.id] ?? { estado: "vacia", path: "" };
+            return (
+              <label key={f.id} className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">{f.label}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    void subirFotoBase(f.id, file);
+                  }}
+                  className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
+                />
+                {slot.estado === "subiendo" && (
+                  <span className="text-xs text-muted">Subiendo foto…</span>
+                )}
+                {slot.estado === "lista" && (
+                  <span className="text-xs text-verde">Lista y guardada</span>
+                )}
+                {slot.estado === "error" && (
+                  <span className="text-xs text-rojo">{slot.error || "No se pudo subir. Volvé a intentarlo."}</span>
+                )}
+              </label>
+            );
+          })}
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Foto de la novedad</span>
               <input
                 type="file"
-                name={`foto_${f.id}`}
                 accept="image/*"
-                required
+                multiple
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  setFotosListas((prev) => ({ ...prev, [f.id]: file?.name ?? "" }));
+                  void subirFotosNovedad(e.target.files);
+                  e.target.value = "";
                 }}
                 className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
               />
-              {fotosListas[f.id] ? (
-                <span className="text-xs text-verde">Lista</span>
-              ) : null}
             </label>
-          ))}
-          <label className="flex flex-col gap-1.5 sm:col-span-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Foto de la novedad</span>
-            <input
-              type="file"
-              name="foto_novedad"
-              accept="image/*"
-              multiple
-              onChange={(e) => {
-                const n = e.target.files?.length ?? 0;
-                setFotosListas((prev) => ({ ...prev, novedad: n > 0 ? String(n) : "" }));
-              }}
-              className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
-            />
-            {fotosListas.novedad ? (
-              <span className="text-xs text-verde">{fotosListas.novedad} lista{fotosListas.novedad === "1" ? "" : "s"}</span>
-            ) : null}
-          </label>
+            {subiendoNovedad > 0 && (
+              <span className="text-xs text-muted">Subiendo {subiendoNovedad} foto{subiendoNovedad === 1 ? "" : "s"}…</span>
+            )}
+            {fotosNovedad.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-xs text-verde">
+                <span>
+                  {fotosNovedad.length} foto{fotosNovedad.length === 1 ? "" : "s"} de novedad lista{fotosNovedad.length === 1 ? "" : "s"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFotosNovedad([])}
+                  className="text-muted underline underline-offset-2 hover:text-ink"
+                >
+                  Quitar
+                </button>
+              </div>
+            )}
+            {errorNovedad && <span className="text-xs text-rojo">{errorNovedad}</span>}
+          </div>
         </div>
       </section>
 
       {error && <p className="text-sm text-rojo">{error}</p>}
       <button
         type="submit"
-        disabled={guardando}
+        disabled={guardando || hayFotoSubiendo}
         className="rounded-lg bg-ink px-5 py-2.5 text-sm font-medium text-white transition hover:bg-black disabled:opacity-50"
       >
-        {guardando ? "Guardando…" : "Guardar alistamiento"}
+        {hayFotoSubiendo ? "Subiendo fotos…" : guardando ? "Guardando…" : "Guardar alistamiento"}
       </button>
     </form>
   );

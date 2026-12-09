@@ -112,6 +112,93 @@ export async function borrarAlistamiento(id: string): Promise<void> {
   await sb.from("vehiculo_eventos").delete().eq("id", id).eq("origen", "alistamiento");
 }
 
+export async function buscarAlistamientoDuplicado(input: {
+  vehiculoId: string;
+  fecha: string;
+  encargado: string;
+  intentoId?: string;
+}): Promise<{ id: string; motivo: "intento" | "reciente" } | null> {
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("vehiculo_eventos")
+    .select("id, detalle, created_at")
+    .eq("origen", "alistamiento")
+    .eq("vehiculo_id", input.vehiculoId)
+    .eq("fecha", input.fecha)
+    .order("created_at", { ascending: false })
+    .limit(15);
+
+  const ahora = Date.now();
+  const encNorm = input.encargado.trim().toLowerCase();
+  const intento = (input.intentoId ?? "").trim();
+
+  for (const row of (data ?? []) as { id: string; detalle: string | null; created_at: string }[]) {
+    const ficha = parseAlistamiento(row.detalle);
+    if (!ficha) continue;
+    if (intento && ficha.intentoId && ficha.intentoId === intento) {
+      return { id: row.id, motivo: "intento" };
+    }
+    const creadoMs = Date.parse(row.created_at);
+    const haceMs = Number.isFinite(creadoMs) ? ahora - creadoMs : Infinity;
+    if (haceMs >= 0 && haceMs <= 10 * 60 * 1000 && ficha.encargado.trim().toLowerCase() === encNorm) {
+      return { id: row.id, motivo: "reciente" };
+    }
+  }
+  return null;
+}
+
+export async function subirUnaFotoAlistamiento(
+  intentoId: string,
+  file: { bytes: Buffer; mime: string },
+): Promise<string> {
+  const sb = createServerSupabase();
+  const ext = extensionFoto(file.mime);
+  const limpio = intentoId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "sin-id";
+  const rand = Math.random().toString(36).slice(2, 8);
+  const path = `alistamiento/pre/${limpio}/${Date.now()}-${rand}.${ext}`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, file.bytes, {
+    contentType: tipoFoto(file.mime, ext),
+    upsert: false,
+  });
+  if (error) throw new Error(error.message);
+  return path;
+}
+
+export async function eliminarAlistamientoConMotivo(input: {
+  id: string;
+  motivo: string;
+  eliminadoPor: string;
+}): Promise<{ ok: true; vehiculoId: string } | { ok: false; msg: string }> {
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("vehiculo_eventos")
+    .select("id, vehiculo_id, detalle")
+    .eq("id", input.id)
+    .eq("origen", "alistamiento")
+    .maybeSingle();
+  if (!data) return { ok: false, msg: "Ese alistamiento ya no existe." };
+  const row = data as { id: string; vehiculo_id: string; detalle: string | null };
+  const ficha = parseAlistamiento(row.detalle);
+  const paths = (ficha?.fotos ?? []).map((f) => f.path).filter(Boolean);
+  if (paths.length > 0) {
+    await sb.storage.from(BUCKET).remove(paths);
+  }
+  const { error } = await sb
+    .from("vehiculo_eventos")
+    .delete()
+    .eq("id", input.id)
+    .eq("origen", "alistamiento");
+  if (error) return { ok: false, msg: error.message };
+  console.info("[alistamiento] eliminado", {
+    id: input.id,
+    vehiculoId: row.vehiculo_id,
+    por: input.eliminadoPor,
+    motivo: input.motivo,
+    fotosBorradas: paths.length,
+  });
+  return { ok: true, vehiculoId: row.vehiculo_id };
+}
+
 export async function subirFotosAlistamiento(
   id: string,
   files: { bytes: Buffer; mime: string; etiqueta: string }[],
