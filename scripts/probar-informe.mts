@@ -179,7 +179,7 @@ const pagoAdelanto: PagoInforme = {
   asignaciones: [{ tipo: "cuenta_diaria", aplicado: 90 }],
 };
 const diasAdelanto = filasDelInforme([adelantado], letrasAdelanto, [pagoAdelanto], "2026-10-01", "2026-10-04");
-assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["", "AL DIA", "AL DIA", "NO PAGO"]);
+assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["", "ADELANTADO", "AL DIA", "NO PAGO"]);
 
 const enTaller: CarroInforme = {
   ...adelantado,

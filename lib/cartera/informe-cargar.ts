@@ -329,26 +329,31 @@ async function alinearDetalleHoyConExtracto(
 
   const panel = await estadosCuentaPanelVivo();
 
-  const cubierta = new Map<string, boolean>();
+  const estadoHoy = new Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO">();
   for (const e of panel) {
     const emp = empresaInforme(e.empresa);
     const carro = String(e.vehiculoNumero ?? "").trim();
     if (!emp || !carro) continue;
-    cubierta.set(`${emp}|${carro}`, letraCubiertaEnExtracto(e));
+    const adelantado = (Number(e.diasAdelantados) || 0) >= 1;
+    estadoHoy.set(
+      `${emp}|${carro}`,
+      adelantado ? "ADELANTADO" : letraCubiertaEnExtracto(e) ? "AL DIA" : "NO PAGO",
+    );
   }
 
   for (const f of filas) {
     if (f.fecha !== hoy) continue;
-    if (f.detalle && f.detalle !== "NO PAGO" && f.detalle !== "AL DIA") continue;
+    if (f.detalle && f.detalle !== "NO PAGO" && f.detalle !== "AL DIA" && f.detalle !== "ADELANTADO") continue;
     const key = `${f.empresa}|${f.carro.trim()}`;
-    if (!cubierta.has(key)) continue;
+    const estado = estadoHoy.get(key);
+    if (!estado) continue;
     const pagoLetra = f.pagos.Cuota > 0.009;
     if (pagoLetra) {
       f.detalle = "";
       continue;
     }
     if (f.letra > 0.009) {
-      f.detalle = cubierta.get(key) ? "AL DIA" : "NO PAGO";
+      f.detalle = estado;
     }
   }
 }

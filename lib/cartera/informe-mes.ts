@@ -386,6 +386,7 @@ export function detalleInforme(
   pagoCuota: number,
   saldoCuota: number,
   cubiertaExtracto?: boolean | null,
+  adelantadoExtracto?: boolean | null,
 ): string {
   const pagoLetra = pagoCuota > 0.009;
   const hayLetra = letra > 0.009;
@@ -394,8 +395,10 @@ export function detalleInforme(
   if (etiqueta && !(etiqueta === "X ENTREGAR" && hayLetra)) return etiqueta;
   if (pagoLetra) return "";
   if (hayLetra) {
+    if (adelantadoExtracto === true) return "ADELANTADO";
     if (cubiertaExtracto === true) return "AL DIA";
     if (cubiertaExtracto === false) return "NO PAGO";
+    if (saldoCuota < -0.009) return "ADELANTADO";
     return saldoCuota <= 0.009 ? "AL DIA" : "NO PAGO";
   }
   if (!hayLetra && !pagoLetra) {
