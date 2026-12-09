@@ -40,73 +40,151 @@ function EfectivoFila({ id, nombre, saldo }: { id: string; nombre: string; saldo
   const [abierto, setAbierto] = useState(false);
   const [metodo, setMetodo] = useState<"efectivo" | "transferencia">("efectivo");
 
-  if (!abierto) {
-    return (
+  return (
+    <>
       <button
         type="button"
-        onClick={() => setAbierto(true)}
+        onClick={() => {
+          setMetodo("efectivo");
+          setAbierto(true);
+        }}
         className="rounded-lg bg-ink px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black"
       >
         Registrar pago
       </button>
-    );
-  }
 
-  return (
-    <form action={registrarEfectivoExCliente} className="flex min-w-[14rem] flex-col gap-2">
-      <input type="hidden" name="id" value={id} />
-      <p className="text-xs text-muted">
-        Pago de {nombre}. Saldo {saldo.toLocaleString("es-PA", { style: "currency", currency: "USD" })}.
-      </p>
-      <select
-        name="metodo"
-        value={metodo}
-        onChange={(e) => setMetodo(e.target.value === "transferencia" ? "transferencia" : "efectivo")}
-        className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-ink ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-ink/20"
-      >
-        <option value="efectivo">Efectivo</option>
-        <option value="transferencia">Transferencia</option>
-      </select>
-      <input
-        name="monto"
-        type="number"
-        required
-        min={0.01}
-        step="0.01"
-        placeholder="Monto"
-        className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm tabular-nums text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
-      />
-      {metodo === "transferencia" && (
-        <input
-          name="referencia"
-          type="text"
-          placeholder="Referencia (opcional)"
-          className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
-        />
-      )}
-      <input
-        name="fecha"
-        type="date"
-        required
-        defaultValue={hoyPanama()}
-        className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-ink ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-ink/20"
-      />
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          className="rounded-lg bg-ink px-3 py-1.5 text-xs font-medium text-white hover:bg-black"
-        >
-          Registrar
-        </button>
-        <button
-          type="button"
+      {abierto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
           onClick={() => setAbierto(false)}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted ring-1 ring-line hover:bg-surface-2"
         >
-          Cancelar
-        </button>
-      </div>
-    </form>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Registrar pago de ${nombre}`}
+            className="w-full max-w-md rounded-2xl bg-surface p-6 text-left shadow-2xl ring-1 ring-line"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Registrar pago · Ex cliente
+                </p>
+                <h3 className="mt-1 text-base font-semibold text-ink">{nombre}</h3>
+                <p className="mt-0.5 text-sm text-muted">
+                  Saldo actual:{" "}
+                  <span className="font-semibold tabular-nums text-rojo">
+                    {saldo.toLocaleString("es-PA", { style: "currency", currency: "USD" })}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAbierto(false)}
+                aria-label="Cerrar"
+                className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface-2 hover:text-ink"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form action={registrarEfectivoExCliente} className="mt-5 space-y-4">
+              <input type="hidden" name="id" value={id} />
+              <input type="hidden" name="metodo" value={metodo} />
+
+              <div>
+                <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Método de pago
+                </span>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMetodo("efectivo")}
+                    className={`rounded-lg px-3 py-2 text-sm font-medium ring-1 transition ${
+                      metodo === "efectivo"
+                        ? "bg-ink text-white ring-ink"
+                        : "bg-surface text-ink ring-line hover:bg-surface-2"
+                    }`}
+                  >
+                    Efectivo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMetodo("transferencia")}
+                    className={`rounded-lg px-3 py-2 text-sm font-medium ring-1 transition ${
+                      metodo === "transferencia"
+                        ? "bg-ink text-white ring-ink"
+                        : "bg-surface text-ink ring-line hover:bg-surface-2"
+                    }`}
+                  >
+                    Transferencia
+                  </button>
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Monto (USD)
+                </span>
+                <input
+                  name="monto"
+                  type="number"
+                  required
+                  autoFocus
+                  min={0.01}
+                  step="0.01"
+                  placeholder="0.00"
+                  className="w-full rounded-lg border-0 bg-white px-3 py-2.5 text-sm tabular-nums text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
+                />
+              </label>
+
+              {metodo === "transferencia" && (
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                    Referencia (opcional)
+                  </span>
+                  <input
+                    name="referencia"
+                    type="text"
+                    placeholder="Número de confirmación o nota"
+                    className="w-full rounded-lg border-0 bg-white px-3 py-2.5 text-sm text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
+                  />
+                </label>
+              )}
+
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Fecha
+                </span>
+                <input
+                  name="fecha"
+                  type="date"
+                  required
+                  defaultValue={hoyPanama()}
+                  className="w-full rounded-lg border-0 bg-white px-3 py-2.5 text-sm text-ink ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-ink/20"
+                />
+              </label>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAbierto(false)}
+                  className="rounded-lg px-4 py-2 text-sm font-medium text-muted ring-1 ring-line hover:bg-surface-2 hover:text-ink"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-black"
+                >
+                  Registrar pago
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
