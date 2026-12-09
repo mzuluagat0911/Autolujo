@@ -101,13 +101,16 @@ function pesos(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-/** Efectivo en oficina. Si tiene contrato archivado, entra al árbol de ese contrato. Si no, baja el saldo de la fila. */
+/** Pago manual (efectivo o transferencia). Si tiene contrato archivado, entra al árbol de ese contrato. Si no, baja el saldo de la fila. */
 export async function registrarEfectivoExCliente(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "").trim();
   const monto = num(formData.get("monto"));
   const fecha = String(formData.get("fecha") ?? "").trim() || hoyPanama();
+  const metodoRaw = String(formData.get("metodo") ?? "efectivo").trim().toLowerCase();
+  const metodo = metodoRaw === "transferencia" ? "transferencia" : "efectivo";
+  const referencia = String(formData.get("referencia") ?? "").trim().slice(0, 80) || null;
   if (!id) aviso("Falta el ex cliente.");
-  if (monto == null || monto <= 0) aviso("El monto en efectivo tiene que ser mayor a cero.");
+  if (monto == null || monto <= 0) aviso("El monto tiene que ser mayor a cero.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) aviso("La fecha no es válida.");
 
   const dest = await resolverDestinoExCliente(id);
@@ -115,10 +118,11 @@ export async function registrarEfectivoExCliente(formData: FormData): Promise<vo
 
   const sb = createServerSupabase();
   const pagadoAt = pagadoAtDesdeForm(fecha, horaPanama());
+  const etiquetaMetodo = metodo === "transferencia" ? "Pago manual — transferencia" : "Pago en oficina — efectivo";
 
   if (dest.modo === "saldo") {
     if (monto > dest.saldo + 0.009) {
-      aviso(`El saldo de ${dest.nombre} es ${pesos(dest.saldo)}. El efectivo no puede pasar de eso.`);
+      aviso(`El saldo de ${dest.nombre} es ${pesos(dest.saldo)}. El pago no puede pasar de eso.`);
     }
     const { data: pago, error } = await sb
       .from("pagos")
@@ -126,16 +130,17 @@ export async function registrarEfectivoExCliente(formData: FormData): Promise<vo
         fecha,
         pagado_at: pagadoAt,
         monto,
-        metodo: "efectivo",
+        metodo,
+        referencia,
         numero_carro: dest.carro,
         origen: "manual",
         estado_conciliacion: "manual",
-        notas: `Pago en oficina — efectivo. Ex cliente ${dest.nombre}. EX_CLIENTE:${dest.id}`,
+        notas: `${etiquetaMetodo}. Ex cliente ${dest.nombre}. EX_CLIENTE:${dest.id}`,
       })
       .select("id")
       .single();
     if (error || !pago) {
-      aviso(error?.message ?? "No pude registrar el efectivo.");
+      aviso(error?.message ?? "No pude registrar el pago.");
     }
     const abono = await aplicarAbonoExClienteSaldo(dest.id, monto);
     if (!abono.ok) {
@@ -166,21 +171,22 @@ export async function registrarEfectivoExCliente(formData: FormData): Promise<vo
       fecha,
       pagado_at: pagadoAt,
       monto,
-      metodo: "efectivo",
+      metodo,
+      referencia,
       numero_carro: veh?.numero ?? dest.carro,
       origen: "manual",
       estado_conciliacion: "manual",
-      notas: "Pago en oficina — efectivo. Ex cliente. Registrado por el equipo.",
+      notas: `${etiquetaMetodo}. Ex cliente. Registrado por el equipo.`,
     })
     .select("id")
     .single();
-  if (error || !pago) aviso(error?.message ?? "No pude registrar el efectivo.");
+  if (error || !pago) aviso(error?.message ?? "No pude registrar el pago.");
 
   const pagoId = (pago as { id: string }).id;
   try {
     await aplicarPagoEnObligaciones(pagoId);
   } catch (e) {
-    console.error("[ex-clientes] efectivo", e);
+    console.error("[ex-clientes] pago manual", e);
   }
   await invalidarLecturaEstados(dest.contratoId);
 

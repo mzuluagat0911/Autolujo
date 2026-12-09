@@ -38,6 +38,7 @@ function puedeDarDeBaja(estado: EstadoExCliente) {
 
 function EfectivoFila({ id, nombre, saldo }: { id: string; nombre: string; saldo: number }) {
   const [abierto, setAbierto] = useState(false);
+  const [metodo, setMetodo] = useState<"efectivo" | "transferencia">("efectivo");
 
   if (!abierto) {
     return (
@@ -46,7 +47,7 @@ function EfectivoFila({ id, nombre, saldo }: { id: string; nombre: string; saldo
         onClick={() => setAbierto(true)}
         className="rounded-lg bg-ink px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black"
       >
-        Efectivo
+        Registrar pago
       </button>
     );
   }
@@ -55,8 +56,17 @@ function EfectivoFila({ id, nombre, saldo }: { id: string; nombre: string; saldo
     <form action={registrarEfectivoExCliente} className="flex min-w-[14rem] flex-col gap-2">
       <input type="hidden" name="id" value={id} />
       <p className="text-xs text-muted">
-        Efectivo de {nombre}. Saldo {saldo.toLocaleString("es-PA", { style: "currency", currency: "USD" })}.
+        Pago de {nombre}. Saldo {saldo.toLocaleString("es-PA", { style: "currency", currency: "USD" })}.
       </p>
+      <select
+        name="metodo"
+        value={metodo}
+        onChange={(e) => setMetodo(e.target.value === "transferencia" ? "transferencia" : "efectivo")}
+        className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-ink ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-ink/20"
+      >
+        <option value="efectivo">Efectivo</option>
+        <option value="transferencia">Transferencia</option>
+      </select>
       <input
         name="monto"
         type="number"
@@ -66,6 +76,14 @@ function EfectivoFila({ id, nombre, saldo }: { id: string; nombre: string; saldo
         placeholder="Monto"
         className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm tabular-nums text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
       />
+      {metodo === "transferencia" && (
+        <input
+          name="referencia"
+          type="text"
+          placeholder="Referencia (opcional)"
+          className="w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
+        />
+      )}
       <input
         name="fecha"
         type="date"
