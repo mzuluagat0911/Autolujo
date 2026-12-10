@@ -95,6 +95,40 @@ export function InventarioVista({
   const [editarItem, setEditarItem] = useState<ItemInventarioVista | null>(null);
   const [editarMov, setEditarMov] = useState<MovimientoInventarioVista | null>(null);
   const [presupuesto, setPresupuesto] = useState(presupuestoInicial);
+  const [movTipoFiltro, setMovTipoFiltro] = useState<"todos" | "entrada" | "salida" | "transferencia">("todos");
+  const [movDesde, setMovDesde] = useState("");
+  const [movHasta, setMovHasta] = useState("");
+  const [movCarroId, setMovCarroId] = useState("");
+  const [movQ, setMovQ] = useState("");
+
+  const movimientosFiltrados = useMemo(() => {
+    const needle = movQ.trim().toLowerCase();
+    return movimientos.filter((m) => {
+      if (movTipoFiltro !== "todos" && m.tipo !== movTipoFiltro) return false;
+      if (movDesde && m.fecha < movDesde) return false;
+      if (movHasta && m.fecha > movHasta) return false;
+      if (movCarroId && m.vehiculo_id !== movCarroId) return false;
+      if (needle) {
+        const blob = [m.codigo, m.descripcion, m.vehiculo_numero, m.proveedor, m.notas]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!blob.includes(needle)) return false;
+      }
+      return true;
+    });
+  }, [movimientos, movTipoFiltro, movDesde, movHasta, movCarroId, movQ]);
+
+  const urlInformeMovimientos = useMemo(() => {
+    const p = new URLSearchParams();
+    p.set("sede", sede);
+    if (movTipoFiltro !== "todos") p.set("tipo", movTipoFiltro);
+    if (movDesde) p.set("desde", movDesde);
+    if (movHasta) p.set("hasta", movHasta);
+    if (movCarroId) p.set("vehiculoId", movCarroId);
+    if (movQ.trim()) p.set("q", movQ.trim());
+    return `/administrativo/inventario/informe?${p.toString()}`;
+  }, [sede, movTipoFiltro, movDesde, movHasta, movCarroId, movQ]);
 
   const conStock = useMemo(() => filas.filter((f) => f.cantidad > 0.0005).length, [filas]);
   const aComprar = useMemo(
@@ -632,12 +666,120 @@ export function InventarioVista({
 
       {!error && tab === "movimientos" && (
         <div className="space-y-4">
-          <p className="text-sm text-muted">
-            Historial reciente en {etiquetaSedeInventario(sede)}. Podés corregir una entrada o salida;
-            el motivo queda guardado para trazabilidad.
-          </p>
-          {movimientos.length === 0 ? (
-            <EmptyState title="Sin movimientos" hint="Todavía no se registró nada en esta sede." />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted">
+              Historial en {etiquetaSedeInventario(sede)}. Filtrá por tipo, fechas o carro y descargá el Excel para compartir.
+            </p>
+            <a
+              href={urlInformeMovimientos}
+              className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-black"
+            >
+              Descargar Excel (.xlsx)
+            </a>
+          </div>
+
+          <div className="grid gap-3 rounded-xl bg-surface p-4 ring-1 ring-line sm:grid-cols-2 lg:grid-cols-5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Tipo</span>
+              <select
+                value={movTipoFiltro}
+                onChange={(e) => setMovTipoFiltro(e.target.value as typeof movTipoFiltro)}
+                className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink"
+              >
+                <option value="todos">Todos</option>
+                <option value="entrada">Entradas (ingresos)</option>
+                <option value="salida">Salidas</option>
+                <option value="transferencia">Transferencias</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Desde</span>
+              <input
+                type="date"
+                value={movDesde}
+                onChange={(e) => setMovDesde(e.target.value)}
+                className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Hasta</span>
+              <input
+                type="date"
+                value={movHasta}
+                onChange={(e) => setMovHasta(e.target.value)}
+                className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Carro</span>
+              <select
+                value={movCarroId}
+                onChange={(e) => setMovCarroId(e.target.value)}
+                className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink"
+              >
+                <option value="">Todos los carros</option>
+                {carros.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">Buscar</span>
+              <input
+                type="text"
+                value={movQ}
+                onChange={(e) => setMovQ(e.target.value)}
+                placeholder="Pieza, código, proveedor…"
+                className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+            <span>
+              Mostrando <strong className="text-ink">{movimientosFiltrados.length}</strong> de {movimientos.length} movimientos recientes
+              {movimientosFiltrados.length > 0 && (
+                <>
+                  {" · "}
+                  <strong className="text-ink">
+                    {movimientosFiltrados.reduce((s, m) => s + m.cantidad, 0)}
+                  </strong>{" "}
+                  unidades
+                </>
+              )}
+            </span>
+            {(movTipoFiltro !== "todos" || movDesde || movHasta || movCarroId || movQ) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMovTipoFiltro("todos");
+                  setMovDesde("");
+                  setMovHasta("");
+                  setMovCarroId("");
+                  setMovQ("");
+                }}
+                className="font-medium text-ink underline underline-offset-2"
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+
+          {movimientosFiltrados.length === 0 ? (
+            <EmptyState
+              title="Sin movimientos"
+              hint={
+                movimientos.length === 0
+                  ? "Todavía no se registró nada en esta sede."
+                  : "Ningún movimiento coincide con los filtros. Igual podés descargar el Excel para buscar en el historial completo."
+              }
+            />
           ) : (
             <div className="overflow-x-auto rounded-xl ring-1 ring-line">
               <table className="w-full text-sm">
@@ -652,7 +794,7 @@ export function InventarioVista({
                   </tr>
                 </thead>
                 <tbody>
-                  {movimientos.map((m) => (
+                  {movimientosFiltrados.map((m) => (
                     <tr key={m.id} className="border-b border-line last:border-0">
                       <td className="px-4 py-3 tabular-nums text-muted">{fmtFecha(m.fecha)}</td>
                       <td className="px-4 py-3">
