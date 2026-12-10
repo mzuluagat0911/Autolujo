@@ -13,7 +13,13 @@ import {
 import { Field, FormCard, Select, SubmitButton, Textarea } from "@/components/form";
 import { hoyPanama } from "@/lib/cartera/fecha";
 import type { EmpresaEx, EstadoExCliente, ExCliente } from "@/lib/cartera/ex-clientes";
-import { darDeBajaExCliente, registrarEfectivoExCliente, registrarExCliente } from "./actions";
+import {
+  darDeBajaExCliente,
+  listarPagosExCliente,
+  registrarEfectivoExCliente,
+  registrarExCliente,
+  type PagoExClienteItem,
+} from "./actions";
 
 const ESTADOS: { id: "todos" | EstadoExCliente; label: string }[] = [
   { id: "todos", label: "Todos" },
@@ -236,6 +242,133 @@ function BajaFila({ id, nombre }: { id: string; nombre: string }) {
   );
 }
 
+function HistorialExClienteFila({ id, nombre }: { id: string; nombre: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  const [pagos, setPagos] = useState<PagoExClienteItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  async function abrir() {
+    setAbierto(true);
+    setCargando(true);
+    setError(null);
+    try {
+      const res = await listarPagosExCliente(id);
+      if (!res.ok) setError(res.error || "No pude cargar los pagos.");
+      else setPagos(res.pagos);
+    } catch {
+      setError("No pude cargar los pagos.");
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  const total = pagos.reduce((s, p) => s + p.monto, 0);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void abrir()}
+        className="text-xs font-medium text-ink underline-offset-2 hover:underline"
+      >
+        Historial de pagos
+      </button>
+
+      {abierto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setAbierto(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Historial de pagos de ${nombre}`}
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-surface shadow-xl ring-1 ring-line"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Historial de pagos · Ex cliente
+                </p>
+                <h3 className="mt-0.5 text-base font-semibold text-ink">{nombre}</h3>
+                {!cargando && !error && (
+                  <p className="mt-0.5 text-xs text-muted">
+                    {pagos.length} pago{pagos.length === 1 ? "" : "s"} · Total pagado:{" "}
+                    <span className="font-semibold text-ink">
+                      <Money amount={total} />
+                    </span>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setAbierto(false)}
+                className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface-2 hover:text-ink"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-5">
+              {cargando ? (
+                <p className="py-8 text-center text-sm text-muted">Cargando pagos…</p>
+              ) : error ? (
+                <p className="py-6 text-center text-sm text-rojo">{error}</p>
+              ) : pagos.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted">
+                  Todavía no hay pagos registrados para este ex cliente.
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-xl ring-1 ring-line">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-line text-left text-[11px] uppercase tracking-[0.1em] text-muted">
+                        <th className="px-3 py-2.5 font-medium">Fecha</th>
+                        <th className="px-3 py-2.5 font-medium">Método</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Monto</th>
+                        <th className="px-3 py-2.5 font-medium">Referencia / Notas</th>
+                        <th className="px-3 py-2.5 font-medium" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagos.map((p) => (
+                        <tr key={p.id} className="border-b border-line last:border-0">
+                          <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-muted">
+                            {p.fecha}
+                          </td>
+                          <td className="px-3 py-2.5 capitalize">{p.metodo ?? "—"}</td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">
+                            <Money amount={p.monto} />
+                          </td>
+                          <td className="max-w-[240px] truncate px-3 py-2.5 text-xs text-muted" title={p.referencia ?? p.notas ?? ""}>
+                            {p.referencia || (p.notas ?? "").replace(/\s*EX_CLIENTE:[0-9a-f-]+/i, "") || "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                            <a
+                              href={`/cartera/pagos/${p.id}/recibo?imprimir=1`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs font-medium text-ink underline-offset-2 hover:underline"
+                            >
+                              Recibo
+                            </a>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ListaExClientes({
   filas,
   empresas,
@@ -423,6 +556,7 @@ export function ListaExClientes({
                       {puedeDarDeBaja(f.estado) && f.saldo > 0.009 && (
                         <EfectivoFila id={f.id} nombre={f.nombre} saldo={f.saldo} />
                       )}
+                      <HistorialExClienteFila id={f.id} nombre={f.nombre} />
                       {puedeDarDeBaja(f.estado) && <BajaFila id={f.id} nombre={f.nombre} />}
                       <a
                         href={`/cartera/ex-clientes/${f.id}/recibo?imprimir=1`}

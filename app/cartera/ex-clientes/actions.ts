@@ -205,3 +205,89 @@ export async function darDeBajaExCliente(formData: FormData): Promise<void> {
   revalidatePath("/cartera/ex-clientes");
   aviso("Quedó de baja. Ya no recibe cobro por WhatsApp.");
 }
+
+export type PagoExClienteItem = {
+  id: string;
+  fecha: string;
+  monto: number;
+  metodo: string | null;
+  referencia: string | null;
+  estado: string | null;
+  notas: string | null;
+};
+
+/** Historial de pagos de un ex cliente (por contrato vinculado y/o etiqueta EX_CLIENTE). */
+export async function listarPagosExCliente(exClienteId: string): Promise<{
+  ok: boolean;
+  pagos: PagoExClienteItem[];
+  error?: string;
+}> {
+  const id = exClienteId.trim();
+  if (!id) return { ok: false, pagos: [], error: "Falta el ex cliente." };
+
+  const sb = createServerSupabase();
+  const { data: ex } = await sb
+    .from("ex_clientes")
+    .select("id, contrato_id")
+    .eq("id", id)
+    .maybeSingle();
+
+  const contratoId = (ex as { contrato_id?: string | null } | null)?.contrato_id ?? null;
+
+  const consultas = [
+    sb
+      .from("pagos")
+      .select("id, fecha, monto, metodo, referencia, estado_conciliacion, notas, created_at")
+      .ilike("notas", `%EX_CLIENTE:${id}%`)
+      .in("estado_conciliacion", ["conciliado", "manual"])
+      .order("fecha", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(200),
+  ];
+  if (contratoId) {
+    consultas.push(
+      sb
+        .from("pagos")
+        .select("id, fecha, monto, metodo, referencia, estado_conciliacion, notas, created_at")
+        .eq("contrato_id", contratoId)
+        .in("estado_conciliacion", ["conciliado", "manual"])
+        .order("fecha", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(200),
+    );
+  }
+
+  const resultados = await Promise.all(consultas);
+  const porId = new Map<string, PagoExClienteItem & { created_at?: string }>();
+  for (const res of resultados) {
+    if (res.error) return { ok: false, pagos: [], error: res.error.message };
+    for (const r of (res.data ?? []) as {
+      id: string;
+      fecha: string;
+      monto: number;
+      metodo: string | null;
+      referencia: string | null;
+      estado_conciliacion: string | null;
+      notas: string | null;
+      created_at?: string;
+    }[]) {
+      if (porId.has(r.id)) continue;
+      porId.set(r.id, {
+        id: r.id,
+        fecha: String(r.fecha).slice(0, 10),
+        monto: Number(r.monto) || 0,
+        metodo: r.metodo,
+        referencia: r.referencia,
+        estado: r.estado_conciliacion,
+        notas: r.notas,
+        created_at: r.created_at,
+      });
+    }
+  }
+
+  const pagos = [...porId.values()]
+    .sort((a, b) => (a.fecha !== b.fecha ? (a.fecha < b.fecha ? 1 : -1) : (a.created_at ?? "") < (b.created_at ?? "") ? 1 : -1))
+    .map(({ created_at: _c, ...rest }) => rest);
+
+  return { ok: true, pagos };
+}
