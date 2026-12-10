@@ -562,6 +562,67 @@ export function filasDeIngresos(
   }));
 }
 
+const RE_EX_CLIENTE = /EX_CLIENTE:([0-9a-f-]{36})/i;
+
+export function exClienteIdDeNotas(notas: string | null | undefined): string | null {
+  const m = (notas ?? "").match(RE_EX_CLIENTE);
+  return m ? m[1] : null;
+}
+
+/** Filas del informe diario para pagos de ex clientes manuales (sin contrato_id). */
+export function filasDePagosExClientes(
+  pagos: {
+    fecha: string;
+    pagadoAt: string | null;
+    empresa: string;
+    carro: string;
+    conductor: string;
+    monto: number;
+    metodo: string | null;
+  }[],
+): FilaInforme[] {
+  const mapa = new Map<string, FilaInforme>();
+  for (const p of pagos) {
+    const empresa = empresaInforme(p.empresa);
+    if (!empresa) continue;
+    const carro = p.carro.trim().toUpperCase() || "EX-CLIENTE";
+    const conductor = p.conductor.trim() || "Ex cliente";
+    const clave = `${p.fecha}|${empresa}|${carro}|${conductor}`;
+    let fila = mapa.get(clave);
+    if (!fila) {
+      fila = {
+        fecha: p.fecha,
+        horasPago: [],
+        fechasReales: [],
+        carro,
+        empresa,
+        conductor,
+        letra: 0,
+        general: 0,
+        efect: 0,
+        detalle: "EX-CLIENTES",
+        pagos: montosVacios(),
+        deudas: montosVacios(),
+      };
+      mapa.set(clave, fila);
+    }
+    const monto = r2(p.monto);
+    const esEfect = (p.metodo ?? "").toLowerCase() === "efectivo";
+    if (esEfect) fila.efect = r2(fila.efect + monto);
+    else fila.general = r2(fila.general + monto);
+    fila.pagos["Acuerdo de pago reparaciones"] = r2(fila.pagos["Acuerdo de pago reparaciones"] + monto);
+    const hm = horaInformePago(p.pagadoAt);
+    if (hm && !fila.horasPago.includes(hm)) fila.horasPago.push(hm);
+    const real = fechaHoraRealPago(p.pagadoAt);
+    if (real && !fila.fechasReales.includes(real)) fila.fechasReales.push(real);
+  }
+  for (const f of mapa.values()) {
+    f.horasPago.sort();
+    f.fechasReales.sort();
+  }
+  return [...mapa.values()];
+}
+
 export function pagoDe(fila: FilaInforme): number {
   return r2(fila.general + fila.efect);
 }

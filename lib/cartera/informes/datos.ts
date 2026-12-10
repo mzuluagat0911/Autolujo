@@ -11,6 +11,7 @@ import {
 } from "../fecha";
 import {
   empresaInforme,
+  exClienteIdDeNotas,
   fechaInformeCartera,
   letraCubiertaEnExtracto,
   partirPago,
@@ -277,11 +278,12 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     contratoEstado: string;
   }[] = [];
 
+  const exSinContrato: { exId: string; pago: PagoInforme }[] = [];
+
   for (const row of pagosRaw) {
-    if (!row.contrato_id) continue;
     const pagadoAt = (row.pagado_at as string | null) ?? null;
     const pago: PagoInforme = {
-      contratoId: String(row.contrato_id),
+      contratoId: String(row.contrato_id ?? ""),
       fecha: fechaInformeCartera(pagadoAt, String(row.fecha).slice(0, 10)),
       pagadoAt,
       monto: Number(row.monto) || 0,
@@ -291,6 +293,11 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
       asignaciones: lineas(row.asignaciones),
     };
     if (pago.fecha < desde || pago.fecha > hasta) continue;
+    if (!row.contrato_id) {
+      const exId = exClienteIdDeNotas(pago.notas);
+      if (exId) exSinContrato.push({ exId, pago });
+      continue;
+    }
     const con = uno(row.contrato as {
       estado?: string;
       empresa?: { codigo?: string } | { codigo?: string }[] | null;
@@ -306,6 +313,29 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
       empresaCorta: corta,
       contratoEstado: String(con?.estado ?? "activo"),
     });
+  }
+
+  if (exSinContrato.length) {
+    const exIds = [...new Set(exSinContrato.map((x) => x.exId))];
+    const { data: exRows } = await sb
+      .from("ex_clientes")
+      .select("id, empresa:empresas(codigo)")
+      .in("id", exIds);
+    const empPorEx = new Map<string, string>();
+    for (const r of exRows ?? []) {
+      const emp = uno(r.empresa as { codigo?: string | null } | { codigo?: string | null }[] | null);
+      if (emp?.codigo) empPorEx.set(String(r.id), emp.codigo);
+    }
+    for (const { exId, pago } of exSinContrato) {
+      const cod = empPorEx.get(exId) ?? null;
+      if (!cod) continue;
+      pagos.push({
+        pago,
+        empresa: empresaRecaudo(cod),
+        empresaCorta: empresaCorta(cod),
+        contratoEstado: "ex_cliente",
+      });
+    }
   }
 
   const porEmpresa = new Map<string, FilaRecaudo>([

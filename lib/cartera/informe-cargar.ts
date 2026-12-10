@@ -4,13 +4,15 @@ import { hoyPanama, sumarDias } from "./fecha";
 import { metaCobranzaDeMes } from "./metas-cobranza";
 import {
   empresaInforme,
+  exClienteIdDeNotas,
   fechaInformeCartera,
+  filasDeIngresos,
+  filasDePagosExClientes,
   filasDelInforme,
   letraCubiertaEnExtracto,
   metaDelInforme,
   tramosDeEventos,
   unirIngresos,
-  filasDeIngresos,
   type CargoInforme,
   type CarroInforme,
   type FilaInforme,
@@ -275,13 +277,78 @@ async function antesDelMes(sb: Sb, ids: string[], desde: string): Promise<{ carg
   return { cargos, pagos };
 }
 
+async function pagosExClientesEntre(sb: Sb, desde: string, hasta: string): Promise<FilaInforme[]> {
+  const tope = sumarDias(hasta, 1);
+  const filas = await paginas<Record<string, unknown>>((a, b) =>
+    sb
+      .from("pagos")
+      .select("fecha, pagado_at, monto, metodo, notas")
+      .is("contrato_id", null)
+      .in("estado_conciliacion", ["conciliado", "manual"])
+      .ilike("notas", "%EX_CLIENTE:%")
+      .gte("fecha", desde)
+      .lte("fecha", tope)
+      .range(a, b),
+  );
+  const conEx = filas
+    .map((p) => {
+      const exId = exClienteIdDeNotas(p.notas as string | null);
+      if (!exId) return null;
+      const pagadoAt = (p.pagado_at as string | null) ?? null;
+      const fecha = fechaInformeCartera(pagadoAt, String(p.fecha).slice(0, 10));
+      if (fecha < desde || fecha > hasta) return null;
+      return {
+        exId,
+        fecha,
+        pagadoAt,
+        monto: Number(p.monto) || 0,
+        metodo: (p.metodo as string | null) ?? null,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  if (!conEx.length) return [];
+
+  const exIds = [...new Set(conEx.map((x) => x.exId))];
+  const { data: exRows } = await sb
+    .from("ex_clientes")
+    .select("id, nombre, carro, empresa:empresas(codigo)")
+    .in("id", exIds);
+  const porEx = new Map<string, { nombre: string; carro: string; empresa: string }>();
+  for (const r of exRows ?? []) {
+    const emp = uno(r.empresa as { codigo?: string | null } | { codigo?: string | null }[] | null);
+    porEx.set(String(r.id), {
+      nombre: String(r.nombre ?? "").trim() || "Ex cliente",
+      carro: String(r.carro ?? "").trim(),
+      empresa: String(emp?.codigo ?? ""),
+    });
+  }
+  return filasDePagosExClientes(
+    conEx
+      .map((x) => {
+        const info = porEx.get(x.exId);
+        if (!info || !info.empresa) return null;
+        return {
+          fecha: x.fecha,
+          pagadoAt: x.pagadoAt,
+          empresa: info.empresa,
+          carro: info.carro,
+          conductor: info.nombre,
+          monto: x.monto,
+          metodo: x.metodo,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x)),
+  );
+}
+
 export async function datosInforme(desde: string, hasta: string): Promise<{ filas: FilaInforme[]; meta: MetaInforme }> {
   const sb = createServerSupabase();
-  const [activos, improductivos, delMesCargos, delMesPagos, metaRow] = await Promise.all([
+  const [activos, improductivos, delMesCargos, delMesPagos, filasExClientes, metaRow] = await Promise.all([
     contratosActivos(sb),
     contratosImproductivos(sb),
     cargosEntre(sb, desde, hasta),
     pagosEntre(sb, desde, hasta),
+    pagosExClientesEntre(sb, desde, hasta),
     metaCobranzaDeMes(hasta),
   ]);
   const porId = new Map(activos.map((c) => [c.id, c]));
@@ -306,7 +373,7 @@ export async function datosInforme(desde: string, hasta: string): Promise<{ fila
   );
   await alinearDetalleHoyConExtracto(filas, desde, hasta);
   const ingresos = await ingresosEmpresa(desde, hasta);
-  const conIngreso = unirIngresos(filas, filasDeIngresos(ingresos.filas));
+  const conIngreso = unirIngresos(filas, [...filasExClientes, ...filasDeIngresos(ingresos.filas)]);
   const flota = new Set(conIngreso.filter((f) => f.carro.trim()).map((f) => `${f.empresa}|${f.carro}`)).size;
   return {
     filas: conIngreso,
