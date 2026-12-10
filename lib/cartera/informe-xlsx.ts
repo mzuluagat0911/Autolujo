@@ -57,6 +57,7 @@ export async function libroInforme(
   meta: MetaInforme,
   desde: string,
   hasta: string,
+  cuotaExtracto?: Map<string, number>,
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "AutoLujo";
@@ -64,7 +65,7 @@ export async function libroInforme(
   const ultima = Math.max(filas.length + 1, 2);
   hojaBase(wb, filas);
   hojaMeta(wb, meta, hasta, ultima, filas.reduce((s, f) => s + pagoDe(f), 0));
-  hojaExtracto(wb, filas, ultima);
+  hojaExtracto(wb, filas, ultima, cuotaExtracto);
   hojaCalculo(wb, filas, ultima);
   hojaRecaudo(wb, filas, desde, hasta, ultima);
   hojaPago(wb, filas, desde, hasta, ultima);
@@ -290,7 +291,12 @@ function sumifsConcepto(
   return `SUMIFS(${rango(col, ultima)},${rango("C", ultima)},${empresaCelda},${rango("B", ultima)},${carroCelda})`;
 }
 
-function hojaExtracto(wb: ExcelJS.Workbook, filas: FilaInforme[], ultima: number) {
+function hojaExtracto(
+  wb: ExcelJS.Workbook,
+  filas: FilaInforme[],
+  ultima: number,
+  cuotaExtracto?: Map<string, number>,
+) {
   const ws = wb.addWorksheet("EXTRACTO_CARRO");
   const headers = ["# Carro", "Empresa", "Conductor", ...CONCEPTOS, "TOTAL DEUDA"];
   ws.addRow(headers);
@@ -309,12 +315,20 @@ function hojaExtracto(wb: ExcelJS.Workbook, filas: FilaInforme[], ultima: number
   const colDeuda = CONCEPTOS.map((_, i) => letraCol(24 + i));
   carros.forEach((carro, i) => {
     const r = i + 2;
-    const delCarro = porCarro.get(`${carro.empresa}|${carro.carro}`) ?? [];
+    const clave = `${carro.empresa}|${carro.carro}`;
+    const delCarro = porCarro.get(clave) ?? [];
     ws.getCell(r, 1).value = /^\d+$/.test(carro.carro) ? Number(carro.carro) : carro.carro;
     ws.getCell(r, 2).value = carro.empresa;
     ws.getCell(r, 3).value = carro.conductor;
     let totalFila = 0;
     CONCEPTOS.forEach((concepto, k) => {
+      if (concepto === "Cuota" && cuotaExtracto?.has(clave)) {
+        const val = r2(cuotaExtracto.get(clave)!);
+        totalFila += val;
+        ws.getCell(r, 4 + k).value = val;
+        ws.getCell(r, 4 + k).numFmt = "#,##0.00";
+        return;
+      }
       const deuda = sumifsConcepto(colDeuda[k], ultima, `$B${r}`, `$A${r}`);
       const pago = sumifsConcepto(colPago[k], ultima, `$B${r}`, `$A${r}`);
       const letra =

@@ -378,7 +378,10 @@ async function pagosExClientesEntre(
   );
 }
 
-export async function datosInforme(desde: string, hasta: string): Promise<{ filas: FilaInforme[]; meta: MetaInforme }> {
+export async function datosInforme(
+  desde: string,
+  hasta: string,
+): Promise<{ filas: FilaInforme[]; meta: MetaInforme; cuotaExtracto: Map<string, number> }> {
   const sb = createServerSupabase();
   const cierres = await listarCierresMes();
   const [activos, improductivos, delMesCargos, delMesPagos, filasExClientes, metaRow] = await Promise.all([
@@ -409,28 +412,32 @@ export async function datosInforme(desde: string, hasta: string): Promise<{ fila
     desde,
     hasta,
   );
-  await alinearDetalleHoyConExtracto(filas, desde, hasta);
+  const cuotaExtracto = await alinearDetalleHoyConExtracto(filas, desde, hasta);
   const ingresos = await ingresosEmpresa(desde, hasta);
   const conIngreso = unirIngresos(filas, [...filasExClientes, ...filasDeIngresos(ingresos.filas)]);
   const flota = new Set(conIngreso.filter((f) => f.carro.trim()).map((f) => `${f.empresa}|${f.carro}`)).size;
   return {
     filas: conIngreso,
     meta: metaDelInforme(desde, hasta, metaRow?.meta100 ?? null, metaRow?.nota ?? null, flota),
+    cuotaExtracto,
   };
 }
 
 /**
  * Hoy: AL DÍA / NO PAGO siguen el extracto (adelantado o sin cuenta por cobrar),
  * no el saldo libro de cuota. Así no marcan NO PAGO a quien ya está al día.
+ * También devuelve el mapa de cuota viva del extracto ("empresa|carro" -> monto)
+ * para la pestaña EXTRACTO_CARRO cuando el informe llega hasta hoy.
  */
 async function alinearDetalleHoyConExtracto(
   filas: FilaInforme[],
   desde: string,
   hasta: string,
-): Promise<void> {
+): Promise<Map<string, number>> {
+  const cuotaExtracto = new Map<string, number>();
   const hoy = hoyPanama();
-  if (hoy < desde || hoy > hasta) return;
-  if (!filas.some((f) => f.fecha === hoy)) return;
+  if (hoy < desde || hoy > hasta) return cuotaExtracto;
+  if (!filas.some((f) => f.fecha === hoy)) return cuotaExtracto;
 
   const panel = await estadosCuentaPanelVivo();
 
@@ -439,11 +446,21 @@ async function alinearDetalleHoyConExtracto(
     const emp = empresaInforme(e.empresa);
     const carro = String(e.vehiculoNumero ?? "").trim();
     if (!emp || !carro) continue;
+    const key = `${emp}|${carro}`;
     const adelantado = (Number(e.diasAdelantados) || 0) >= 1;
     estadoHoy.set(
-      `${emp}|${carro}`,
+      key,
       adelantado ? "ADELANTADO" : letraCubiertaEnExtracto(e) ? "AL DIA" : "NO PAGO",
     );
+    if (adelantado) {
+      cuotaExtracto.set(key, 0);
+    } else {
+      const deLinea = (e.lineasCobro ?? [])
+        .filter((l) => !l.aviso && l.etiqueta === "cuenta")
+        .reduce((s, l) => s + (Number(l.monto) || 0), 0);
+      const cuenta = deLinea > 0.009 ? deLinea : Math.max(Number(e.cuenta) || 0, 0);
+      cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
+    }
   }
 
   for (const f of filas) {
@@ -461,9 +478,10 @@ async function alinearDetalleHoyConExtracto(
       f.detalle = estado;
     }
   }
+  return cuotaExtracto;
 }
 
 export async function archivoInforme(desde: string, hasta: string): Promise<Buffer> {
-  const { filas, meta } = await datosInforme(desde, hasta);
-  return libroInforme(filas, meta, desde, hasta);
+  const { filas, meta, cuotaExtracto } = await datosInforme(desde, hasta);
+  return libroInforme(filas, meta, desde, hasta, cuotaExtracto);
 }
