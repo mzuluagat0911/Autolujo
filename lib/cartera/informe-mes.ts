@@ -7,6 +7,7 @@
 
 import { etiquetaCargo } from "./extracto-desglose";
 import { diasHabilesEnRango, finMes, horaPanama, inicioMes, partesPagoPanama, sumarDias } from "./fecha";
+import type { CierreMesCartera } from "./cierres-mes";
 
 export const HOJA_BASE = "INFORME_2025";
 
@@ -92,14 +93,39 @@ export type PagoInforme = {
 /**
  * Cartera cierra el día anterior a las 12:00. En el informe, un pago de las
  * 11:59 queda en el día de ayer. Desde las 12:00 queda en el día en que entró.
- * Sin hora, se respeta la fecha guardada.
+ * Si ese día tiene cierre de mes configurado para la empresa (p. ej. 1 de dic
+ * hasta 18:05 para GOLD), todo pago hasta esa hora (inclusive) cae en el último
+ * día del mes cerrado. Sin hora, se respeta la fecha guardada.
  */
-export function fechaInformeCartera(pagadoAt: string | null | undefined, fechaGuardada: string): string {
+export function fechaInformeCartera(
+  pagadoAt: string | null | undefined,
+  fechaGuardada: string,
+  empresa?: string | null,
+  cierres?: CierreMesCartera[] | null,
+): string {
   const guardada = fechaGuardada.slice(0, 10);
   if (!pagadoAt) return guardada;
   const instante = new Date(pagadoAt);
   if (Number.isNaN(instante.getTime())) return guardada;
   const { fecha, hora } = partesPagoPanama(instante);
+  if (cierres?.length) {
+    const cierre = cierres.find((c) => c.fechaCorte === fecha);
+    if (cierre) {
+      const emp = empresaInforme(empresa);
+      const corte =
+        emp === "AUTOLUJO"
+          ? cierre.horaAutolujo
+          : emp === "KW"
+            ? cierre.horaKowua
+            : emp === "GOLD"
+              ? cierre.horaGold
+              : null;
+      if (corte) {
+        const hm = horaPanama(instante);
+        return hm <= corte ? finMes(inicioMes(cierre.mes)) : fecha;
+      }
+    }
+  }
   if (hora < 12) return sumarDias(fecha, -1);
   return fecha;
 }

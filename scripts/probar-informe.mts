@@ -254,4 +254,24 @@ assert.deepEqual(rango3a4.map((f) => f.fecha), ["2026-12-03", "2026-12-04"]);
 assert.equal(pagoDe(rango3a4[0]), 700);
 assert.equal(pagoDe(rango3a4[1]), 0);
 
+// Cierre de mes extendido por empresa (noviembre 2026 -> corte 2026-12-01).
+const cierresNov = [
+  {
+    mes: "2026-11-01",
+    fechaCorte: "2026-12-01",
+    horaAutolujo: "18:09",
+    horaKowua: "18:02",
+    horaGold: "18:05",
+    nota: null,
+    updatedAt: null,
+  },
+];
+// 18:05 Panamá = 23:05 UTC; 18:06 Panamá = 23:06 UTC
+assert.equal(fechaInformeCartera("2026-12-01T23:05:00Z", "2026-12-01", "GOLD", cierresNov), "2026-11-30");
+assert.equal(fechaInformeCartera("2026-12-01T23:06:00Z", "2026-12-01", "GOLD", cierresNov), "2026-12-01");
+assert.equal(fechaInformeCartera("2026-12-01T23:02:00Z", "2026-12-01", "KOWUA", cierresNov), "2026-11-30");
+assert.equal(fechaInformeCartera("2026-12-01T23:03:00Z", "2026-12-01", "KOWUA", cierresNov), "2026-12-01");
+assert.equal(fechaInformeCartera("2026-12-01T23:09:00Z", "2026-12-01", "AUTOLUJO", cierresNov), "2026-11-30");
+assert.equal(fechaInformeCartera("2026-12-01T23:10:00Z", "2026-12-01", "AUTOLUJO", cierresNov), "2026-12-01");
+
 console.log("Informe mensual: pestañas, pago, deuda y detalle OK");

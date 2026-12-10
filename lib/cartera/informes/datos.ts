@@ -18,6 +18,7 @@ import {
   tramosDeEventos,
   type PagoInforme,
 } from "../informe-mes";
+import { listarCierresMes } from "../cierres-mes";
 import { estadosCuentaPanelVivo } from "../estado-cuenta-cache";
 import { metaCobranzaDeMes } from "../metas-cobranza";
 import { fueraDeFlota } from "../pausa-productiva";
@@ -259,17 +260,20 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   const mesNombre = MESES[Number(hasta.slice(5, 7)) - 1] ?? hasta.slice(0, 7);
 
   const tope = sumarDias(hasta, 1);
-  const pagosRaw = await paginas<Record<string, unknown>>((a, b) =>
-    sb
-      .from("pagos")
-      .select(
-        "contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones, estado_conciliacion, contrato:contratos(estado, empresa:empresas(codigo), vehiculo:vehiculos(numero, anio, estado, empresa:empresas(codigo)), cliente:clientes(nombre), letra_diaria)",
-      )
-      .in("estado_conciliacion", ["conciliado", "manual"])
-      .gte("fecha", desde)
-      .lte("fecha", tope)
-      .range(a, b),
-  );
+  const [cierres, pagosRaw] = await Promise.all([
+    listarCierresMes(),
+    paginas<Record<string, unknown>>((a, b) =>
+      sb
+        .from("pagos")
+        .select(
+          "contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones, estado_conciliacion, contrato:contratos(estado, empresa:empresas(codigo), vehiculo:vehiculos(numero, anio, estado, empresa:empresas(codigo)), cliente:clientes(nombre), letra_diaria)",
+        )
+        .in("estado_conciliacion", ["conciliado", "manual"])
+        .gte("fecha", desde)
+        .lte("fecha", tope)
+        .range(a, b),
+    ),
+  ]);
 
   const pagos: {
     pago: PagoInforme;
@@ -278,13 +282,41 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     contratoEstado: string;
   }[] = [];
 
-  const exSinContrato: { exId: string; pago: PagoInforme }[] = [];
+  const exSinContrato: { exId: string; fechaGuardada: string; pagadoAt: string | null; pago: PagoInforme }[] = [];
 
   for (const row of pagosRaw) {
     const pagadoAt = (row.pagado_at as string | null) ?? null;
+    const fechaGuardada = String(row.fecha).slice(0, 10);
+    if (!row.contrato_id) {
+      const exId = exClienteIdDeNotas((row.notas as string | null) ?? null);
+      if (exId) {
+        exSinContrato.push({
+          exId,
+          fechaGuardada,
+          pagadoAt,
+          pago: {
+            contratoId: "",
+            fecha: fechaGuardada,
+            pagadoAt,
+            monto: Number(row.monto) || 0,
+            metodo: (row.metodo as string | null) ?? null,
+            notas: (row.notas as string | null) ?? null,
+            rubro: (row.rubro as string | null) ?? null,
+            asignaciones: lineas(row.asignaciones),
+          },
+        });
+      }
+      continue;
+    }
+    const con = uno(row.contrato as {
+      estado?: string;
+      empresa?: { codigo?: string } | { codigo?: string }[] | null;
+      vehiculo?: { empresa?: { codigo?: string } | { codigo?: string }[] | null } | null;
+    } | null);
+    const codEmpresa = uno(con?.empresa)?.codigo ?? uno(uno(con?.vehiculo)?.empresa)?.codigo ?? null;
     const pago: PagoInforme = {
-      contratoId: String(row.contrato_id ?? ""),
-      fecha: fechaInformeCartera(pagadoAt, String(row.fecha).slice(0, 10)),
+      contratoId: String(row.contrato_id),
+      fecha: fechaInformeCartera(pagadoAt, fechaGuardada, codEmpresa, cierres),
       pagadoAt,
       monto: Number(row.monto) || 0,
       metodo: (row.metodo as string | null) ?? null,
@@ -293,20 +325,8 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
       asignaciones: lineas(row.asignaciones),
     };
     if (pago.fecha < desde || pago.fecha > hasta) continue;
-    if (!row.contrato_id) {
-      const exId = exClienteIdDeNotas(pago.notas);
-      if (exId) exSinContrato.push({ exId, pago });
-      continue;
-    }
-    const con = uno(row.contrato as {
-      estado?: string;
-      empresa?: { codigo?: string } | { codigo?: string }[] | null;
-      vehiculo?: { empresa?: { codigo?: string } | { codigo?: string }[] | null } | null;
-    } | null);
-    const emp =
-      empresaRecaudo(uno(con?.empresa)?.codigo ?? uno(uno(con?.vehiculo)?.empresa)?.codigo ?? null);
-    const corta =
-      empresaCorta(uno(con?.empresa)?.codigo ?? uno(uno(con?.vehiculo)?.empresa)?.codigo ?? null);
+    const emp = empresaRecaudo(codEmpresa);
+    const corta = empresaCorta(codEmpresa);
     pagos.push({
       pago,
       empresa: emp,
@@ -326,9 +346,11 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
       const emp = uno(r.empresa as { codigo?: string | null } | { codigo?: string | null }[] | null);
       if (emp?.codigo) empPorEx.set(String(r.id), emp.codigo);
     }
-    for (const { exId, pago } of exSinContrato) {
+    for (const { exId, fechaGuardada, pagadoAt, pago } of exSinContrato) {
       const cod = empPorEx.get(exId) ?? null;
       if (!cod) continue;
+      pago.fecha = fechaInformeCartera(pagadoAt, fechaGuardada, cod, cierres);
+      if (pago.fecha < desde || pago.fecha > hasta) continue;
       pagos.push({
         pago,
         empresa: empresaRecaudo(cod),

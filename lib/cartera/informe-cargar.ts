@@ -1,4 +1,5 @@
 import { createServerSupabase } from "@/lib/supabase/server";
+import { listarCierresMes, type CierreMesCartera } from "./cierres-mes";
 import { estadosCuentaPanelVivo } from "./estado-cuenta-cache";
 import { hoyPanama, sumarDias } from "./fecha";
 import { metaCobranzaDeMes } from "./metas-cobranza";
@@ -171,12 +172,29 @@ async function cargosEntre(sb: Sb, desde: string | null, hasta: string | null): 
   }));
 }
 
-function pagoInformeDe(p: Record<string, unknown>): PagoInforme {
+function empresaDePagoRow(p: Record<string, unknown>): string | null {
+  const con = uno(
+    p.contrato as
+      | {
+          empresa?: { codigo?: string | null } | { codigo?: string | null }[] | null;
+          vehiculo?: { empresa?: { codigo?: string | null } | { codigo?: string | null }[] | null } | null;
+        }
+      | null,
+  );
+  return uno(con?.empresa)?.codigo ?? uno(uno(con?.vehiculo)?.empresa)?.codigo ?? null;
+}
+
+function pagoInformeDe(
+  p: Record<string, unknown>,
+  empresa?: string | null,
+  cierres?: CierreMesCartera[] | null,
+): PagoInforme {
   const guardada = String(p.fecha).slice(0, 10);
   const pagadoAt = (p.pagado_at as string | null) ?? null;
+  const emp = empresa ?? empresaDePagoRow(p);
   return {
     contratoId: String(p.contrato_id),
-    fecha: fechaInformeCartera(pagadoAt, guardada),
+    fecha: fechaInformeCartera(pagadoAt, guardada, emp, cierres),
     pagadoAt,
     monto: Number(p.monto) || 0,
     metodo: (p.metodo as string | null) ?? null,
@@ -186,12 +204,19 @@ function pagoInformeDe(p: Record<string, unknown>): PagoInforme {
   };
 }
 
-async function pagosEntre(sb: Sb, desde: string | null, hasta: string | null): Promise<PagoInforme[]> {
+async function pagosEntre(
+  sb: Sb,
+  desde: string | null,
+  hasta: string | null,
+  cierres: CierreMesCartera[],
+): Promise<PagoInforme[]> {
   const tope = hasta ? sumarDias(hasta, 1) : null;
   const filas = await paginas<Record<string, unknown>>((a, b) => {
     let q = sb
       .from("pagos")
-      .select("contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones, estado_conciliacion")
+      .select(
+        "contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones, estado_conciliacion, contrato:contratos(empresa:empresas(codigo), vehiculo:vehiculos(empresa:empresas(codigo)))",
+      )
       .in("estado_conciliacion", ["conciliado", "manual"]);
     if (desde) q = q.gte("fecha", desde);
     if (tope) q = q.lte("fecha", tope);
@@ -199,7 +224,7 @@ async function pagosEntre(sb: Sb, desde: string | null, hasta: string | null): P
   });
   return filas
     .filter((p) => p.contrato_id)
-    .map(pagoInformeDe)
+    .map((p) => pagoInformeDe(p, undefined, cierres))
     .filter((p) => (!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta));
 }
 
@@ -235,7 +260,14 @@ async function ponerTramos(sb: Sb, carros: CarroInforme[]): Promise<void> {
   }
 }
 
-async function antesDelMes(sb: Sb, ids: string[], desde: string): Promise<{ cargos: CargoInforme[]; pagos: PagoInforme[] }> {
+async function antesDelMes(
+  sb: Sb,
+  carros: CarroInforme[],
+  desde: string,
+  cierres: CierreMesCartera[],
+): Promise<{ cargos: CargoInforme[]; pagos: PagoInforme[] }> {
+  const ids = carros.map((c) => c.id);
+  const empPorContrato = new Map(carros.map((c) => [c.id, c.empresa]));
   const cargos: CargoInforme[] = [];
   const pagos: PagoInforme[] = [];
   for (let i = 0; i < ids.length; i += 80) {
@@ -270,14 +302,20 @@ async function antesDelMes(sb: Sb, ids: string[], desde: string): Promise<{ carg
       });
     }
     for (const row of p) {
-      const pago = pagoInformeDe(row);
+      const emp = empPorContrato.get(String(row.contrato_id)) ?? null;
+      const pago = pagoInformeDe(row, emp, cierres);
       if (pago.fecha < desde) pagos.push(pago);
     }
   }
   return { cargos, pagos };
 }
 
-async function pagosExClientesEntre(sb: Sb, desde: string, hasta: string): Promise<FilaInforme[]> {
+async function pagosExClientesEntre(
+  sb: Sb,
+  desde: string,
+  hasta: string,
+  cierres: CierreMesCartera[],
+): Promise<FilaInforme[]> {
   const tope = sumarDias(hasta, 1);
   const filas = await paginas<Record<string, unknown>>((a, b) =>
     sb
@@ -294,13 +332,10 @@ async function pagosExClientesEntre(sb: Sb, desde: string, hasta: string): Promi
     .map((p) => {
       const exId = exClienteIdDeNotas(p.notas as string | null);
       if (!exId) return null;
-      const pagadoAt = (p.pagado_at as string | null) ?? null;
-      const fecha = fechaInformeCartera(pagadoAt, String(p.fecha).slice(0, 10));
-      if (fecha < desde || fecha > hasta) return null;
       return {
         exId,
-        fecha,
-        pagadoAt,
+        fechaGuardada: String(p.fecha).slice(0, 10),
+        pagadoAt: (p.pagado_at as string | null) ?? null,
         monto: Number(p.monto) || 0,
         metodo: (p.metodo as string | null) ?? null,
       };
@@ -327,8 +362,10 @@ async function pagosExClientesEntre(sb: Sb, desde: string, hasta: string): Promi
       .map((x) => {
         const info = porEx.get(x.exId);
         if (!info || !info.empresa) return null;
+        const fecha = fechaInformeCartera(x.pagadoAt, x.fechaGuardada, info.empresa, cierres);
+        if (fecha < desde || fecha > hasta) return null;
         return {
-          fecha: x.fecha,
+          fecha,
           pagadoAt: x.pagadoAt,
           empresa: info.empresa,
           carro: info.carro,
@@ -343,12 +380,13 @@ async function pagosExClientesEntre(sb: Sb, desde: string, hasta: string): Promi
 
 export async function datosInforme(desde: string, hasta: string): Promise<{ filas: FilaInforme[]; meta: MetaInforme }> {
   const sb = createServerSupabase();
+  const cierres = await listarCierresMes();
   const [activos, improductivos, delMesCargos, delMesPagos, filasExClientes, metaRow] = await Promise.all([
     contratosActivos(sb),
     contratosImproductivos(sb),
     cargosEntre(sb, desde, hasta),
-    pagosEntre(sb, desde, hasta),
-    pagosExClientesEntre(sb, desde, hasta),
+    pagosEntre(sb, desde, hasta, cierres),
+    pagosExClientesEntre(sb, desde, hasta, cierres),
     metaCobranzaDeMes(hasta),
   ]);
   const porId = new Map(activos.map((c) => [c.id, c]));
@@ -361,7 +399,7 @@ export async function datosInforme(desde: string, hasta: string): Promise<{ fila
   }
   const carros = [...porId.values()];
   const [previo] = await Promise.all([
-    antesDelMes(sb, carros.map((c) => c.id), desde),
+    antesDelMes(sb, carros, desde, cierres),
     ponerTramos(sb, carros),
   ]);
   const filas = filasDelInforme(

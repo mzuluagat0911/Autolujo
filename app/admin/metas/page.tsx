@@ -4,9 +4,10 @@ import { PageHeader } from "@/components/kit";
 import { casaDe } from "@/lib/equipo/modulos";
 import { sesionEquipo } from "@/lib/equipo/sesion";
 import { hoyPanama, mesLargo } from "@/lib/cartera/fecha";
+import { listarCierresMes } from "@/lib/cartera/cierres-mes";
 import { listarMetasCobranza, mesClave } from "@/lib/cartera/metas-cobranza";
 import { money2 } from "@/lib/cartera/resumen-cobranza";
-import { FormMetaMes } from "./form";
+import { FormCierreMes, FormMetaMes } from "./form";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +18,9 @@ export default async function MetasPage() {
 
   const hoy = hoyPanama();
   const mesActual = hoy.slice(0, 7);
-  const metas = await listarMetasCobranza(24);
+  const [metas, cierres] = await Promise.all([listarMetasCobranza(24), listarCierresMes(24)]);
   const actual = metas.find((m) => m.mes === mesClave(mesActual)) ?? null;
+  const ultimoCierre = cierres[0] ?? null;
 
   return (
     <div className="mx-auto max-w-3xl pb-16">
@@ -38,6 +40,42 @@ export default async function MetasPage() {
         metaDefault={actual?.meta100 ?? null}
         notaDefault={actual?.nota ?? null}
       />
+
+      <FormCierreMes
+        mesDefault={ultimoCierre ? ultimoCierre.mes.slice(0, 7) : mesActual}
+        fechaCorteDefault={ultimoCierre ? ultimoCierre.fechaCorte : `${mesActual}-01`}
+        horaAutolujoDefault={ultimoCierre?.horaAutolujo ?? "18:00"}
+        horaKowuaDefault={ultimoCierre?.horaKowua ?? "18:00"}
+        horaGoldDefault={ultimoCierre?.horaGold ?? "18:00"}
+      />
+
+      <h2 className="mt-10 text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+        Cierres de mes · {cierres.length}
+      </h2>
+      <div className="mt-4 overflow-hidden rounded-xl bg-surface ring-1 ring-line">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-[11px] font-medium uppercase tracking-wide text-muted">
+              <th className="px-4 py-3">Mes cerrado</th>
+              <th className="px-4 py-3">Fecha corte</th>
+              <th className="px-4 py-3">AUTOLUJO</th>
+              <th className="px-4 py-3">KOWUA</th>
+              <th className="px-4 py-3">GOLD</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cierres.map((c) => (
+              <tr key={c.mes} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5 font-medium capitalize">{mesLargo(c.mes)}</td>
+                <td className="px-4 py-2.5 tabular-nums">{c.fechaCorte}</td>
+                <td className="px-4 py-2.5 tabular-nums">{c.horaAutolujo}</td>
+                <td className="px-4 py-2.5 tabular-nums">{c.horaKowua}</td>
+                <td className="px-4 py-2.5 tabular-nums">{c.horaGold}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <h2 className="mt-10 text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
         Historial · {metas.length}
