@@ -8,6 +8,7 @@ import {
   type SedeInventario,
 } from "@/lib/administrativo/inventario";
 import {
+  listarCarrosInventario,
   listarCobrosPendientes,
   listarComparativaPrecios,
   listarInventario,
@@ -34,13 +35,14 @@ export default async function InventarioPage({
   const presupuesto =
     Number.isFinite(presupuestoRaw) && presupuestoRaw > 0 ? presupuestoRaw : null;
 
-  const [inv, mov, cobros, reco, provs, precios] = await Promise.all([
+  const [inv, mov, cobros, reco, provs, precios, carros] = await Promise.all([
     listarInventario({ sede, rubro: "todos" }),
     listarMovimientos({ sede }),
     listarCobrosPendientes({ sede }),
     recomendacionesCompra({ sede, dias: 30, presupuesto }),
     listarProveedores(),
     listarComparativaPrecios(),
+    listarCarrosInventario(),
   ]);
 
   const error = !inv.ok
@@ -83,6 +85,7 @@ export default async function InventarioPage({
         proveedores={proveedores}
         nombresProveedores={nombresProveedores}
         comparativaPrecios={comparativaPrecios}
+        carros={carros}
         presupuestoInicial={presupuesto != null ? String(presupuesto) : ""}
         fechaHoy={hoyPanama()}
         error={error}

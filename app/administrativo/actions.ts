@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionEquipo } from "@/lib/equipo/sesion";
+import { etiquetaCarroUi, siglaEmpresa } from "@/lib/cartera/empresa";
 import {
   normalizarCobro,
   normalizarNombreProveedor,
@@ -154,6 +155,73 @@ async function mapaProveedorMasBarato(
     if (a.min < Infinity) out.set(id, { proveedor: a.proveedor, precio: a.min });
   }
   return out;
+}
+
+export type CarroInventario = {
+  id: string;
+  numero: string;
+  empresa: string;
+  etiqueta: string;
+};
+
+/** Todos los carros para el selector de salida (AL, KW, GD). */
+export async function listarCarrosInventario(): Promise<CarroInventario[]> {
+  const s = await sesionEquipo();
+  if (!s) return [];
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("vehiculos")
+    .select("id, numero, empresa:empresas(codigo)")
+    .limit(2000);
+  const out: CarroInventario[] = (
+    (data ?? []) as unknown as {
+      id: string;
+      numero: string;
+      empresa: { codigo: string } | { codigo: string }[] | null;
+    }[]
+  ).map((v) => {
+    const emp = Array.isArray(v.empresa) ? v.empresa[0] : v.empresa;
+    const codigo = emp?.codigo ?? "";
+    return {
+      id: String(v.id),
+      numero: String(v.numero),
+      empresa: siglaEmpresa(codigo),
+      etiqueta: etiquetaCarroUi(codigo, v.numero),
+    };
+  });
+  const orden: Record<string, number> = { AL: 0, KW: 1, GD: 2 };
+  out.sort(
+    (a, b) =>
+      (orden[a.empresa] ?? 9) - (orden[b.empresa] ?? 9) ||
+      a.numero.localeCompare(b.numero, "es", { numeric: true }),
+  );
+  return out;
+}
+
+/** Carro por id (elegido de la lista). */
+async function vehiculoPorId(id: string): Promise<
+  | { ok: true; id: string; numero: string }
+  | { ok: false; error: string }
+> {
+  const sb = createServerSupabase();
+  const { data, error } = await sb
+    .from("vehiculos")
+    .select("id, numero")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "Ese carro ya no existe. Elegí otro de la lista." };
+  return { ok: true, id: String(data.id), numero: String(data.numero) };
+}
+
+/** Si viene el id de la lista, usa ese carro exacto; si no, busca por número. */
+async function resolverVehiculoElegido(
+  vehiculoId: string | null | undefined,
+  numeroRaw: string,
+): Promise<{ ok: true; id: string; numero: string } | { ok: false; error: string }> {
+  const id = String(vehiculoId ?? "").trim();
+  if (id) return vehiculoPorId(id);
+  return resolverVehiculo(numeroRaw);
 }
 
 /** Busca carro por número (o etiqueta tipo AL331 / 331). */
@@ -527,6 +595,8 @@ export async function registrarMovimiento(input: {
   fecha: string;
   /** Salida: "carro" (default) o "taller". */
   destinoSalida?: string | null;
+  /** Carro elegido de la lista (id). Tiene prioridad sobre el número. */
+  vehiculoId?: string | null;
   vehiculoNumero?: string | null;
   proveedor?: string | null;
   /** Solo entradas: precio de esta compra; actualiza el catálogo. */
@@ -555,7 +625,7 @@ export async function registrarMovimiento(input: {
   let vehiculoId: string | null = null;
   let vehiculoNumero: string | null = null;
   if (tipo === "salida" && !paraTaller) {
-    const veh = await resolverVehiculo(String(input.vehiculoNumero ?? ""));
+    const veh = await resolverVehiculoElegido(input.vehiculoId, String(input.vehiculoNumero ?? ""));
     if (!veh.ok) return veh;
     vehiculoId = veh.id;
     vehiculoNumero = veh.numero;
@@ -1092,6 +1162,7 @@ export async function editarMovimiento(input: {
   fecha: string;
   motivo: string;
   destinoSalida?: string | null;
+  vehiculoId?: string | null;
   vehiculoNumero?: string | null;
   proveedor?: string | null;
   precioUnitario?: number | null;
@@ -1147,7 +1218,8 @@ export async function editarMovimiento(input: {
   let vehiculoId: string | null = null;
   let vehiculoNumero: string | null = null;
   if (tipo === "salida" && !paraTaller) {
-    const veh = await resolverVehiculo(
+    const veh = await resolverVehiculoElegido(
+      input.vehiculoId,
       String(input.vehiculoNumero ?? row.vehiculo_numero ?? ""),
     );
     if (!veh.ok) return veh;

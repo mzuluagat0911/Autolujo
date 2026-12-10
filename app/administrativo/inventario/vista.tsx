@@ -31,6 +31,7 @@ import {
   listarEdicionesMovimiento,
   registrarMovimiento,
   transferirEntreSedes,
+  type CarroInventario,
 } from "../actions";
 
 type TabId = "stock" | "cobros" | "comprar" | "proveedores" | "movimientos";
@@ -61,6 +62,7 @@ export function InventarioVista({
   proveedores,
   nombresProveedores,
   comparativaPrecios,
+  carros,
   presupuestoInicial = "",
   fechaHoy,
   error,
@@ -75,6 +77,7 @@ export function InventarioVista({
   proveedores: ProveedorVista[];
   nombresProveedores: string[];
   comparativaPrecios: ComparativaPrecioItem[];
+  carros: CarroInventario[];
   presupuestoInicial?: string;
   fechaHoy: string;
   error: string | null;
@@ -737,6 +740,7 @@ export function InventarioVista({
           sede={sede}
           fechaHoy={fechaHoy}
           tipoInicial={movTipo}
+          carros={carros}
           nombresProveedores={nombresProveedores}
           onClose={() => setMovItem(null)}
           onOk={afterOk}
@@ -779,6 +783,7 @@ export function InventarioVista({
       {editarMov && (
         <ModalEditarMovimiento
           movimiento={editarMov}
+          carros={carros}
           nombresProveedores={nombresProveedores}
           onClose={() => setEditarMov(null)}
           onOk={afterOk}
@@ -862,6 +867,7 @@ function ModalMovimiento({
   sede,
   fechaHoy,
   tipoInicial,
+  carros,
   nombresProveedores,
   onClose,
   onOk,
@@ -870,6 +876,7 @@ function ModalMovimiento({
   sede: SedeInventario;
   fechaHoy: string;
   tipoInicial: "entrada" | "salida";
+  carros: CarroInventario[];
   nombresProveedores: string[];
   onClose: () => void;
   onOk: (msg: string) => void;
@@ -895,7 +902,7 @@ function ModalMovimiento({
         cantidad: Number(fd.get("cantidad")),
         fecha: String(fd.get("fecha") ?? ""),
         destinoSalida: tipo === "salida" ? destino : undefined,
-        vehiculoNumero: String(fd.get("vehiculo") ?? ""),
+        vehiculoId: String(fd.get("vehiculo_id") ?? "") || null,
         proveedor: String(fd.get("proveedor") ?? ""),
         precioUnitario: precioRaw === "" ? null : Number(precioRaw),
         notas: String(fd.get("notas") ?? ""),
@@ -953,13 +960,13 @@ function ModalMovimiento({
               ]}
             />
             {destino === "carro" ? (
-              <Field
-                label="Número de carro *"
-                name="vehiculo"
+              <Select
+                label="Carro *"
+                name="vehiculo_id"
                 required
-                placeholder="89"
-                hint="Solo el número. El cobro (cliente o empresa) lo asignás después."
-                autoComplete="off"
+                defaultValue=""
+                placeholder="Elegí el carro de la lista"
+                options={carros.map((c) => ({ value: c.id, label: c.etiqueta }))}
               />
             ) : (
               <p className="text-sm text-muted self-end pb-1">
@@ -1367,13 +1374,24 @@ function resumenSnap(s: Record<string, unknown>) {
   return parts.join(" · ") || "—";
 }
 
+/** Carro que ya tiene la salida: por id si existe; si no, el único con ese número. */
+function carroInicialId(mov: MovimientoInventarioVista, carros: CarroInventario[]): string {
+  if (mov.vehiculo_id && carros.some((c) => c.id === mov.vehiculo_id)) return mov.vehiculo_id;
+  const num = (mov.vehiculo_numero ?? "").trim();
+  if (!num) return "";
+  const iguales = carros.filter((c) => c.numero === num);
+  return iguales.length === 1 ? iguales[0]!.id : "";
+}
+
 function ModalEditarMovimiento({
   movimiento,
+  carros,
   nombresProveedores,
   onClose,
   onOk,
 }: {
   movimiento: MovimientoInventarioVista;
+  carros: CarroInventario[];
   nombresProveedores: string[];
   onClose: () => void;
   onOk: (msg: string) => void;
@@ -1418,7 +1436,7 @@ function ModalEditarMovimiento({
         fecha: String(fd.get("fecha") ?? ""),
         motivo: String(fd.get("motivo") ?? ""),
         destinoSalida: movimiento.tipo === "salida" ? destino : undefined,
-        vehiculoNumero: String(fd.get("vehiculo") ?? ""),
+        vehiculoId: String(fd.get("vehiculo_id") ?? "") || null,
         proveedor: String(fd.get("proveedor") ?? ""),
         precioUnitario: precioRaw === "" ? null : Number(precioRaw),
         notas: String(fd.get("notas") ?? ""),
@@ -1468,13 +1486,13 @@ function ModalEditarMovimiento({
               ]}
             />
             {destino === "carro" ? (
-              <Field
-                label="Número de carro *"
-                name="vehiculo"
+              <Select
+                label="Carro *"
+                name="vehiculo_id"
                 required
-                defaultValue={movimiento.vehiculo_numero ?? ""}
-                placeholder="89"
-                autoComplete="off"
+                defaultValue={carroInicialId(movimiento, carros)}
+                placeholder="Elegí el carro de la lista"
+                options={carros.map((c) => ({ value: c.id, label: c.etiqueta }))}
               />
             ) : (
               <p className="text-sm text-muted self-end pb-1">
