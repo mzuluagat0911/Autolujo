@@ -257,7 +257,7 @@ async function leerBaseOperativa(hoy: string, empresasKey: string): Promise<Base
   };
 }
 
-const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v2"], {
+const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v3"], {
   revalidate: 60 * 10,
   tags: ["extracto-dia"],
 });

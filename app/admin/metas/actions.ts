@@ -38,6 +38,7 @@ export async function guardarMetaCobranza(
   if (r.ok) {
     revalidatePath("/admin");
     revalidatePath("/admin/metas");
+    revalidatePath("/cartera");
   }
   return r;
 }
@@ -70,6 +71,7 @@ export async function guardarCierreMes(
   if (r.ok) {
     revalidatePath("/admin");
     revalidatePath("/admin/metas");
+    revalidatePath("/cartera");
   }
   return r;
 }
