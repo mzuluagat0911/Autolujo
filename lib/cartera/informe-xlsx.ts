@@ -222,6 +222,60 @@ function hojaMeta(wb: ExcelJS.Workbook, meta: MetaInforme, hasta: string, ultima
   ws.getCell("N1").value = "Hasta";
   for (const col of ["C", "D", "E", "F", "I"]) ws.getCell(`${col}2`).numFmt = "#,##0.00";
   for (const col of ["G", "H", "J"]) ws.getCell(`${col}2`).numFmt = "0.00%";
+
+  // Filas adicionales: meta al 95% (fila 3) y al 90% (fila 4).
+  const escenarios: { fila: number; factor: number; etiqueta: string }[] = [
+    { fila: 3, factor: 0.95, etiqueta: "Meta al 95%" },
+    { fila: 4, factor: 0.9, etiqueta: "Meta al 90%" },
+  ];
+  for (const esc of escenarios) {
+    const r = esc.fila;
+    const metaEsc = tieneMeta ? r2(meta.meta! * esc.factor) : null;
+    const diariaEsc = meta.diasMes > 0 && metaEsc != null ? metaEsc / meta.diasMes : 0;
+    const idealEsc = diariaEsc * meta.dias;
+    const pctRealEsc = metaEsc != null && metaEsc > 0 ? acum / metaEsc : "";
+    const pctIdealEsc = metaEsc != null && metaEsc > 0 ? idealEsc / metaEsc : "";
+    const diffEsc = metaEsc != null ? r2(acum - idealEsc) : "";
+    const pctDiffEsc =
+      typeof pctRealEsc === "number" && typeof pctIdealEsc === "number" ? pctRealEsc - pctIdealEsc : "";
+
+    ws.getCell(`A${r}`).value = fechaCelda(meta.mes);
+    ws.getCell(`A${r}`).numFmt = "yyyy-mm-dd";
+    ws.getCell(`B${r}`).value = meta.dias;
+    ws.getCell(`C${r}`).value = tieneMeta
+      ? { formula: `C2*${esc.factor}`, result: metaEsc! }
+      : null;
+    ws.getCell(`D${r}`).value = {
+      formula: `IF(OR(C${r}="",$O$2=0),"",C${r}/$O$2)`,
+      result: metaEsc != null ? r2(diariaEsc) : "",
+    };
+    ws.getCell(`E${r}`).value = { formula: "E2", result: acum };
+    ws.getCell(`F${r}`).value = {
+      formula: `IF(D${r}="","",D${r}*B${r})`,
+      result: metaEsc != null ? r2(idealEsc) : "",
+    };
+    ws.getCell(`G${r}`).value = {
+      formula: `IF(OR(C${r}="",C${r}=0),"",E${r}/C${r})`,
+      result: pctRealEsc,
+    };
+    ws.getCell(`H${r}`).value = {
+      formula: `IF(OR(C${r}="",C${r}=0),"",F${r}/C${r})`,
+      result: pctIdealEsc,
+    };
+    ws.getCell(`I${r}`).value = {
+      formula: `IF(C${r}="","",E${r}-F${r})`,
+      result: diffEsc,
+    };
+    ws.getCell(`J${r}`).value = {
+      formula: `IF(OR(G${r}="",H${r}=""),"",G${r}-H${r})`,
+      result: pctDiffEsc,
+    };
+    ws.getCell(`K${r}`).value = meta.flota;
+    ws.getCell(`L${r}`).value = esc.etiqueta;
+    for (const col of ["C", "D", "E", "F", "I"]) ws.getCell(`${col}${r}`).numFmt = "#,##0.00";
+    for (const col of ["G", "H", "J"]) ws.getCell(`${col}${r}`).numFmt = "0.00%";
+  }
+
   ws.getColumn(4).width = 16;
   ws.getColumn(5).width = 18;
   ws.getColumn(12).width = 42;
