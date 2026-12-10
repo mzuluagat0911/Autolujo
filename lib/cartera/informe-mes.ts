@@ -14,7 +14,7 @@ export const HOJA_BASE = "INFORME_2025";
 export const CONCEPTOS = [
   "Cuota",
   "Abono inicial financiado",
-  "Gastos Administrativos",
+  "Domingos",
   "Seguro menor de edad",
   "Multas X Pagar tarde $5",
   "Exceso Km",
@@ -169,7 +169,7 @@ export function montosVacios(): MontosInforme {
   return {
     Cuota: 0,
     "Abono inicial financiado": 0,
-    "Gastos Administrativos": 0,
+    Domingos: 0,
     "Seguro menor de edad": 0,
     "Multas X Pagar tarde $5": 0,
     "Exceso Km": 0,
@@ -204,7 +204,7 @@ export function conceptoDeCargo(
   if (t === "acuerdo") return "Acuerdo de pago reparaciones";
   const et = etiquetaCargo(concepto ?? null, codigo ?? null, tipo ?? "").toLowerCase();
   if (et === "abono inicial") return "Abono inicial financiado";
-  if (et === "gastos administrativos") return "Gastos Administrativos";
+  if (et === "domingo" || c === "DOMINGO" || /domingo/i.test(texto)) return "Domingos";
   if (et === "seguro menor de edad" || et === "seguro menor edad") return "Seguro menor de edad";
   if (et === "exceso de kilometraje") return "Exceso Km";
   if (et === "mantenimiento") return "Mantenimiento";
@@ -224,6 +224,9 @@ export function conceptoDeAsignacion(tipo: string | null | undefined): ConceptoI
     case "abono":
     case "afiliacion":
       return "Abono inicial financiado";
+    case "domingo":
+    case "cuota_domingo":
+      return "Domingos";
     case "recargo":
       return "Multas X Pagar tarde $5";
     case "exceso_km":

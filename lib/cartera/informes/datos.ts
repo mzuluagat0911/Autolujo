@@ -237,10 +237,8 @@ function condicionDe(etiqueta: string | null | undefined, estado: string | null 
 
 function sumarPagoAFila(fila: FilaRecaudo, pago: PagoInforme) {
   const parte = partirPago(pago);
-  fila.cuentas = r2(fila.cuentas + parte.pagos.Cuota);
-  fila.abonos = r2(
-    fila.abonos + parte.pagos["Abono inicial financiado"] + parte.pagos["Gastos Administrativos"],
-  );
+  fila.cuentas = r2(fila.cuentas + parte.pagos.Cuota + parte.pagos.Domingos);
+  fila.abonos = r2(fila.abonos + parte.pagos["Abono inicial financiado"]);
   fila.acuerdos = r2(fila.acuerdos + parte.pagos["Acuerdo de pago reparaciones"]);
   fila.mantenimientos = r2(fila.mantenimientos + parte.pagos.Mantenimiento);
   fila.panapassMultas = r2(
