@@ -442,17 +442,33 @@ export function filasDelInforme(
   for (const carro of carros) {
     if (!carro.numero.trim() || !carro.empresa) continue;
     const alta = carro.desdeContrato || desde;
-    const inicio = alta > desde ? alta : desde;
+    const cargosCarro = cargosDe.get(carro.id) ?? [];
+    const pagosCarro = pagosDe.get(carro.id) ?? [];
+    // Si un pago o cargo cayó antes de fecha_inicio (p. ej. pago antes de las
+    // 12:00 que por corte de banco queda el día anterior), igual entra en ese día.
+    let primerMovPrevio: string | null = null;
+    for (const p of pagosCarro) {
+      if (p.fecha >= desde && p.fecha <= hasta && p.fecha < alta) {
+        if (!primerMovPrevio || p.fecha < primerMovPrevio) primerMovPrevio = p.fecha;
+      }
+    }
+    for (const c of cargosCarro) {
+      if (c.fecha >= desde && c.fecha <= hasta && c.fecha < alta) {
+        if (!primerMovPrevio || c.fecha < primerMovPrevio) primerMovPrevio = c.fecha;
+      }
+    }
+    const inicioBase = alta > desde ? alta : desde;
+    const inicio = primerMovPrevio && primerMovPrevio < inicioBase ? primerMovPrevio : inicioBase;
     if (inicio > hasta) continue;
 
     const apertura = montosVacios();
-    for (const c of cargosDe.get(carro.id) ?? []) {
+    for (const c of cargosCarro) {
       if (c.fecha >= inicio) continue;
       const cual = conceptoDeCargo(c.tipo, c.concepto, c.codigo);
       const cubeta = cual === "letra" ? "Cuota" : cual;
       apertura[cubeta] = r2(apertura[cubeta] + c.monto);
     }
-    for (const p of pagosDe.get(carro.id) ?? []) {
+    for (const p of pagosCarro) {
       if (p.fecha >= inicio) continue;
       const parte = partirPago(p);
       for (const concepto of CONCEPTOS) {
@@ -464,6 +480,12 @@ export function filasDelInforme(
     let primero = true;
     let saldoCuota = apertura.Cuota;
     while (dia <= hasta) {
+      const cargosDia = cargosCarro.filter((c) => c.fecha === dia);
+      const pagosDelDia = pagosCarro.filter((p) => p.fecha === dia);
+      if (dia < alta && !cargosDia.length && !pagosDelDia.length) {
+        dia = sumarDias(dia, 1);
+        continue;
+      }
       const deudas = montosVacios();
       const pagosDia = montosVacios();
       let letra = 0;
@@ -475,14 +497,12 @@ export function filasDelInforme(
         for (const concepto of CONCEPTOS) deudas[concepto] = apertura[concepto];
         primero = false;
       }
-      for (const c of cargosDe.get(carro.id) ?? []) {
-        if (c.fecha !== dia) continue;
+      for (const c of cargosDia) {
         const cual = conceptoDeCargo(c.tipo, c.concepto, c.codigo);
         if (cual === "letra") letra = r2(letra + c.monto);
         else deudas[cual] = r2(deudas[cual] + c.monto);
       }
-      for (const p of pagosDe.get(carro.id) ?? []) {
-        if (p.fecha !== dia) continue;
+      for (const p of pagosDelDia) {
         const parte = partirPago(p);
         general = r2(general + parte.general);
         efect = r2(efect + parte.efect);

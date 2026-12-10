@@ -218,4 +218,40 @@ const diasEntrega = filasDelInforme(
 );
 assert.deepEqual(diasEntrega.map((f) => f.detalle), ["NO PAGO", "X ENTREGAR"]);
 
+// Pago de alta antes del mediodía: cae en el día anterior al inicio del contrato
+// por el corte de banco (12:00 Panamá), y debe aparecer en el informe de ese día.
+const carroNuevo: CarroInforme = {
+  id: "c5",
+  numero: "G48",
+  empresa: "GOLD",
+  conductor: "HENRY",
+  desdeContrato: "2026-12-04",
+  estadoVehiculo: "activo",
+};
+const pagoAltaAntesMediodia: PagoInforme = {
+  contratoId: "c5",
+  fecha: fechaInformeCartera("2026-12-04T16:10:00Z", "2026-12-04"), // 11:10 Panamá -> 2026-12-03
+  pagadoAt: "2026-12-04T16:10:00Z",
+  monto: 700,
+  metodo: "efectivo",
+  notas: null,
+  rubro: null,
+  asignaciones: [
+    { tipo: "abono", aplicado: 300 },
+    { tipo: "panapass", aplicado: 20 },
+    { tipo: "prepago_letra", aplicado: 180 },
+    { tipo: "otros", aplicado: 200 },
+  ],
+};
+assert.equal(pagoAltaAntesMediodia.fecha, "2026-12-03");
+const soloDia3 = filasDelInforme([carroNuevo], [], [pagoAltaAntesMediodia], "2026-12-03", "2026-12-03");
+assert.equal(soloDia3.length, 1);
+assert.equal(soloDia3[0].fecha, "2026-12-03");
+assert.equal(pagoDe(soloDia3[0]), 700);
+assert.equal(soloDia3[0].efect, 700);
+const rango3a4 = filasDelInforme([carroNuevo], [], [pagoAltaAntesMediodia], "2026-12-03", "2026-12-04");
+assert.deepEqual(rango3a4.map((f) => f.fecha), ["2026-12-03", "2026-12-04"]);
+assert.equal(pagoDe(rango3a4[0]), 700);
+assert.equal(pagoDe(rango3a4[1]), 0);
+
 console.log("Informe mensual: pestañas, pago, deuda y detalle OK");
