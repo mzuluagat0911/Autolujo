@@ -363,6 +363,7 @@ function hojaCalculo(wb: ExcelJS.Workbook, filas: FilaInforme[], ultima: number)
   const headers = [
     "Etiquetas de fila",
     "Suma de Letras diarias",
+    "Suma de PAGO",
     "Suma de Cuota",
     ...CONCEPTOS.slice(1).map((c) => `Suma de ${c}`),
     "Suma de Deuda Cuota 2023",
@@ -392,21 +393,26 @@ function hojaCalculo(wb: ExcelJS.Workbook, filas: FilaInforme[], ultima: number)
       formula: suma("H"),
       result: r2(delNombre.reduce((s, f) => s + f.letra, 0)),
     };
+    ws.getCell(r, 3).value = {
+      formula: suma("I"),
+      result: r2(delNombre.reduce((s, f) => s + pagoDe(f), 0)),
+    };
+    ws.getCell(r, 3).numFmt = "#,##0.00";
     colPago.forEach((col, k) => {
       const concepto = CONCEPTOS[k]!;
-      ws.getCell(r, 3 + k).value = {
+      ws.getCell(r, 4 + k).value = {
         formula: suma(col),
         result: r2(delNombre.reduce((s, f) => s + f.pagos[concepto], 0)),
       };
-      ws.getCell(r, 3 + k).numFmt = "#,##0.00";
+      ws.getCell(r, 4 + k).numFmt = "#,##0.00";
     });
     colDeuda.forEach((col, k) => {
       const concepto = CONCEPTOS[k]!;
-      ws.getCell(r, 3 + colPago.length + k).value = {
+      ws.getCell(r, 4 + colPago.length + k).value = {
         formula: suma(col),
         result: r2(delNombre.reduce((s, f) => s + f.deudas[concepto], 0)),
       };
-      ws.getCell(r, 3 + colPago.length + k).numFmt = "#,##0.00";
+      ws.getCell(r, 4 + colPago.length + k).numFmt = "#,##0.00";
     });
     ws.getCell(r, 2).numFmt = "#,##0.00";
   });
@@ -558,42 +564,58 @@ function hojaDiscri(wb: ExcelJS.Workbook, filas: FilaInforme[], desde: string, h
   marcaRango(ws, desde, hasta);
   ws.getCell("E1").value = "Empresa";
   ws.getCell("F1").value = "(Varios elementos)";
-  const headers = ["Etiquetas de fila", ...CONCEPTOS.map((c) => `Suma de ${c}`), "Suma de PAGO"];
+  const headers = [
+    "Etiquetas de fila",
+    ...CONCEPTOS.map((c) => `Suma de ${c}`),
+    "Ex clientes",
+    "Suma de PAGO",
+  ];
   headers.forEach((h, i) => {
     ws.getCell(3, i + 1).value = h;
     ws.getCell(3, i + 1).font = { bold: true };
   });
   const fechas = fechasDe(filas);
   const colPago = CONCEPTOS.map((_, i) => letraCol(13 + i));
-  const totalesCol = new Array<number>(CONCEPTOS.length + 1).fill(0);
+  const totalesCol = new Array<number>(CONCEPTOS.length + 2).fill(0);
+  const colEx = 2 + CONCEPTOS.length;
+  const colTotalPago = 3 + CONCEPTOS.length;
   fechas.forEach((fecha, i) => {
     const r = 4 + i;
     const delDia = filas.filter((f) => f.fecha === fecha);
+    const delDiaActivos = delDia.filter((f) => f.detalle !== "EX-CLIENTES");
+    const delDiaEx = delDia.filter((f) => f.detalle === "EX-CLIENTES");
     ws.getCell(r, 1).value = fechaCelda(fecha);
     ws.getCell(r, 1).numFmt = "yyyy-mm-dd";
     colPago.forEach((col, k) => {
       const concepto = CONCEPTOS[k]!;
-      const val = r2(delDia.reduce((s, f) => s + f.pagos[concepto], 0));
+      const val = r2(delDiaActivos.reduce((s, f) => s + f.pagos[concepto], 0));
       totalesCol[k] += val;
       ws.getCell(r, 2 + k).value = {
-        formula: `SUMIF(${rango("F", ultima)},A${r},${rango(col, ultima)})`,
+        formula: `SUMIFS(${rango(col, ultima)},${rango("F", ultima)},A${r},${rango("J", ultima)},"<>EX-CLIENTES")`,
         result: val,
       };
       ws.getCell(r, 2 + k).numFmt = "#,##0.00";
     });
-    const pagoCol = 2 + CONCEPTOS.length;
+    const valEx = r2(delDiaEx.reduce((s, f) => s + pagoDe(f), 0));
+    totalesCol[CONCEPTOS.length] += valEx;
+    ws.getCell(r, colEx).value = {
+      formula: `SUMIFS(${rango("I", ultima)},${rango("F", ultima)},A${r},${rango("J", ultima)},"EX-CLIENTES")`,
+      result: valEx,
+    };
+    ws.getCell(r, colEx).numFmt = "#,##0.00";
+
     const valPago = r2(delDia.reduce((s, f) => s + pagoDe(f), 0));
-    totalesCol[CONCEPTOS.length] += valPago;
-    ws.getCell(r, pagoCol).value = {
+    totalesCol[CONCEPTOS.length + 1] += valPago;
+    ws.getCell(r, colTotalPago).value = {
       formula: `SUMIF(${rango("F", ultima)},A${r},${rango("I", ultima)})`,
       result: valPago,
     };
-    ws.getCell(r, pagoCol).numFmt = "#,##0.00";
+    ws.getCell(r, colTotalPago).numFmt = "#,##0.00";
   });
   const total = 4 + fechas.length;
   ws.getCell(total, 1).value = "Total general";
   ws.getCell(total, 1).font = { bold: true };
-  for (let c = 2; c <= 2 + CONCEPTOS.length; c++) {
+  for (let c = 2; c <= colTotalPago; c++) {
     const col = letraCol(c);
     ws.getCell(total, c).value = fechas.length
       ? { formula: `SUM(${col}4:${col}${total - 1})`, result: r2(totalesCol[c - 2]!) }
