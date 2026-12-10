@@ -14,7 +14,7 @@ import {
   useChatsEsperandoCount,
 } from "./alertas-asesor";
 
-type Item = { label: string; href: string; status: "active" | "pronto"; modulo?: ModuloId };
+type Item = { label: string; href: string; status: "active" | "pronto"; modulo?: ModuloId | ModuloId[] };
 type Group = { section: string | null; items: Item[] };
 
 const NAV: Group[] = [
@@ -50,7 +50,7 @@ const NAV: Group[] = [
       { label: "Agenda", href: "/operaciones/agenda", status: "active", modulo: "operaciones" },
       { label: "Alistamiento", href: "/operaciones/alistamiento", status: "active" },
       { label: "Conversaciones", href: "/operaciones/conversaciones", status: "active", modulo: "operaciones" },
-      { label: "Hoja de vida", href: "/operaciones/hoja-vida", status: "active", modulo: "operaciones" },
+      { label: "Hoja de vida", href: "/operaciones/hoja-vida", status: "active", modulo: ["operaciones", "cartera"] },
       { label: "Mantenimiento", href: "/operaciones/mantenimiento", status: "active", modulo: "operaciones" },
       { label: "Chapistería", href: "/operaciones/chapisteria", status: "active", modulo: "operaciones" },
       { label: "Licencias", href: "/operaciones/licencias", status: "active", modulo: "operaciones" },
@@ -226,7 +226,13 @@ export function Shell({
 
         <nav className="flex-1 overflow-y-auto px-4 pb-8">
           {NAV.map((group, gi) => {
-            const items = group.items.filter((i) => !i.modulo || modulos.has(i.modulo));
+            const items = group.items.filter((i) =>
+              !i.modulo
+                ? true
+                : Array.isArray(i.modulo)
+                  ? i.modulo.some((m) => modulos.has(m))
+                  : modulos.has(i.modulo),
+            );
             if (items.length === 0) return null;
 
             // Resumen y links sueltos: siempre visibles.

@@ -91,6 +91,9 @@ export function moduloDeRuta(path: string): ModuloId | null {
 }
 
 export function puedeVerRuta(modulos: readonly ModuloId[], path: string): boolean {
+  if (path === "/operaciones/hoja-vida" || path.startsWith("/operaciones/hoja-vida/")) {
+    return modulos.includes("operaciones") || modulos.includes("cartera");
+  }
   const modulo = moduloDeRuta(path);
   if (!modulo) return true;
   return modulos.includes(modulo);
