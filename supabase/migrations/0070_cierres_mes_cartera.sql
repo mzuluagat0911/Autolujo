@@ -10,7 +10,7 @@ create table if not exists cierres_mes_cartera (
   hora_kowua text not null default '12:00',
   hora_gold text not null default '12:00',
   nota text,
-  creado_por uuid references equipo_usuarios(id) on delete set null,
+  creado_por uuid,
   updated_at timestamptz not null default now()
 );
 

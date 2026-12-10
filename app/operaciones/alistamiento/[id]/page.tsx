@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader, PageShell, StatusChip } from "@/components/kit";
 import { ITEMS_ALISTAMIENTO, etiquetaConcepto, textoAlistamiento } from "@/lib/operaciones/alistamiento-formato";
 import { alistamientoDe } from "@/lib/operaciones/alistamiento";
+import { CarruselFotos } from "./carrusel";
 import { EliminarAlistamiento } from "./eliminar";
 
 export const dynamic = "force-dynamic";
@@ -86,26 +87,7 @@ export default async function AlistamientoDetallePage({
         <p className="mt-6 whitespace-pre-wrap text-sm text-muted">{a.observacion}</p>
       )}
 
-      {fila.fotos.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-sm font-semibold">Fotos</h2>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2">
-            {fila.fotos.map((f) => (
-              <figure key={f.url || f.etiqueta} className="overflow-hidden rounded-xl ring-1 ring-line">
-                {f.url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={f.url} alt={f.etiqueta} className="aspect-[4/3] w-full object-cover" />
-                ) : (
-                  <div className="flex aspect-[4/3] items-center justify-center bg-surface-2 text-sm text-muted">
-                    Sin foto
-                  </div>
-                )}
-                <figcaption className="px-3 py-2 text-xs text-muted">{f.etiqueta}</figcaption>
-              </figure>
-            ))}
-          </div>
-        </section>
-      )}
+      {fila.fotos.length > 0 && <CarruselFotos fotos={fila.fotos} />}
 
       <p className="mt-8 text-sm text-muted">{textoAlistamiento(a)}</p>
 
