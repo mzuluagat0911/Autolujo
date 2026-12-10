@@ -274,8 +274,10 @@ export function FormAlistamiento({
     setBorradorRestaurado(false);
   }
 
-  async function subirFotoBase(slotId: string, file: File | undefined) {
-    if (!file || file.size <= 0) return;
+  async function subirFotoBase(slotId: string, files: FileList | null, input?: HTMLInputElement | null) {
+    const lista = files ? Array.from(files).filter((f) => f.size > 0) : [];
+    const file = lista[0];
+    if (!file) return;
     setError("");
     setFotosBase((prev) => ({
       ...prev,
@@ -292,28 +294,34 @@ export function FormAlistamiento({
           ...prev,
           [slotId]: { estado: "error", path: "", error: res.msg },
         }));
-        return;
+      } else {
+        setFotosBase((prev) => ({
+          ...prev,
+          [slotId]: { estado: "lista", path: res.path },
+        }));
       }
-      setFotosBase((prev) => ({
-        ...prev,
-        [slotId]: { estado: "lista", path: res.path },
-      }));
+      // Si eligieron varias fotos en este campo (p. ej. varias de carrocería),
+      // las adicionales entran automáticamente a fotos adicionales.
+      if (lista.length > 1) {
+        await subirListaFotosExtra(lista.slice(1));
+      }
     } catch (e) {
       setFotosBase((prev) => ({
         ...prev,
         [slotId]: { estado: "error", path: "", error: mensajeFotoCliente(e) },
       }));
+    } finally {
+      if (input) input.value = "";
     }
   }
 
-  async function subirFotosNovedad(files: FileList | null) {
-    if (!files || files.length === 0) return;
+  async function subirListaFotosExtra(lista: File[]) {
+    if (lista.length === 0) return;
     setErrorNovedad("");
     setError("");
-    const lista = Array.from(files).filter((f) => f.size > 0);
-    if (lista.length === 0) return;
     setSubiendoNovedad((n) => n + lista.length);
-    const nuevas: string[] = [];
+    let fallos = 0;
+    let ultimoError = "";
     for (const file of lista) {
       try {
         const chica = await fotoParaSubir(file);
@@ -322,18 +330,35 @@ export function FormAlistamiento({
         fd.set("foto", chica);
         const res = await subirFotoAlistamientoAction(fd);
         if (!res.ok) {
-          setErrorNovedad(res.msg);
+          fallos++;
+          ultimoError = res.msg;
         } else {
-          nuevas.push(res.path);
+          // Agregar apenas sube cada foto para ver el avance en vivo en el celular.
+          setFotosNovedad((prev) => [...prev, res.path]);
         }
       } catch (e) {
-        setErrorNovedad(mensajeFotoCliente(e));
+        fallos++;
+        ultimoError = mensajeFotoCliente(e);
       } finally {
         setSubiendoNovedad((n) => Math.max(0, n - 1));
       }
     }
-    if (nuevas.length > 0) {
-      setFotosNovedad((prev) => [...prev, ...nuevas]);
+    if (fallos > 0) {
+      setErrorNovedad(
+        fallos === 1
+          ? `1 foto no se pudo subir (${ultimoError || "intentá de nuevo"}).`
+          : `${fallos} fotos no se pudieron subir (${ultimoError || "intentá de nuevo"}).`,
+      );
+    }
+  }
+
+  async function subirFotosNovedad(files: FileList | null, input?: HTMLInputElement | null) {
+    const lista = files ? Array.from(files).filter((f) => f.size > 0) : [];
+    try {
+      await subirListaFotosExtra(lista);
+    } finally {
+      // En Android Chrome, limpiar input.value antes de terminar invalida la FileList viva.
+      if (input) input.value = "";
     }
   }
 
@@ -591,9 +616,9 @@ export function FormAlistamiento({
                 <input
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    void subirFotoBase(f.id, file);
+                    void subirFotoBase(f.id, e.target.files, e.currentTarget);
                   }}
                   className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
                 />
@@ -611,32 +636,35 @@ export function FormAlistamiento({
           })}
           <div className="flex flex-col gap-1.5 sm:col-span-2">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Foto de la novedad</span>
+              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                Fotos adicionales / de novedades (podés elegir varias)
+              </span>
               <input
                 type="file"
                 accept="image/*"
                 multiple
                 onChange={(e) => {
-                  void subirFotosNovedad(e.target.files);
-                  e.target.value = "";
+                  void subirFotosNovedad(e.target.files, e.currentTarget);
                 }}
                 className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
               />
             </label>
             {subiendoNovedad > 0 && (
-              <span className="text-xs text-muted">Subiendo {subiendoNovedad} foto{subiendoNovedad === 1 ? "" : "s"}…</span>
+              <span className="text-xs text-muted">
+                Subiendo {subiendoNovedad} foto{subiendoNovedad === 1 ? "" : "s"}…
+              </span>
             )}
             {fotosNovedad.length > 0 && (
-              <div className="flex flex-wrap items-center gap-3 text-xs text-verde">
-                <span>
-                  {fotosNovedad.length} foto{fotosNovedad.length === 1 ? "" : "s"} de novedad lista{fotosNovedad.length === 1 ? "" : "s"}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-verde">
+                  {fotosNovedad.length} foto{fotosNovedad.length === 1 ? "" : "s"} adicional{fotosNovedad.length === 1 ? "" : "es"} lista{fotosNovedad.length === 1 ? "" : "s"}
                 </span>
                 <button
                   type="button"
                   onClick={() => setFotosNovedad([])}
                   className="text-muted underline underline-offset-2 hover:text-ink"
                 >
-                  Quitar
+                  Quitar todas
                 </button>
               </div>
             )}
