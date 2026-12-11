@@ -201,9 +201,9 @@ export function conceptoDeCargo(
   if (c === "PAGO_TARDE" || (t === "multa" && /tarde|por no pagar/i.test(texto) && !/cierre/i.test(texto))) {
     return "Multas X Pagar tarde $5";
   }
-  if (t === "acuerdo") return "Acuerdo de pago reparaciones";
   const et = etiquetaCargo(concepto ?? null, codigo ?? null, tipo ?? "").toLowerCase();
-  if (et === "abono inicial") return "Abono inicial financiado";
+  if (et === "abono inicial" || /abono\s*inicial/i.test(texto)) return "Abono inicial financiado";
+  if (t === "acuerdo") return "Acuerdo de pago reparaciones";
   if (et === "domingo" || c === "DOMINGO" || /domingo/i.test(texto)) return "Domingos";
   if (et === "seguro menor de edad" || et === "seguro menor edad") return "Seguro menor de edad";
   if (et === "exceso de kilometraje") return "Exceso Km";
@@ -222,6 +222,7 @@ export function conceptoDeAsignacion(tipo: string | null | undefined): ConceptoI
     case "prepago_letra":
       return "Cuota";
     case "abono":
+    case "abono_inicial":
     case "afiliacion":
       return "Abono inicial financiado";
     case "domingo":
