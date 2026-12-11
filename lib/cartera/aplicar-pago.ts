@@ -1644,6 +1644,10 @@ export async function revertirPagoEnObligaciones(pagoId: string): Promise<void> 
   const parsed = parseAsignaciones(row?.asignaciones);
   if (!parsed) return;
   const contratoId = row?.contrato_id ?? null;
+  const esAltaContrato =
+    row?.asignaciones != null &&
+    typeof row.asignaciones === "object" &&
+    (row.asignaciones as { origen?: unknown }).origen === "alta_contrato";
 
   for (const a of parsed.asignaciones) {
     if (a.tipo === "acuerdo" && !esAbonoAsignado(a)) {
@@ -1654,27 +1658,38 @@ export async function revertirPagoEnObligaciones(pagoId: string): Promise<void> 
       continue;
     }
     if (!esAbonoAsignado(a)) continue;
+    // El abono pagado en el alta de contrato nunca descontó del acuerdo de abono restante.
+    if (esAltaContrato) continue;
     const aplicado = Number(a.aplicado) || 0;
     if (aplicado <= 0.009) continue;
     if (a.ref) {
-      const { data: ac } = await sb.from("acuerdos").select("saldo").eq("id", a.ref).maybeSingle();
-      const saldo = Number((ac as { saldo: number } | null)?.saldo ?? 0);
-      await sb.from("acuerdos").update({ saldo: r2(saldo + aplicado), activo: true }).eq("id", a.ref);
+      const { data: ac } = await sb
+        .from("acuerdos")
+        .select("saldo, monto_total")
+        .eq("id", a.ref)
+        .maybeSingle();
+      const rec = ac as { saldo: number; monto_total: number } | null;
+      const saldo = Number(rec?.saldo ?? 0);
+      const total = Number(rec?.monto_total ?? 0);
+      const nuevo = total > 0 ? Math.min(total, r2(saldo + aplicado)) : r2(saldo + aplicado);
+      await sb.from("acuerdos").update({ saldo: nuevo, activo: nuevo > 0.009 }).eq("id", a.ref);
       continue;
     }
     if (!contratoId) continue;
     const { data: planes } = await sb
       .from("acuerdos")
-      .select("id, saldo, descripcion")
+      .select("id, saldo, monto_total, descripcion")
       .eq("contrato_id", contratoId)
       .ilike("descripcion", "%abono inicial%")
       .order("created_at", { ascending: true })
       .limit(1);
-    const plan = ((planes ?? []) as { id: string; saldo: number }[])[0];
+    const plan = ((planes ?? []) as { id: string; saldo: number; monto_total: number }[])[0];
     if (!plan) continue;
+    const total = Number(plan.monto_total ?? 0);
+    const nuevo = total > 0 ? Math.min(total, r2(Number(plan.saldo) + aplicado)) : r2(Number(plan.saldo) + aplicado);
     await sb
       .from("acuerdos")
-      .update({ saldo: r2(Number(plan.saldo) + aplicado), activo: true })
+      .update({ saldo: nuevo, activo: nuevo > 0.009 })
       .eq("id", plan.id);
   }
 
