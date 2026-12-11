@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { FiltersBar, StatusChip, EmptyState } from "@/components/kit";
 import { type MantenimientoItem } from "@/lib/operaciones/alertas";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
+import type { SedeTaller } from "@/lib/operaciones/sede-entrega";
+import { BotonAgendarMant } from "./agendar-modal";
 
 const fmt = (n: number | null) => (n == null ? "—" : n.toLocaleString("es-PA"));
 
@@ -13,7 +15,17 @@ function nivelDe(i: MantenimientoItem) {
   return "ok";
 }
 
-export function MantenimientoVista({ items }: { items: MantenimientoItem[] }) {
+export function MantenimientoVista({
+  items,
+  fechaHoy,
+  sedesPorVeh,
+  citasPorVeh,
+}: {
+  items: MantenimientoItem[];
+  fechaHoy: string;
+  sedesPorVeh: Record<string, SedeTaller>;
+  citasPorVeh: Record<string, string>;
+}) {
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState("todas");
 
@@ -71,34 +83,49 @@ export function MantenimientoVista({ items }: { items: MantenimientoItem[] }) {
                 <th className="px-4 py-3 font-medium">Último mant.</th>
                 <th className="px-4 py-3 font-medium">Km recorridos</th>
                 <th className="px-4 py-3 font-medium">Situación</th>
+                <th className="px-4 py-3 text-right font-medium">Cita</th>
               </tr>
             </thead>
             <tbody>
-              {visibles.map((i) => (
-                <tr
-                  key={`${i.empresa}-${i.vehiculoNumero}`}
-                  className="border-b border-line last:border-0 hover:bg-surface-2"
-                >
-                  <td className="px-4 py-3 font-semibold tabular-nums">
-                    {etiquetaCarroUi(i.empresa, i.vehiculoNumero)}
-                  </td>
-                  <td className="px-4 py-3">{i.cliente ?? "—"}</td>
-                  <td className="px-4 py-3 tabular-nums text-muted">{i.desde}</td>
-                  <td className="px-4 py-3 tabular-nums font-medium">
-                    {fmt(i.kmDesde)} km
-                    {i.fuente === "tablero" ? <span className="ml-2 text-xs font-normal text-muted">tablero</span> : null}
-                  </td>
-                  <td className="px-4 py-3">
-                    {i.estado === "vencido" ? (
-                      <StatusChip tone="crit">Citar ya</StatusChip>
-                    ) : i.estado === "pronto" ? (
-                      <StatusChip tone="warn">Pronto (faltan {fmt(i.faltan)} km)</StatusChip>
-                    ) : (
-                      <StatusChip tone="good">Al día</StatusChip>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {visibles.map((i) => {
+                const carro = etiquetaCarroUi(i.empresa, i.vehiculoNumero);
+                return (
+                  <tr
+                    key={`${i.empresa}-${i.vehiculoNumero}`}
+                    className="border-b border-line last:border-0 hover:bg-surface-2"
+                  >
+                    <td className="px-4 py-3 font-semibold tabular-nums">{carro}</td>
+                    <td className="px-4 py-3">{i.cliente ?? "—"}</td>
+                    <td className="px-4 py-3 tabular-nums text-muted">{i.desde}</td>
+                    <td className="px-4 py-3 tabular-nums font-medium">
+                      {fmt(i.kmDesde)} km
+                      {i.fuente === "tablero" ? (
+                        <span className="ml-2 text-xs font-normal text-muted">tablero</span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      {i.estado === "vencido" ? (
+                        <StatusChip tone="crit">Citar ya</StatusChip>
+                      ) : i.estado === "pronto" ? (
+                        <StatusChip tone="warn">Pronto (faltan {fmt(i.faltan)} km)</StatusChip>
+                      ) : (
+                        <StatusChip tone="good">Al día</StatusChip>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <BotonAgendarMant
+                        vehiculoId={i.vehiculoId}
+                        carro={carro}
+                        cliente={i.cliente}
+                        tipo="mantenimiento_6000"
+                        fechaHoy={fechaHoy}
+                        sedeDefault={sedesPorVeh[i.vehiculoId] ?? null}
+                        citaExistente={citasPorVeh[i.vehiculoId] ?? null}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

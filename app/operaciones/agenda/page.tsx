@@ -8,10 +8,18 @@ import { AgendaVista } from "./vista";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+function rangoEstaSemana(hoy: string): { desde: string; hasta: string } {
+  const dow = new Date(`${hoy}T12:00:00Z`).getUTCDay(); // 0=dom..6=sab
+  const diffLunes = dow === 0 ? -6 : 1 - dow;
+  const desde = sumarDias(hoy, diffLunes);
+  return { desde, hasta: sumarDias(desde, 6) };
+}
+
 export default async function AgendaTallerPage() {
   const hoy = hoyPanama();
+  const semana = rangoEstaSemana(hoy);
   const [{ filas, error }, carros, atendidos] = await Promise.all([
-    listarCitasTaller({ desde: sumarDias(hoy, -7), hasta: sumarDias(hoy, 21), estado: "todas" }),
+    listarCitasTaller({ desde: semana.desde, hasta: semana.hasta, estado: "todas" }),
     carrosParaAgenda(),
     listarRegistrosDelDia(hoy),
   ]);

@@ -134,6 +134,7 @@ export async function licenciasSemaforo(): Promise<{ disponible: boolean; items:
 }
 
 export type MantenimientoItem = {
+  vehiculoId: string;
   vehiculoNumero: string; empresa: string | null; cliente: string | null; contacto: string | null;
   desde: string; kmDesde: number; faltan: number;
   estado: "vencido" | "pronto" | "ok";
@@ -247,6 +248,7 @@ export async function mantenimientoKm(): Promise<{ disponible: boolean; items: M
         kmDesde >= KM_MANTENIMIENTO ? "vencido" : kmDesde >= KM_AVISO ? "pronto" : "ok";
       const c = clientes.get(v.id);
       return {
+        vehiculoId: v.id,
         vehiculoNumero: v.numero,
         empresa: v.empresa?.codigo ?? null,
         cliente: c?.nombre ?? null,
@@ -263,6 +265,7 @@ export async function mantenimientoKm(): Promise<{ disponible: boolean; items: M
 }
 
 export type KitTiempoItem = {
+  vehiculoId: string;
   vehiculoNumero: string;
   empresa: string | null;
   cliente: string | null;
@@ -352,6 +355,7 @@ async function citasPorKm(
       const ev = delInforme && delInforme !== "usar_escala" ? delInforme : evaluar(base);
       const c = clientes.get(v.id);
       return {
+        vehiculoId: v.id,
         vehiculoNumero: v.numero,
         empresa: v.empresa?.codigo ?? null,
         cliente: c?.nombre ?? null,
@@ -381,6 +385,7 @@ export const DIAS_REVISION_MENSUAL = 30;
 export const DIAS_REVISION_AVISO = 7;
 
 export type RevisionMensualItem = {
+  vehiculoId: string;
   vehiculoNumero: string;
   empresa: string | null;
   cliente: string | null;
@@ -424,6 +429,7 @@ export async function revisionMensual(): Promise<{
         faltan <= 0 ? "vencido" : faltan <= DIAS_REVISION_AVISO ? "pronto" : "ok";
       const c = clientes.get(v.id);
       return {
+        vehiculoId: v.id,
         vehiculoNumero: v.numero,
         empresa: v.empresa?.codigo ?? null,
         cliente: c?.nombre ?? null,

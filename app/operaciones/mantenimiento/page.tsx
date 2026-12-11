@@ -1,4 +1,5 @@
 import { PageHeader, EmptyState, PageShell } from "@/components/kit";
+import { hoyPanama } from "@/lib/cartera/fecha";
 import {
   mantenimientoKm,
   kitTiempoKm,
@@ -9,6 +10,8 @@ import {
   KM_KIT_TIEMPO,
 } from "@/lib/operaciones/alertas";
 import { armarInforme, fechasInforme } from "@/lib/operaciones/informe-semana";
+import { sedesEntregaDe, type SedeTaller } from "@/lib/operaciones/sede-entrega";
+import { createServerSupabase } from "@/lib/supabase/server";
 import { MantenimientoVista } from "./vista";
 import { KitTiempoVista } from "./kit-vista";
 import { InformeSemanaVista } from "./informe-vista";
@@ -16,12 +19,30 @@ import { TarifarioMecanicaVista } from "./tarifario-vista";
 
 export const dynamic = "force-dynamic";
 
+async function citasProgramadasPorVehiculo(hoy: string): Promise<Record<string, string>> {
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("citas_taller")
+    .select("vehiculo_id, fecha")
+    .in("estado", ["programada", "llego"])
+    .gte("fecha", hoy)
+    .order("fecha", { ascending: true })
+    .limit(1000);
+  const out: Record<string, string> = {};
+  for (const r of (data ?? []) as { vehiculo_id: string; fecha: string }[]) {
+    if (!out[r.vehiculo_id]) out[r.vehiculo_id] = String(r.fecha).slice(0, 10);
+  }
+  return out;
+}
+
 export default async function MantenimientoPage() {
-  const [mant, kit, atf, rev] = await Promise.all([
+  const hoy = hoyPanama();
+  const [mant, kit, atf, rev, citasPorVeh] = await Promise.all([
     mantenimientoKm(),
     kitTiempoKm(),
     aceiteAtfKm(),
     revisionMensual(),
+    citasProgramadasPorVehiculo(hoy),
   ]);
   const informe = armarInforme(
     fechasInforme(),
@@ -30,6 +51,16 @@ export default async function MantenimientoPage() {
     atf.disponible ? atf.items : [],
     rev.disponible ? rev.items.filter((i) => i.estado !== "ok") : "sin_fecha",
   );
+
+  const ids = new Set<string>();
+  for (const i of mant.items) ids.add(i.vehiculoId);
+  for (const i of kit.items) ids.add(i.vehiculoId);
+  for (const i of atf.items) ids.add(i.vehiculoId);
+  if (rev.disponible) for (const i of rev.items) ids.add(i.vehiculoId);
+  const sedesMap = await sedesEntregaDe([...ids]);
+  const sedesPorVeh: Record<string, SedeTaller> = {};
+  for (const [k, v] of sedesMap.entries()) sedesPorVeh[k] = v;
+
   const vencidos = mant.items.filter((i) => i.estado === "vencido").length;
   const kitCrit = kit.items.filter((i) => i.estado === "vencido").length;
 
@@ -38,7 +69,7 @@ export default async function MantenimientoPage() {
       <PageHeader
         eyebrow="Operaciones"
         title="Mantenimiento"
-        subtitle={`Básico cada ${KM_MANTENIMIENTO.toLocaleString("es-PA")} km · kit a los ${KM_KIT_PRIMERA.toLocaleString("es-PA")} y luego cada ${KM_KIT_TIEMPO.toLocaleString("es-PA")}. El informe queda el viernes a la 1:00 p.m.`}
+        subtitle={`Básico cada ${KM_MANTENIMIENTO.toLocaleString("es-PA")} km · kit a los ${KM_KIT_PRIMERA.toLocaleString("es-PA")} y luego cada ${KM_KIT_TIEMPO.toLocaleString("es-PA")}. Agendá por carro y el WhatsApp sale al cliente con esa fecha.`}
         action={
           <div className="hidden text-right sm:block">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
@@ -53,7 +84,12 @@ export default async function MantenimientoPage() {
         }
       />
 
-      <InformeSemanaVista informe={informe} />
+      <InformeSemanaVista
+        informe={informe}
+        fechaHoy={hoy}
+        sedesPorVeh={sedesPorVeh}
+        citasPorVeh={citasPorVeh}
+      />
 
       <section className="mt-12">
         <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
@@ -74,7 +110,12 @@ export default async function MantenimientoPage() {
             />
           </div>
         ) : (
-          <MantenimientoVista items={mant.items} />
+          <MantenimientoVista
+            items={mant.items}
+            fechaHoy={hoy}
+            sedesPorVeh={sedesPorVeh}
+            citasPorVeh={citasPorVeh}
+          />
         )}
       </section>
 
@@ -91,7 +132,12 @@ export default async function MantenimientoPage() {
             hint="Cuando los carros tengan km_actual, aparece quién citar para kit de tiempo."
           />
         ) : (
-          <KitTiempoVista items={kit.items} />
+          <KitTiempoVista
+            items={kit.items}
+            fechaHoy={hoy}
+            sedesPorVeh={sedesPorVeh}
+            citasPorVeh={citasPorVeh}
+          />
         )}
       </section>
 

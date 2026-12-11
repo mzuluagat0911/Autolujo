@@ -109,10 +109,6 @@
       "schedule": "0 18 * * 5"
     },
     {
-      "path": "/api/cron/aviso-taller-semana",
-      "schedule": "0 19 * * 6"
-    },
-    {
       "path": "/api/cron/aviso-taller-vispera",
       "schedule": "0 18 * * *"
     },

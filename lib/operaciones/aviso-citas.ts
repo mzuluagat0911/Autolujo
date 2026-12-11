@@ -13,6 +13,8 @@ import { etiquetaTipoCita, type TipoCitaTaller } from "./agenda";
 import { guardarMensajeMantenimiento } from "./chats";
 import { informeSemana } from "./informe-semana";
 import {
+  armarCitaMecanica,
+  armarKitTiempos,
   armarMantenimiento6000,
   armarRecordatorioDia,
   armarRecordatorioVispera,
@@ -439,4 +441,68 @@ export function avisarVispera() {
 
 export function avisarMismoDia() {
   return avisarCuando("aviso_dia_at", hoyPanama(), "dia");
+}
+
+/** Envía por WhatsApp (+507 6623-6501) la cita recién agendada desde Mantenimiento. */
+export async function notificarCitaAgendada(input: {
+  vehiculoId: string;
+  tipo: TipoCitaTaller;
+  fecha: string;
+  horaTexto?: string | null;
+  sucursal: SedeTaller;
+  trabajo?: string | null;
+  montoCliente?: number | null;
+}): Promise<
+  | { enviado: true }
+  | { enviado: false; motivo: string }
+> {
+  if (!phoneIdMantenimiento()) {
+    return { enviado: false, motivo: "falta WHATSAPP_MANTENIMIENTO_PHONE_NUMBER_ID" };
+  }
+  const sb = createServerSupabase();
+  const { data, error } = await sb
+    .from("contratos")
+    .select("cliente:clientes(nombre, whatsapp, telefono)")
+    .eq("vehiculo_id", input.vehiculoId)
+    .eq("estado", "activo")
+    .limit(1)
+    .maybeSingle();
+  if (error) return { enviado: false, motivo: error.message };
+
+  const cli = uno(
+    (data as {
+      cliente:
+        | { nombre?: string | null; whatsapp: string | null; telefono: string | null }
+        | { nombre?: string | null; whatsapp: string | null; telefono: string | null }[]
+        | null;
+    } | null)?.cliente,
+  );
+  const wa = normalizarTelefono(cli?.whatsapp ?? cli?.telefono ?? null);
+  if (!wa) return { enviado: false, motivo: "el cliente no tiene WhatsApp registrado" };
+
+  const cuando = fechaConDia(input.fecha);
+  const hora = horaDeCita(input.tipo, input.horaTexto ?? null);
+  const sede = etiquetaSedeTaller(input.sucursal);
+
+  const armado =
+    input.tipo === "mantenimiento_6000"
+      ? armarMantenimiento6000(cuando, hora, sede)
+      : input.tipo === "revision_mensual"
+        ? armarRevisionMensual(cuando)
+        : input.tipo === "kit_tiempos"
+          ? armarKitTiempos(cuando, hora, sede, input.montoCliente ?? "73")
+          : armarCitaMecanica(cuando, hora, input.trabajo?.trim() || etiquetaTipoCita(input.tipo));
+
+  try {
+    const envio = await mandar(wa, armado.name, armado.componentes, armado.texto, {
+      vehiculoId: input.vehiculoId,
+      nombre: cli?.nombre ?? null,
+    });
+    if (envio === "plantilla") {
+      return { enviado: false, motivo: `la plantilla ${armado.name} no está aprobada en Meta` };
+    }
+    return { enviado: true };
+  } catch (e) {
+    return { enviado: false, motivo: e instanceof Error ? e.message : "error al enviar WhatsApp" };
+  }
 }

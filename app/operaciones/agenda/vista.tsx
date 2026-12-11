@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
-import { Band, EmptyState, FiltersBar, StatusChip } from "@/components/kit";
+import { Band, EmptyState, FilterChip, FiltersBar, StatusChip } from "@/components/kit";
 import { Field, Select, Textarea } from "@/components/form";
 import {
   TIPOS_CITA_TALLER,
@@ -19,12 +19,45 @@ import {
 } from "@/lib/operaciones/registro-taller";
 import { achicarFotos, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
 import {
+  cargarAgenda,
   cargarNotasCita,
   cerrarCitaAction,
   crearCitaAction,
   marcarAsistenciaAction,
   notaCitaAction,
 } from "./actions";
+
+type PeriodoAgenda = "esta_semana" | "siguiente_semana" | "este_mes" | "fecha";
+
+function sumarDiasLocal(ymd: string, dias: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + dias));
+  return dt.toISOString().slice(0, 10);
+}
+
+function rangoPeriodo(
+  periodo: PeriodoAgenda,
+  hoy: string,
+  fechaPuntual: string,
+): { desde: string; hasta: string; label: string } {
+  if (periodo === "fecha") {
+    const f = /^\d{4}-\d{2}-\d{2}$/.test(fechaPuntual) ? fechaPuntual : hoy;
+    return { desde: f, hasta: f, label: fechaCorta(f) };
+  }
+  if (periodo === "este_mes") {
+    const [y, m] = hoy.split("-").map(Number);
+    const desde = `${y}-${String(m).padStart(2, "0")}-01`;
+    const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const hasta = `${y}-${String(m).padStart(2, "0")}-${String(ultimo).padStart(2, "0")}`;
+    return { desde, hasta, label: `${fechaCorta(desde)} – ${fechaCorta(hasta)}` };
+  }
+  const dow = new Date(`${hoy}T12:00:00Z`).getUTCDay();
+  const diffLunes = dow === 0 ? -6 : 1 - dow;
+  const lunesEsta = sumarDiasLocal(hoy, diffLunes);
+  const lunes = periodo === "siguiente_semana" ? sumarDiasLocal(lunesEsta, 7) : lunesEsta;
+  const domingo = sumarDiasLocal(lunes, 6);
+  return { desde: lunes, hasta: domingo, label: `${fechaCorta(lunes)} – ${fechaCorta(domingo)}` };
+}
 
 const INPUT =
   "rounded-lg bg-surface px-3 py-2.5 text-sm ring-1 ring-line outline-none transition placeholder:text-faint focus:ring-2 focus:ring-ink/20";
@@ -73,12 +106,37 @@ export function AgendaVista({
   const [citas, setCitas] = useState(iniciales);
   const [q, setQ] = useState("");
   const [filtroSede, setFiltroSede] = useState<"todas" | "juan_diaz" | "chorrera">("todas");
+  const [periodo, setPeriodo] = useState<PeriodoAgenda>("esta_semana");
+  const [fechaPuntual, setFechaPuntual] = useState(fechaHoy);
+  const [cargandoRango, setCargandoRango] = useState(false);
   const [sel, setSel] = useState<string | null>(iniciales[0]?.id ?? null);
   const [notas, setNotas] = useState<NotaCitaTaller[]>([]);
   const [aviso, setAviso] = useState<string | null>(errorInicial);
   const [pending, start] = useTransition();
   const [stickerIdx, setStickerIdx] = useState(0);
   const [fotoCount, setFotoCount] = useState(0);
+
+  const rangoActual = useMemo(
+    () => rangoPeriodo(periodo, fechaHoy, fechaPuntual),
+    [periodo, fechaHoy, fechaPuntual],
+  );
+
+  function cambiarRango(nextPeriodo: PeriodoAgenda, nextFecha = fechaPuntual) {
+    setPeriodo(nextPeriodo);
+    setFechaPuntual(nextFecha);
+    const { desde, hasta } = rangoPeriodo(nextPeriodo, fechaHoy, nextFecha);
+    setCargandoRango(true);
+    start(async () => {
+      try {
+        const res = await cargarAgenda({ desde, hasta, estado: "todas" });
+        if (res.error) setAviso(res.error);
+        setCitas(res.filas);
+        setSel((prev) => (res.filas.some((c) => c.id === prev) ? prev : res.filas[0]?.id ?? null));
+      } finally {
+        setCargandoRango(false);
+      }
+    });
+  }
 
   const elegida = citas.find((c) => c.id === sel) ?? null;
 
@@ -295,6 +353,50 @@ export function AgendaVista({
 
       <Band title="Citas">
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface p-3 ring-1 ring-line">
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterChip
+                active={periodo === "esta_semana"}
+                onClick={() => cambiarRango("esta_semana")}
+              >
+                Esta semana
+              </FilterChip>
+              <FilterChip
+                active={periodo === "siguiente_semana"}
+                onClick={() => cambiarRango("siguiente_semana")}
+              >
+                Siguiente semana
+              </FilterChip>
+              <FilterChip
+                active={periodo === "este_mes"}
+                onClick={() => cambiarRango("este_mes")}
+              >
+                Este mes
+              </FilterChip>
+              <FilterChip
+                active={periodo === "fecha"}
+                onClick={() => cambiarRango("fecha", fechaPuntual)}
+              >
+                Fecha
+              </FilterChip>
+              {periodo === "fecha" && (
+                <input
+                  type="date"
+                  value={fechaPuntual}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v) cambiarRango("fecha", v);
+                  }}
+                  aria-label="Elegir fecha"
+                  className="rounded-lg bg-surface px-2.5 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-ink/20"
+                />
+              )}
+            </div>
+            <p className="text-xs tabular-nums text-muted">
+              {cargandoRango ? "Cargando…" : rangoActual.label}
+            </p>
+          </div>
+
           <FiltersBar
             search={{ value: q, onChange: setQ }}
             searchPlaceholder="Carro, cliente, tipo…"
