@@ -243,15 +243,26 @@ export async function subirFotosAlistamiento(
   return out;
 }
 
-export async function listarAlistamientos(): Promise<FilaAlistamiento[]> {
+export type FiltrosAlistamiento = {
+  desde?: string | null;
+  hasta?: string | null;
+  concepto?: ConceptoAlistamiento | null;
+  q?: string | null;
+};
+
+export async function listarAlistamientos(filtros: FiltrosAlistamiento = {}): Promise<FilaAlistamiento[]> {
   const sb = createServerSupabase();
-  const { data } = await sb
+  let consulta = sb
     .from("vehiculo_eventos")
     .select("id, fecha, km, detalle, vehiculo:vehiculos(numero, empresa:empresas(codigo))")
-    .eq("origen", "alistamiento")
+    .eq("origen", "alistamiento");
+  if (filtros.desde) consulta = consulta.gte("fecha", filtros.desde);
+  if (filtros.hasta) consulta = consulta.lte("fecha", filtros.hasta);
+  const { data } = await consulta
     .order("fecha", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(80);
+    .limit(1000);
+  const needle = (filtros.q ?? "").trim().toLowerCase();
   const filas: FilaAlistamiento[] = [];
   for (const row of (data ?? []) as unknown as {
     id: string;
@@ -262,13 +273,16 @@ export async function listarAlistamientos(): Promise<FilaAlistamiento[]> {
   }[]) {
     const ficha = parseAlistamiento(row.detalle);
     if (!ficha) continue;
+    if (filtros.concepto && ficha.concepto !== filtros.concepto) continue;
     const veh = uno(row.vehiculo);
     const emp = uno(veh?.empresa ?? null);
+    const carro = etiquetaCarroUi(emp?.codigo, veh?.numero);
+    if (needle && !`${carro} ${ficha.encargado} ${ficha.conductor}`.toLowerCase().includes(needle)) continue;
     filas.push({
       id: row.id,
       fecha: String(row.fecha).slice(0, 10),
       km: row.km,
-      carro: etiquetaCarroUi(emp?.codigo, veh?.numero),
+      carro,
       concepto: ficha.concepto,
       encargado: ficha.encargado,
       novedades: ficha.items.filter((i) => !i.ok).length,
