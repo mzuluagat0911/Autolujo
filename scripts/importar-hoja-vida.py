@@ -24,6 +24,9 @@ warnings.filterwarnings("ignore")
 COMMIT = "--commit" in sys.argv
 ROOT = Path(__file__).resolve().parents[1]
 CANDIDATOS = [
+    Path.home() / "Downloads" / "Hoja de vida carros Autolujo Actualizadas 2025 (4).xlsx",
+    Path.home() / "Downloads" / "Hoja de vida carros Autolujo Actualizadas 2025 (3).xlsx",
+    Path.home() / "Downloads" / "Hoja de vida carros Autolujo Actualizadas 2025 (2).xlsx",
     Path.home() / "Downloads" / "Hoja de vida carros Autolujo Actualizadas 2025 (1).xlsx",
     Path.home() / "Downloads" / "Hoja de vida carros Autolujo Actualizadas 2025.xlsx",
     ROOT / "Hoja de vida carros Autolujo Actualizadas 2025.xlsx",
@@ -75,23 +78,43 @@ def clasificar(texto: str) -> str:
     return "otro"
 
 
+def fecha_ok(y: int, mo: int, d: int) -> str | None:
+    if mo < 1 or mo > 12 or d < 1 or d > 31 or y < 1990 or y > 2035:
+        return None
+    return f"{y:04d}-{mo:02d}-{d:02d}"
+
+
 def to_date(v) -> str | None:
     if v is None:
         return None
     if isinstance(v, datetime):
-        return v.date().isoformat()
+        v = v.date()
     if isinstance(v, date):
-        return v.isoformat()
+        return fecha_ok(v.year, v.month, v.day)
     s = str(v).strip()
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
     if m:
-        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        return fecha_ok(int(m.group(1)), int(m.group(2)), int(m.group(3)))
     m = re.search(r"(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})", s)
     if m:
         d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
         if y < 100:
             y += 2000
-        return f"{y:04d}-{mo:02d}-{d:02d}"
+        return fecha_ok(y, mo, d)
+    meses = {
+        "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+        "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10,
+        "noviembre": 11, "diciembre": 12,
+    }
+    m = re.search(
+        r"(\d{1,2})\s+(?:de\s+)?([a-záéíóúñ]+)\s+(?:de\s+|del\s+)?(\d{4})",
+        s,
+        re.I,
+    )
+    if m:
+        mes = meses.get(m.group(2).lower().replace("á", "a").replace("é", "e"))
+        if mes:
+            return fecha_ok(int(m.group(3)), mes, int(m.group(1)))
     return None
 
 
@@ -121,7 +144,7 @@ def main() -> None:
 
     wb = openpyxl.load_workbook(HOJA, data_only=True, read_only=True)
     rows_out: list[dict] = []
-    sin_match = 0
+    sin_match: list[str] = []
     hojas = 0
 
     for name in wb.sheetnames:
@@ -137,7 +160,7 @@ def main() -> None:
         elif len(hits) > 1:
             hits = [h for h in hits if (h.get("empresa") or {}).get("codigo") == "AUTOLUJO"] or hits
         if not hits:
-            sin_match += 1
+            sin_match.append(f"{name} → {key}")
             continue
         vid = hits[0]["id"]
         hojas += 1
@@ -191,7 +214,9 @@ def main() -> None:
                 }
             )
 
-    print(f"Hojas matcheadas: {hojas} | sin match: {sin_match}")
+    print(f"Hojas matcheadas: {hojas} | sin match: {len(sin_match)}")
+    for s in sin_match:
+        print("  ", s)
     print(f"Eventos a cargar: {len(rows_out)}")
     from collections import Counter
     print("  tipos", dict(Counter(r["tipo"] for r in rows_out)))
@@ -209,21 +234,34 @@ def main() -> None:
     print(f"Limpieza hv_excel: {r.status_code}")
 
     ok = 0
-    batch = 100
-    for i in range(0, len(rows_out), batch):
-        chunk = rows_out[i : i + batch]
+    saltados = 0
+
+    def escribir(chunk: list[dict]) -> None:
+        nonlocal ok, saltados
+        if not chunk:
+            return
         rr = requests.post(
             f"{URL}/rest/v1/vehiculo_eventos",
             headers=H,
             json=chunk,
             timeout=120,
         )
-        if rr.status_code >= 300:
-            print("ERR", rr.status_code, rr.text[:300])
-            break
-        ok += len(chunk)
+        if rr.status_code < 300:
+            ok += len(chunk)
+            return
+        if len(chunk) == 1:
+            saltados += 1
+            print("SALTO", rr.status_code, rr.text[:180], chunk[0].get("fecha"), chunk[0].get("titulo"))
+            return
+        medio = len(chunk) // 2
+        escribir(chunk[:medio])
+        escribir(chunk[medio:])
+
+    batch = 100
+    for i in range(0, len(rows_out), batch):
+        escribir(rows_out[i : i + batch])
         print(f"  {ok}/{len(rows_out)}")
-    print(f"Escritos: {ok}")
+    print(f"Escritos: {ok} | saltados: {saltados}")
 
 
 if __name__ == "__main__":

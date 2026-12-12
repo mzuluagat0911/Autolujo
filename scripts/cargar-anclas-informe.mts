@@ -5,8 +5,8 @@ import { createClient } from "@supabase/supabase-js";
 import ExcelJS from "exceljs";
 import { kmDesdeServicio } from "../lib/operaciones/km-servicio.ts";
 
-const EXCEL = "/Users/mateozuluagatoledo/Downloads/MANTE, KIT Y REVSION 22 AL 28 (1).xlsx";
-const FOTO = "2026-11-20";
+const EXCEL = "/Users/mateozuluagatoledo/Downloads/MANTENINIENTOS KIT Y ATF AL DIA 10 DE DICIEMBRE.xlsx";
+const FOTO = "2026-12-11";
 
 const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
   auth: { persistSession: false },
@@ -120,12 +120,36 @@ for (let desde = 0; ; desde += 1000) {
 }
 
 function match(unidad: string | number) {
-  const u = String(unidad).trim().toUpperCase();
-  if (u.startsWith("G")) {
-    return vehs.filter((v) => (v.empresa ?? "").toUpperCase().includes("GOLD") && v.numero.trim().toUpperCase() === u);
+  const raw = String(unidad).trim().toUpperCase();
+  if (!raw || raw === "KIA" || raw === "UNIDAD") return [];
+  if (raw.startsWith("G") && /^\d+$/.test(raw.slice(1))) {
+    const key = `G${raw.slice(1).padStart(2, "0")}`;
+    const gold = vehs.filter(
+      (v) =>
+        (v.empresa ?? "").toUpperCase().includes("GOLD") &&
+        (v.numero.trim().toUpperCase() === key ||
+          v.numero.trim().toUpperCase() === raw ||
+          v.numero.trim().toUpperCase() === `G${Number(raw.slice(1))}`),
+    );
+    return gold.length === 1 ? gold : gold.slice(0, 1);
   }
-  const hits = vehs.filter((v) => v.numero.trim().toUpperCase() === u);
-  return hits.length === 1 ? hits : [];
+  const n = /^\d+$/.test(raw) ? String(Number(raw)) : raw;
+  const hits = vehs.filter((v) => {
+    const vn = v.numero.trim().toUpperCase();
+    return vn === raw || vn === n || (vn.startsWith("0") && String(Number(vn)) === n);
+  });
+  if (hits.length === 1) return hits;
+  if (!hits.length) return [];
+  const ni = Number(n);
+  if (Number.isFinite(ni) && ni >= 100 && ni < 300) {
+    const kw = hits.filter((v) => (v.empresa ?? "").toUpperCase().includes("KOWUA"));
+    if (kw.length === 1) return kw;
+  }
+  if (Number.isFinite(ni) && (ni < 100 || ni >= 300)) {
+    const al = hits.filter((v) => (v.empresa ?? "").toUpperCase().includes("AUTOLUJO"));
+    if (al.length === 1) return al;
+  }
+  return [];
 }
 
 const wb = new ExcelJS.Workbook();
@@ -166,11 +190,13 @@ for (const r of mant) {
     titulo: "Tablero informe",
     km: Math.round(r[2]),
     origen: "informe",
-    detalle: "Foto del odómetro del tablero, informe 20 nov 2026",
+    detalle: "Foto del odómetro del tablero, informe 11 dic 2026",
   });
 }
 
-const kit = filas(wb.getWorksheet("KIT TIEMPO  Y ATF")!, 1);
+const kitWs = wb.getWorksheet("KIT TIEMPO Y ATF 2026") ?? wb.getWorksheet("KIT TIEMPO  Y ATF");
+if (!kitWs) throw new Error("No encontré la hoja de kit/ATF");
+const kit = filas(kitWs, 1);
 let marcas = 0;
 for (const r of kit) {
   const marca = typeof r[1] === "number" ? r[1] : null;
@@ -193,8 +219,11 @@ for (const r of kit) {
 const hoy = hoyPanama();
 const piso = restarDias(hoy, 45);
 const hojas: [string, number][] = [
+  ["REVISIONES AUTOLUJO", 1],
   ["REVSIONES AUTOLUJO", 1],
+  ["REVISIONES KOWUA", 2],
   ["KOWUA", 2],
+  ["REVISIONES GOLD", 1],
   ["GOLD", 1],
 ];
 let citas = 0;

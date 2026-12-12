@@ -20,7 +20,7 @@ import requests
 
 COMMIT = "--commit" in sys.argv
 ROOT = Path(__file__).resolve().parents[1]
-EXCEL = Path.home() / "Downloads" / "MANTE, KIT Y REVSION 22 AL 28.xlsx"
+EXCEL = Path.home() / "Downloads" / "MANTENINIENTOS KIT Y ATF AL DIA 10 DE DICIEMBRE.xlsx"
 
 env: dict[str, str] = {}
 for line in (ROOT / ".env.local").read_text().splitlines():
@@ -235,8 +235,11 @@ def ultima_revision_de_fila(ws, row: int, header_row: int, hoy: date) -> str | N
 def cargar_revisiones(wb, by, vehs, hoy: date) -> dict[str, str]:
     """vehiculo_id -> fecha_ultima_revision ISO."""
     sheets = [
-        ("REVSIONES AUTOLUJO", 1, "AUTOLUJO"),
+        ("REVISIONES AUTOLUJO", 1, "AUTOLUJO"),
+        ("REVSIONES AUTOLUJO", 1, "AUTOLUJO"),  # nombre viejo del Excel
+        ("REVISIONES KOWUA", 2, "KOWUA"),
         ("KOWUA", 2, "KOWUA"),
+        ("REVISIONES GOLD", 1, "GOLD"),
         ("GOLD", 1, "GOLD"),
     ]
     out: dict[str, str] = {}
@@ -295,7 +298,7 @@ def main() -> None:
     by = index_vehs(vehs)
     wb = openpyxl.load_workbook(EXCEL, data_only=True)
     mant = cargar_mantenimientos(wb, by, vehs)
-    hoy = date(2026, 11, 24)
+    hoy = date(2026, 12, 11)
     revs = cargar_revisiones(wb, by, vehs, hoy) if tiene_rev else {}
 
     ok = [m for m in mant if m.get("ok")]
