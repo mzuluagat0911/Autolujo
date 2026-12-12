@@ -281,12 +281,27 @@ const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v4"], 
   tags: ["extracto-dia"],
 });
 
+/** Recaudo / improductivos / movimientos (cache 10 min). Sin “sin pagar”. */
+export async function leerPanelOperativoBase(opts: {
+  hoy: string;
+  empresaIds: string[] | null;
+}): Promise<Omit<PanelOperativo, "noPagos">> {
+  const empresasKey = opts.empresaIds?.length ? [...opts.empresaIds].sort().join(",") : "*";
+  return baseOperativa(opts.hoy, empresasKey);
+}
+
+export function panelConNoPagos(
+  base: Omit<PanelOperativo, "noPagos">,
+  estados: Parameters<typeof noPagosDe>[0],
+): PanelOperativo {
+  return { ...base, noPagos: noPagosDe(estados) };
+}
+
 export async function leerPanelOperativo(opts: {
   hoy: string;
   empresaIds: string[] | null;
   estados: Parameters<typeof noPagosDe>[0];
 }): Promise<PanelOperativo> {
-  const empresasKey = opts.empresaIds?.length ? [...opts.empresaIds].sort().join(",") : "*";
-  const base = await baseOperativa(opts.hoy, empresasKey);
-  return { ...base, noPagos: noPagosDe(opts.estados) };
+  const base = await leerPanelOperativoBase(opts);
+  return panelConNoPagos(base, opts.estados);
 }

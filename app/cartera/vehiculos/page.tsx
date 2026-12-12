@@ -2,7 +2,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { PageHeader, Kpi } from "@/components/kit";
 import { Field, Select, SubmitButton, FormCard } from "@/components/form";
 import { createVehiculo } from "./actions";
-import { hoyPanama, sumarDias } from "@/lib/cartera/fecha";
+import { hoyPanama } from "@/lib/cartera/fecha";
 import { siglaEmpresa } from "@/lib/cartera/empresa";
 import { etiquetaZona } from "@/lib/cartera/salidas-geo";
 import { lineaSalidaHoy, salidasDelDia } from "@/lib/cartera/salidas-aplicar";
@@ -99,7 +99,9 @@ async function getData() {
     const hoy = hoyPanama();
     const mesIni = `${hoy.slice(0, 7)}-01`;
 
-    const [emp, veh, contratos, kmMesRes, kmHoyRes, salidas, diasHoy, posRec, pausas, devoluciones, inactivaciones] = await Promise.all([
+    // gps_dias de hoy basta para km + último visto. gps_posiciones (1000 filas) sobraba.
+    const [emp, veh, contratos, kmMesRes, kmHoyRes, salidas, diasHoy, pausas, devoluciones, inactivaciones] =
+      await Promise.all([
       sb.from("empresas").select("id, codigo, nombre").order("codigo"),
       sb
         .from("vehiculos")
@@ -123,14 +125,6 @@ async function getData() {
         .select("vehiculo_id, latitud, longitud, direccion, actualizado_at")
         .eq("fecha", hoy)
         .not("vehiculo_id", "is", null),
-      sb
-        .from("gps_posiciones")
-        .select("vehiculo_id, latitud, longitud, direccion, tomado_at")
-        .gte("fecha", sumarDias(hoy, -1))
-        .lte("fecha", hoy)
-        .not("vehiculo_id", "is", null)
-        .order("tomado_at", { ascending: false })
-        .limit(1000),
       pausasAbiertas(),
       devolucionesAbiertas(),
       inactivacionesAbiertas(),
@@ -221,23 +215,6 @@ async function getData() {
     }
 
     const ultimo = new Map<string, UltimoVisto>();
-    if (!posRec.error) {
-      for (const r of (posRec.data ?? []) as {
-        vehiculo_id: string;
-        latitud: number | null;
-        longitud: number | null;
-        direccion: string | null;
-        tomado_at: string;
-      }[]) {
-        if (ultimo.has(r.vehiculo_id)) continue;
-        ultimo.set(r.vehiculo_id, {
-          at: r.tomado_at,
-          lat: r.latitud,
-          lng: r.longitud,
-          direccion: r.direccion,
-        });
-      }
-    }
     if (!diasHoy.error) {
       for (const r of (diasHoy.data ?? []) as {
         vehiculo_id: string;
@@ -246,8 +223,7 @@ async function getData() {
         direccion: string | null;
         actualizado_at: string | null;
       }[]) {
-        const prev = ultimo.get(r.vehiculo_id);
-        if (prev?.at) continue;
+        if (ultimo.has(r.vehiculo_id)) continue;
         ultimo.set(r.vehiculo_id, {
           at: r.actualizado_at,
           lat: r.latitud,

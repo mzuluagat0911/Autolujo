@@ -189,12 +189,10 @@ export async function resolverPago(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/cartera/pagos");
-  revalidatePath("/cartera/ex-clientes");
   revalidatePath("/cartera");
-  revalidatePath("/cartera/vehiculos");
   revalidatePath("/cartera/extractos");
+  if (exClienteId) revalidatePath("/cartera/ex-clientes");
   await invalidarLecturaEstados(p?.contrato_id);
-  revalidatePath("/");
 }
 
 export type ResultadoPagoManual = { ok: boolean; msg: string; pagoId?: string };
@@ -381,10 +379,8 @@ export async function registrarPagoManual(
 
   revalidatePath("/cartera/pagos");
   revalidatePath("/cartera");
-  revalidatePath("/cartera/vehiculos");
   revalidatePath("/cartera/extractos");
   await invalidarLecturaEstados(r.contratoId);
-  revalidatePath("/");
 
   const base = dest
     ? `Pago de ${money(monto)} a salida ${dest.nombre} en el carro ${numeroCanon}. Aval dado.`
@@ -438,7 +434,6 @@ export async function asignarPagoASalida(formData: FormData): Promise<void> {
   }
   revalidatePath("/cartera/pagos");
   revalidatePath("/cartera");
-  revalidatePath("/cartera/vehiculos");
   revalidatePath("/cartera/extractos");
   await invalidarLecturaEstados(p?.contrato_id);
 }
@@ -449,8 +444,6 @@ export async function accionDarAval(formData: FormData): Promise<void> {
   await darAvalSalida(salidaId, "equipo");
   revalidatePath("/cartera/pagos");
   revalidatePath("/cartera");
-  revalidatePath("/cartera/vehiculos");
-  revalidatePath("/cartera/extractos");
   await invalidarLecturaEstados();
 }
 

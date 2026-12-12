@@ -167,6 +167,8 @@ type Props = {
   errorInicial?: string | null;
   seleccionInicial?: ConversacionDetalle | null;
   demo?: boolean;
+  /** Deep-link: el SSR solo trajo el chat abierto; completar la lista al montar. */
+  hidratarBandeja?: boolean;
 };
 
 export function InboxConversaciones({
@@ -174,6 +176,7 @@ export function InboxConversaciones({
   errorInicial,
   seleccionInicial,
   demo = false,
+  hidratarBandeja = false,
 }: Props) {
   const [convs, setConvs] = useState(inicial);
   const [filtro, setFiltro] = useState<FiltroBandeja>("todas");
@@ -254,6 +257,19 @@ export function InboxConversaciones({
       );
     });
   }, [selectedId, demo]);
+
+  // Deep-link: pintar el hilo ya; la bandeja completa llega después.
+  useEffect(() => {
+    if (!hidratarBandeja || demo) return;
+    let cancel = false;
+    void cargarBandeja().then((r) => {
+      if (cancel || r.error) return;
+      setConvs((prev) => aplicarBandeja(prev, r.convs));
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [hidratarBandeja, demo]);
 
   // El cobro del día es pesado. El hilo ya está en pantalla; el monto de "Hoy" llega después.
   useEffect(() => {

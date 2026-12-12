@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
-import { hoyPanama, fechaConDia } from "@/lib/cartera/fecha";
+import { hoyPanama, fechaConDia, sumarDias } from "@/lib/cartera/fecha";
 import { conversacionesEnEspera } from "@/lib/cartera/pipeline";
 import { PageHeader, Band, Kpi, Money, StatusChip } from "@/components/kit";
 import { lineaSalidaHoy, salidasDelDia } from "@/lib/cartera/salidas-aplicar";
@@ -8,7 +8,7 @@ import { etiquetaAlcance, leerAlcance } from "@/lib/cartera/alcance";
 import { estadosCuentaPanel } from "@/lib/cartera/estado-cuenta-cache";
 import { esAdelantado, type EstadoCuenta } from "@/lib/cartera/estado-cuenta";
 import type { EstadoCuentaFila } from "@/app/cartera/estados-cuenta/types";
-import { leerPanelOperativo } from "@/lib/cartera/panel-operativo";
+import { leerPanelOperativoBase, panelConNoPagos } from "@/lib/cartera/panel-operativo";
 import { resumenCobranzaHoy } from "@/lib/cartera/resumen-cobranza";
 import { CobranzaMes } from "@/components/cobranza-mes";
 import { PanelOperativoVista } from "./panel-operativo";
@@ -95,10 +95,12 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
       .select("contrato_id, monto")
       .eq("fecha", hoy)
       .in("estado_conciliacion", ["conciliado", "manual"]);
+    // Solo pendientes recientes: la cola viva no necesita años de histórico.
     let porRevQ = sb
       .from("pagos")
       .select("monto")
-      .eq("estado_conciliacion", "pendiente");
+      .eq("estado_conciliacion", "pendiente")
+      .gte("fecha", sumarDias(hoy, -45));
 
     if (contratoIds) {
       pagosHoyQ = pagosHoyQ.in("contrato_id", contratoIds);
@@ -172,18 +174,19 @@ const HOY = fechaConDia(hoyPanama());
 
 export default async function PanelCartera() {
   const alcance = await leerAlcance();
-  const contratoIds = await idsContratosAlcance(alcance.empresaIds);
   const hoy = hoyPanama();
-  const [d, salidasHoy, cobranza] = await Promise.all([
-    getDatos(contratoIds),
+  // Base operativa y cobranza no dependen del extracto: van en paralelo.
+  const [contratoIds, baseOp, salidasHoy, cobranza] = await Promise.all([
+    idsContratosAlcance(alcance.empresaIds),
+    leerPanelOperativoBase({ hoy, empresaIds: alcance.empresaIds }).catch((e: unknown) =>
+      e instanceof Error ? e : new Error("No pude leer la operación."),
+    ),
     salidasDelDia(hoy),
     resumenCobranzaHoy().catch(() => null),
   ]);
-  const operativo = await leerPanelOperativo({
-    hoy,
-    empresaIds: alcance.empresaIds,
-    estados: d.estados,
-  }).catch((e: unknown) => (e instanceof Error ? e : new Error("No pude leer la operación.")));
+  const d = await getDatos(contratoIds);
+  const operativo =
+    baseOp instanceof Error ? baseOp : panelConNoPagos(baseOp, d.estados);
   const etiqueta = etiquetaAlcance(alcance.codigos);
   const cobertura =
     d.contratosActivos > 0
