@@ -76,6 +76,8 @@ const ESTADOS = [
   { value: "chapisteria", label: "Chapistería" },
   { value: "colision", label: "Colisión" },
   { value: "grua", label: "Grúa" },
+  { value: "alistamiento", label: "Alistamiento" },
+  { value: "almacenamiento", label: "Almacenamiento" },
   { value: "por_entregar", label: "Por entregar" },
   { value: "improductivo", label: "Improductivo" },
   { value: "entregado", label: "Entregado" },

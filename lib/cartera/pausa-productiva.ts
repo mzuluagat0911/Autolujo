@@ -238,6 +238,15 @@ async function guardarEstadoVehiculo(
     if (!segundo.error) return { ok: true, estadoDb: "improductivo" };
     return { ok: false, msg: segundo.error.message };
   }
+  if (
+    (estado === "alistamiento" || estado === "almacenamiento") &&
+    /enum|invalid|estado/i.test(primero.error.message)
+  ) {
+    return {
+      ok: false,
+      msg: "Falta agregar alistamiento y almacenamiento en la base. Corré la migración 0071.",
+    };
+  }
   return { ok: false, msg: primero.error.message };
 }
 

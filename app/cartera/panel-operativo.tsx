@@ -12,6 +12,8 @@ const ESTADO: Record<string, string> = {
   mantenimiento: "Mecánica",
   mecanica: "Mecánica",
   colision: "Colisión",
+  alistamiento: "Alistamiento",
+  almacenamiento: "Almacenamiento",
 };
 
 function diasDelMes(desde: string, hasta: string): string[] {
@@ -169,7 +171,7 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
           <Kpi
             label="Improductivos"
             value={carrosImpro}
-            hint="Improductivo + mecánica + chapistería + colisión"
+            hint="Improductivo, taller, alistamiento y almacenamiento"
             tone={carrosImpro > 0 ? "warn" : "default"}
           />
           <Kpi

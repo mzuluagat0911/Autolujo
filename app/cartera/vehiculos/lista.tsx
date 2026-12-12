@@ -69,6 +69,8 @@ const ESTADOS: Record<string, string> = {
   chapisteria: "Chapistería",
   colision: "Colisión",
   grua: "Grúa",
+  alistamiento: "Alistamiento",
+  almacenamiento: "Almacenamiento",
   por_entregar: "Por entregar",
   improductivo: "Improductivo",
   entregado: "Entregado",
@@ -84,6 +86,8 @@ const OPCIONES_ESTADO = [
   "chapisteria",
   "colision",
   "grua",
+  "alistamiento",
+  "almacenamiento",
   "por_entregar",
   "improductivo",
   "entregado",
@@ -98,7 +102,16 @@ function estadoMostrado(v: { estado: string; pausaEstado: string | null }): stri
 
 function estadoTone(e: string): "good" | "warn" | "crit" | "neutral" {
   if (e === "activo") return "good";
-  if (e === "mantenimiento" || e === "chapisteria" || e === "mecanica" || e === "grua") return "warn";
+  if (
+    e === "mantenimiento" ||
+    e === "chapisteria" ||
+    e === "mecanica" ||
+    e === "grua" ||
+    e === "alistamiento" ||
+    e === "almacenamiento"
+  ) {
+    return "warn";
+  }
   if (e === "improductivo" || e === "colision" || e === "perdida_total") return "crit";
   return "neutral";
 }

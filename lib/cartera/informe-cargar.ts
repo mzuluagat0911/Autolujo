@@ -77,7 +77,14 @@ async function contratosActivos(sb: Sb): Promise<CarroInforme[]> {
 
 // Improductivo, taller y por entregar. Si el contrato sigue activo ya entra
 // arriba. Si no, se toma el más reciente para que el saldo igual salga.
-const ESTADOS_IMPRODUCTIVOS = ["improductivo", "por_entregar", "chapisteria", "mantenimiento"] as const;
+const ESTADOS_IMPRODUCTIVOS = [
+  "improductivo",
+  "por_entregar",
+  "chapisteria",
+  "mantenimiento",
+  "alistamiento",
+  "almacenamiento",
+] as const;
 
 const SEL_CONTRATO =
   "id, estado, fecha_inicio, vehiculo_id, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)";

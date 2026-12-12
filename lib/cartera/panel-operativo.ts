@@ -38,8 +38,16 @@ export type PanelOperativo = {
   porEntregar: HuecoEmpresa[];
 };
 
-/** Misma familia que el filtro de Carros: improductivo, mecánica/taller, chapistería, colisión. */
-const SIN_PRODUCIR = ["improductivo", "chapisteria", "mantenimiento", "mecanica", "colision"] as const;
+/** Misma familia que el filtro de Carros: improductivo, taller, alistamiento y almacenamiento. */
+const SIN_PRODUCIR = [
+  "improductivo",
+  "chapisteria",
+  "mantenimiento",
+  "mecanica",
+  "colision",
+  "alistamiento",
+  "almacenamiento",
+] as const;
 
 function uno<T>(valor: T | T[] | null | undefined): T | null {
   if (!valor) return null;
