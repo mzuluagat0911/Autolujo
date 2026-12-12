@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
-import { hoyPanama } from "@/lib/cartera/fecha";
+import { hoyPanama, inicioMes, mesLargo } from "@/lib/cartera/fecha";
 import {
   resumenCobranzaHoy,
   type ResumenCobranza,
 } from "@/lib/cartera/resumen-cobranza";
 import { resumenComercial, type ResumenComercial } from "@/lib/comercial/resultados";
-import { listarCasos } from "@/lib/seguros/datos";
-import { cerrado } from "@/lib/seguros/modelo";
+import { cerrado, ORIGEN_SEGUROS, parseCaso, TITULO_CASO } from "@/lib/seguros/modelo";
 import { CobranzaMes } from "@/components/cobranza-mes";
 import { PageHeader, Band, Kpi, Money, EmptyState } from "@/components/kit";
 
@@ -34,18 +33,43 @@ type Resumen = {
   error: string | null;
 };
 
+function sumaAgg(v: unknown): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "string") return Number(v) || 0;
+  if (v && typeof v === "object" && "sum" in v) return Number((v as { sum: unknown }).sum) || 0;
+  return 0;
+}
+
 async function resumenSegurosHoy(): Promise<ResumenSeguros | null> {
   try {
-    const casos = await listarCasos();
+    const sb = createServerSupabase();
     const mes = hoyPanama().slice(0, 7);
-    return {
-      total: casos.length,
-      abiertos: casos.filter((c) => !cerrado(c.caso.seccion)).length,
-      audiencia: casos.filter((c) => c.caso.seccion === "audiencia").length,
-      pagadosMes: casos.filter(
-        (c) => c.caso.seccion === "pagado" && c.caso.fechaPago.startsWith(mes),
-      ).length,
-    };
+    const [{ count }, { data, error }] = await Promise.all([
+      sb
+        .from("vehiculo_eventos")
+        .select("id", { count: "exact", head: true })
+        .eq("origen", ORIGEN_SEGUROS)
+        .eq("titulo", TITULO_CASO),
+      sb
+        .from("vehiculo_eventos")
+        .select("detalle")
+        .eq("origen", ORIGEN_SEGUROS)
+        .eq("titulo", TITULO_CASO)
+        .order("fecha", { ascending: false })
+        .limit(2500),
+    ]);
+    if (error) throw error;
+    let abiertos = 0;
+    let audiencia = 0;
+    let pagadosMes = 0;
+    for (const r of (data ?? []) as { detalle: string | null }[]) {
+      const caso = parseCaso(r.detalle);
+      if (!caso) continue;
+      if (!cerrado(caso.seccion)) abiertos += 1;
+      if (caso.seccion === "audiencia") audiencia += 1;
+      if (caso.seccion === "pagado" && caso.fechaPago.startsWith(mes)) pagadosMes += 1;
+    }
+    return { total: count ?? (data ?? []).length, abiertos, audiencia, pagadosMes };
   } catch {
     return null;
   }
@@ -55,7 +79,14 @@ async function getResumen(): Promise<Resumen> {
   try {
     const sb = createServerSupabase();
     const hoy = hoyPanama();
-    const [clientes, contratos, vehiculos, pagosPend, cobrado, saldos, cobranza, comercial, seguros] =
+    const mesIni = inicioMes(hoy);
+    const comercialMes = {
+      periodo: "mes" as const,
+      desde: mesIni,
+      hasta: hoy,
+      etiqueta: mesLargo(hoy),
+    };
+    const [clientes, contratos, vehiculos, pagosPend, cobrado, saldosAgg, cobranza, comercial, seguros] =
       await Promise.all([
         sb.from("clientes").select("*", { count: "exact", head: true }),
         sb.from("contratos").select("*", { count: "exact", head: true }),
@@ -65,18 +96,26 @@ async function getResumen(): Promise<Resumen> {
           .select("*", { count: "exact", head: true })
           .in("estado_conciliacion", ["pendiente", "manual"]),
         sb.from("pagos").select("monto").in("estado_conciliacion", ["conciliado", "manual"]).eq("fecha", hoy),
-        sb.from("vw_saldo_contrato").select("saldo_actual"),
+        sb.from("vw_saldo_contrato").select("total:saldo_actual.sum()"),
         resumenCobranzaHoy(),
-        resumenComercial(),
+        resumenComercial(comercialMes, { cuadrar: false }),
         resumenSegurosHoy(),
       ]);
+    let saldoTotal = 0;
+    if (saldosAgg.error) {
+      const saldos = await sb.from("vw_saldo_contrato").select("saldo_actual");
+      if (saldos.error) throw saldos.error;
+      saldoTotal = (saldos.data ?? []).reduce(
+        (acc: number, r: { saldo_actual: number | null }) => acc + Number(r.saldo_actual ?? 0),
+        0,
+      );
+    } else {
+      const row = (saldosAgg.data ?? [])[0] as { total?: unknown } | undefined;
+      saldoTotal = sumaAgg(row?.total);
+    }
     const firstErr =
-      clientes.error ?? contratos.error ?? vehiculos.error ?? pagosPend.error ?? saldos.error;
+      clientes.error ?? contratos.error ?? vehiculos.error ?? pagosPend.error;
     if (firstErr) throw firstErr;
-    const saldoTotal = (saldos.data ?? []).reduce(
-      (acc: number, r: { saldo_actual: number | null }) => acc + Number(r.saldo_actual ?? 0),
-      0,
-    );
     const cobradoHoy = (cobrado.data ?? []).reduce(
       (acc: number, r: { monto: number | null }) => acc + Number(r.monto ?? 0),
       0,

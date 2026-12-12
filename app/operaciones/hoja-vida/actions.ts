@@ -6,6 +6,45 @@ import { TIPOS_EVENTO, type TipoEventoHv, type EventoHv } from "@/lib/operacione
 
 export type AccionResultado = { ok: boolean; error?: string };
 
+/** Hits de historial para la lista (sin bajar todos los eventos al browser). */
+export async function buscarHistorialHojaVida(
+  q: string,
+): Promise<Record<string, { fecha: string; texto: string }[]>> {
+  const needle = q.trim().replace(/[%_",]/g, "").slice(0, 40);
+  if (needle.length < 2) return {};
+  const sb = createServerSupabase();
+  const like = `"%${needle}%"`;
+  const { data, error } = await sb
+    .from("vehiculo_eventos")
+    .select("vehiculo_id, fecha, tipo, titulo, detalle, lugar")
+    .neq("origen", "seguros")
+    .or(`titulo.ilike.${like},detalle.ilike.${like},lugar.ilike.${like},tipo.ilike.${like}`)
+    .order("fecha", { ascending: false })
+    .limit(120);
+  if (error || !data) return {};
+  const out: Record<string, { fecha: string; texto: string }[]> = {};
+  for (const e of data as {
+    vehiculo_id: string;
+    fecha: string;
+    tipo: string | null;
+    titulo: string | null;
+    detalle: string | null;
+    lugar: string | null;
+  }[]) {
+    const texto = [e.tipo, e.titulo, e.detalle, e.lugar]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!texto) continue;
+    const lista = out[e.vehiculo_id] ?? [];
+    if (lista.length >= 3) continue;
+    lista.push({ fecha: e.fecha, texto });
+    out[e.vehiculo_id] = lista;
+  }
+  return out;
+}
+
 const TIPOS = new Set(TIPOS_EVENTO.map((t) => t.value));
 
 function str(v: FormDataEntryValue | null): string | null {

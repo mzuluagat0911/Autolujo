@@ -137,13 +137,19 @@ function vacio(rango: RangoResultados | null, error: string | null = null): Resu
 /**
  * Resumen comercial. Sin `rango` = todo el historial (admin).
  * Con rango = leads y envíos creados entre desde y hasta (días de Panamá).
+ * `cuadrar` escribe en DB: solo en reportes de resultados, no en GET de /admin.
  */
-export async function resumenComercial(rango?: RangoResultados | null): Promise<ResumenComercial> {
+export async function resumenComercial(
+  rango?: RangoResultados | null,
+  opts?: { cuadrar?: boolean },
+): Promise<ResumenComercial> {
   const rangoActivo = rango ?? null;
   try {
     const sb = createServerSupabase();
-    const { cuadrarGanadosConContratos } = await import("./cierre-contrato");
-    await cuadrarGanadosConContratos();
+    if (opts?.cuadrar !== false) {
+      const { cuadrarGanadosConContratos } = await import("./cierre-contrato");
+      await cuadrarGanadosConContratos();
+    }
     const ahoraIso = new Date().toISOString();
     const lim =
       rangoActivo != null ? limitesIsoRango(rangoActivo.desde, rangoActivo.hasta) : null;

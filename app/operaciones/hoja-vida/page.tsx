@@ -4,6 +4,7 @@ import { HojaVidaLista, type FilaHojaVida } from "./lista";
 
 export const dynamic = "force-dynamic";
 
+/** Solo conteo + última fecha. El texto del historial se busca on-demand. */
 async function listarFlota(): Promise<{ filas: FilaHojaVida[]; error: string | null }> {
   try {
     const sb = createServerSupabase();
@@ -15,40 +16,50 @@ async function listarFlota(): Promise<{ filas: FilaHojaVida[]; error: string | n
 
     const flota = vehs ?? [];
     const ids = flota.map((v) => v.id);
-    const conteo = new Map<
-      string,
-      { n: number; ultimo: string | null; lineas: { fecha: string; texto: string }[] }
-    >();
+    const conteo = new Map<string, { n: number; ultimo: string | null }>();
 
     if (ids.length > 0) {
       const pageSize = 1000;
-      let from = 0;
-      for (;;) {
-        const { data: evs, error: e2 } = await sb
-          .from("vehiculo_eventos")
-          .select("vehiculo_id, fecha, tipo, titulo, detalle, lugar")
-          .neq("origen", "seguros")
-          .in("vehiculo_id", ids)
-          .range(from, from + pageSize - 1);
-        if (e2) {
-          if (/vehiculo_eventos|does not exist|schema cache/i.test(e2.message)) break;
-          throw e2;
+      const primera = await sb
+        .from("vehiculo_eventos")
+        .select("vehiculo_id, fecha")
+        .neq("origen", "seguros")
+        .in("vehiculo_id", ids)
+        .range(0, pageSize - 1);
+      if (primera.error) {
+        if (!/vehiculo_eventos|does not exist|schema cache/i.test(primera.error.message)) {
+          throw primera.error;
         }
-        const batch = evs ?? [];
-        for (const e of batch) {
-          const cur = conteo.get(e.vehiculo_id) ?? { n: 0, ultimo: null, lineas: [] };
-          cur.n += 1;
-          if (!cur.ultimo || e.fecha > cur.ultimo) cur.ultimo = e.fecha;
-          const texto = [e.tipo, e.titulo, e.detalle, e.lugar]
-            .filter(Boolean)
-            .join(" ")
-            .replace(/\s+/g, " ")
-            .trim();
-          if (texto) cur.lineas.push({ fecha: e.fecha, texto });
-          conteo.set(e.vehiculo_id, cur);
+      } else {
+        const aplicar = (batch: { vehiculo_id: string; fecha: string }[]) => {
+          for (const e of batch) {
+            const cur = conteo.get(e.vehiculo_id) ?? { n: 0, ultimo: null };
+            cur.n += 1;
+            if (!cur.ultimo || e.fecha > cur.ultimo) cur.ultimo = e.fecha;
+            conteo.set(e.vehiculo_id, cur);
+          }
+        };
+        const batch0 = (primera.data ?? []) as { vehiculo_id: string; fecha: string }[];
+        aplicar(batch0);
+        if (batch0.length >= pageSize) {
+          const offsets = [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000];
+          const siguientes = await Promise.all(
+            offsets.map((from) =>
+              sb
+                .from("vehiculo_eventos")
+                .select("vehiculo_id, fecha")
+                .neq("origen", "seguros")
+                .in("vehiculo_id", ids)
+                .range(from, from + pageSize - 1),
+            ),
+          );
+          for (const pagina of siguientes) {
+            if (pagina.error) throw pagina.error;
+            const batch = (pagina.data ?? []) as { vehiculo_id: string; fecha: string }[];
+            aplicar(batch);
+            if (batch.length < pageSize) break;
+          }
         }
-        if (batch.length < pageSize) break;
-        from += pageSize;
       }
     }
 
@@ -75,11 +86,11 @@ async function listarFlota(): Promise<{ filas: FilaHojaVida[]; error: string | n
           empresa: v.empresa,
           eventos: c?.n ?? 0,
           ultimo: c?.ultimo ?? null,
-          historial: c?.lineas ?? [],
+          historial: [],
         };
       })
       .sort((a, b) => {
-        if ((b.eventos > 0) !== (a.eventos > 0)) return b.eventos > 0 ? 1 : -1;
+        if (b.eventos > 0 !== a.eventos > 0) return b.eventos > 0 ? 1 : -1;
         return String(a.numero).localeCompare(String(b.numero), undefined, { numeric: true });
       });
 
@@ -101,7 +112,7 @@ export default async function HojaVidaIndexPage() {
       <PageHeader
         eyebrow="Operaciones"
         title="Hoja de vida"
-        subtitle="Historial del carro, también el de los que ya salieron: mantenimientos, revisiones, chapistería y entregas. Buscá por carro o por una palabra del historial."
+        subtitle="Historial del carro, también el de los que ya salieron. Buscá por carro, placa o una palabra del historial."
         action={
           <div className="hidden text-right sm:block">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">

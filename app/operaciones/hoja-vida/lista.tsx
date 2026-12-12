@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { FiltersBar, StatusChip, EmptyState } from "@/components/kit";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
+import { buscarHistorialHojaVida } from "./actions";
 
 export type FilaHojaVida = {
   id: string;
@@ -42,6 +43,27 @@ export function HojaVidaLista({
 }) {
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [hitsPorId, setHitsPorId] = useState<Record<string, { fecha: string; texto: string }[]>>(
+    {},
+  );
+
+  useEffect(() => {
+    const needle = q.trim();
+    if (needle.length < 2) {
+      setHitsPorId({});
+      return;
+    }
+    let vivo = true;
+    const t = setTimeout(() => {
+      void buscarHistorialHojaVida(needle).then((r) => {
+        if (vivo) setHitsPorId(r);
+      });
+    }, 280);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [q]);
 
   const contadores = useMemo(() => {
     let con = 0;
@@ -57,7 +79,8 @@ export function HojaVidaLista({
     const needle = q.trim().toLowerCase();
     return filas
       .map((f) => {
-        const hits = matchHistorial(f.historial, needle);
+        const hits =
+          hitsPorId[f.id] ?? matchHistorial(f.historial, needle);
         return { f, hits };
       })
       .filter(({ f, hits }) => {
@@ -77,7 +100,7 @@ export function HojaVidaLista({
           .toLowerCase();
         return blob.includes(needle) || hits.length > 0;
       });
-  }, [filas, q, filtro]);
+  }, [filas, q, filtro, hitsPorId]);
 
   const needle = q.trim().toLowerCase();
 

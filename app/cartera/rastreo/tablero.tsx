@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { StatusChip } from "@/components/kit";
 import {
@@ -106,6 +106,21 @@ export function TableroRastreo({
       setSerie([]);
     });
   }
+
+  // El SSR ya no trae el histórico: se pide al abrir la pestaña.
+  useEffect(() => {
+    if (vista !== "historico" || hist.length > 0) return;
+    let vivo = true;
+    start(async () => {
+      const rows = await cargarHistorialFecha(fechaH);
+      if (!vivo) return;
+      setHist(rows);
+      setSelH(rows[0]?.id_dispositivo ?? null);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [vista, hist.length, fechaH, start]);
 
   function pickHist(id: string) {
     setSelH(id);

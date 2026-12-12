@@ -10,11 +10,8 @@ import {
 import {
   listarCarrosInventario,
   listarCobrosPendientes,
-  listarComparativaPrecios,
   listarInventario,
   listarMovimientos,
-  listarProveedores,
-  recomendacionesCompra,
 } from "../actions";
 import { InventarioVista } from "./vista";
 
@@ -35,37 +32,20 @@ export default async function InventarioPage({
   const presupuesto =
     Number.isFinite(presupuestoRaw) && presupuestoRaw > 0 ? presupuestoRaw : null;
 
-  const [inv, mov, cobros, reco, provs, precios, carros] = await Promise.all([
+  // Primer paint: stock + movimientos + cobros + carros.
+  // Comprar / proveedores / precios se piden al abrir esa pestaña.
+  const [inv, mov, cobros, carros] = await Promise.all([
     listarInventario({ sede, rubro: "todos" }),
     listarMovimientos({ sede }),
     listarCobrosPendientes({ sede }),
-    recomendacionesCompra({ sede, dias: 30, presupuesto }),
-    listarProveedores(),
-    listarComparativaPrecios(),
     listarCarrosInventario(),
   ]);
 
-  const error = !inv.ok
-    ? inv.error
-    : !mov.ok
-      ? mov.error
-      : !cobros.ok
-        ? cobros.error
-        : !reco.ok
-          ? reco.error
-          : !provs.ok
-            ? provs.error
-            : !precios.ok
-              ? precios.error
-              : null;
+  const error = !inv.ok ? inv.error : !mov.ok ? mov.error : !cobros.ok ? cobros.error : null;
   const todas = inv.ok ? inv.filas : [];
   const filas = rubro === "todos" ? todas : todas.filter((f) => f.rubro === rubro);
   const movimientos = mov.ok ? mov.filas : [];
   const pendientesCobro = cobros.ok ? cobros.filas : [];
-  const recomendaciones = reco.ok ? reco.filas : [];
-  const proveedores = provs.ok ? provs.filas : [];
-  const nombresProveedores = provs.ok ? provs.nombres : [];
-  const comparativaPrecios = precios.ok ? precios.filas : [];
 
   return (
     <PageShell width="fluid">
@@ -81,14 +61,15 @@ export default async function InventarioPage({
         filasFiltradas={filas}
         movimientos={movimientos}
         pendientesCobro={pendientesCobro}
-        recomendaciones={recomendaciones}
-        proveedores={proveedores}
-        nombresProveedores={nombresProveedores}
-        comparativaPrecios={comparativaPrecios}
+        recomendaciones={[]}
+        proveedores={[]}
+        nombresProveedores={[]}
+        comparativaPrecios={[]}
         carros={carros}
         presupuestoInicial={presupuesto != null ? String(presupuesto) : ""}
         fechaHoy={hoyPanama()}
         error={error}
+        diferirExtras
       />
     </PageShell>
   );

@@ -28,7 +28,10 @@ import {
   asignarCobroSalida,
   crearItemInventario,
   editarMovimiento,
+  listarComparativaPrecios,
   listarEdicionesMovimiento,
+  listarProveedores,
+  recomendacionesCompra,
   registrarMovimiento,
   transferirEntreSedes,
   type CarroInventario,
@@ -58,14 +61,15 @@ export function InventarioVista({
   filasFiltradas,
   movimientos,
   pendientesCobro,
-  recomendaciones,
-  proveedores,
-  nombresProveedores,
-  comparativaPrecios,
+  recomendaciones: recomendacionesIni,
+  proveedores: proveedoresIni,
+  nombresProveedores: nombresProveedoresIni,
+  comparativaPrecios: comparativaPreciosIni,
   carros,
   presupuestoInicial = "",
   fechaHoy,
   error,
+  diferirExtras = false,
 }: {
   sede: SedeInventario;
   rubro: RubroInventario | "todos";
@@ -81,6 +85,8 @@ export function InventarioVista({
   presupuestoInicial?: string;
   fechaHoy: string;
   error: string | null;
+  /** Si true, comprar/proveedores/precios se cargan al abrir esa pestaña. */
+  diferirExtras?: boolean;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -100,6 +106,40 @@ export function InventarioVista({
   const [movHasta, setMovHasta] = useState("");
   const [movCarroId, setMovCarroId] = useState("");
   const [movQ, setMovQ] = useState("");
+  const [recomendaciones, setRecomendaciones] = useState(recomendacionesIni);
+  const [proveedores, setProveedores] = useState(proveedoresIni);
+  const [nombresProveedores, setNombresProveedores] = useState(nombresProveedoresIni);
+  const [comparativaPrecios, setComparativaPrecios] = useState(comparativaPreciosIni);
+  const [extrasPending, setExtrasPending] = useState(false);
+  const [extrasListos, setExtrasListos] = useState(!diferirExtras);
+
+  useEffect(() => {
+    if (!diferirExtras || extrasListos) return;
+    if (tab !== "comprar" && tab !== "proveedores") return;
+    let vivo = true;
+    setExtrasPending(true);
+    const presupuestoN = Number(String(presupuesto).trim());
+    const presupuestoOk =
+      Number.isFinite(presupuestoN) && presupuestoN > 0 ? presupuestoN : null;
+    void Promise.all([
+      recomendacionesCompra({ sede, dias: 30, presupuesto: presupuestoOk }),
+      listarProveedores(),
+      listarComparativaPrecios(),
+    ]).then(([reco, provs, precios]) => {
+      if (!vivo) return;
+      if (reco.ok) setRecomendaciones(reco.filas);
+      if (provs.ok) {
+        setProveedores(provs.filas);
+        setNombresProveedores(provs.nombres);
+      }
+      if (precios.ok) setComparativaPrecios(precios.filas);
+      setExtrasListos(true);
+      setExtrasPending(false);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [diferirExtras, extrasListos, tab, sede, presupuesto]);
 
   const movimientosFiltrados = useMemo(() => {
     const needle = movQ.trim().toLowerCase();
@@ -461,7 +501,11 @@ export function InventarioVista({
         </div>
       )}
 
-      {!error && tab === "comprar" && (
+      {!error && tab === "comprar" && extrasPending && (
+        <p className="text-sm text-muted">Cargando sugerencias de compra…</p>
+      )}
+
+      {!error && tab === "comprar" && !extrasPending && (
         <div className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <p className="text-sm text-muted max-w-xl">
@@ -562,7 +606,11 @@ export function InventarioVista({
         </div>
       )}
 
-      {!error && tab === "proveedores" && (
+      {!error && tab === "proveedores" && extrasPending && (
+        <p className="text-sm text-muted">Cargando proveedores…</p>
+      )}
+
+      {!error && tab === "proveedores" && !extrasPending && (
         <div className="space-y-6">
           <p className="text-sm text-muted max-w-2xl">
             Se van creando solos cuando Ángela pone proveedor + precio en una entrada. Con más

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, unstable_cache } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { diacorConfigurado, DiacorError, posicionesGps } from "@/lib/gps/diacor";
 import { armarFilas, sugerenciasVinculo } from "@/lib/gps/vincular";
@@ -8,6 +8,12 @@ import { alertasGpsPendientes, cargarVehiculosGps, revisarGpsDelDia } from "@/li
 import { historialDelDia, serieDispositivo, type FilaHistorialGps, type PuntoSerie } from "@/lib/gps/historico";
 import { hoyPanama } from "@/lib/cartera/fecha";
 import { fueraDeFlota } from "@/lib/cartera/pausa-productiva";
+
+const posicionesGpsCache = unstable_cache(
+  async () => posicionesGps(),
+  ["diacor-posiciones-v1"],
+  { revalidate: 45 },
+);
 
 export type TableroRastreo = {
   configurado: boolean;
@@ -47,11 +53,11 @@ export async function cargarTableroRastreo(fechaHist?: string): Promise<TableroR
     return { ...vacio, error: "Faltan DIACOR_USER y DIACOR_PASSWORD en el entorno." };
   }
   try {
-    const [posiciones, vehiculos, alertas, historial] = await Promise.all([
-      posicionesGps(),
+    // Histórico se carga al abrir la pestaña (cargarHistorialFecha).
+    const [posiciones, vehiculos, alertas] = await Promise.all([
+      posicionesGpsCache(),
       cargarVehiculosGps(),
       alertasGpsPendientes(),
-      historialDelDia(fecha).catch(() => [] as FilaHistorialGps[]),
     ]);
     const filas = armarFilas(posiciones, vehiculos);
     let mov = 0;
@@ -73,7 +79,7 @@ export async function cargarTableroRastreo(fechaHist?: string): Promise<TableroR
       detenidos: det,
       sinSenal: sin,
       alertas,
-      historial,
+      historial: [],
       fechaHistorial: fecha,
       cargadoAt: new Date().toISOString(),
       error: null,
