@@ -38,7 +38,8 @@ export type PanelOperativo = {
   porEntregar: HuecoEmpresa[];
 };
 
-const SIN_PRODUCIR = ["improductivo", "chapisteria", "mantenimiento"] as const;
+/** Misma familia que el filtro de Carros: improductivo, mecánica/taller, chapistería, colisión. */
+const SIN_PRODUCIR = ["improductivo", "chapisteria", "mantenimiento", "mecanica", "colision"] as const;
 
 function uno<T>(valor: T | T[] | null | undefined): T | null {
   if (!valor) return null;
@@ -170,12 +171,22 @@ async function leerImproductivos(hoy: string, empresaIds: string[] | null): Prom
   porEntregar: HuecoEmpresa[];
 }> {
   const sb = createServerSupabase();
-  let q = sb
-    .from("vehiculos")
-    .select("estado, empresa_id, empresa:empresas(codigo), contratos(estado, letra_diaria, descuento_puntual, cobra_domingo, cuota_domingo)")
-    .in("estado", [...SIN_PRODUCIR, "por_entregar"]);
+  const sel =
+    "estado, empresa_id, empresa:empresas(codigo), contratos(estado, letra_diaria, descuento_puntual, cobra_domingo, cuota_domingo)";
+  let q = sb.from("vehiculos").select(sel).in("estado", [...SIN_PRODUCIR, "por_entregar"]);
   if (empresaIds) q = q.in("empresa_id", empresaIds);
-  const { data, error } = await q;
+  let { data, error } = await q;
+  // Si el enum aún no tiene mecanica/colision, reintenta sin esos valores.
+  if (error && /mecanica|colision|invalid input value|enum/i.test(error.message)) {
+    let q2 = sb
+      .from("vehiculos")
+      .select(sel)
+      .in("estado", ["improductivo", "chapisteria", "mantenimiento", "por_entregar"]);
+    if (empresaIds) q2 = q2.in("empresa_id", empresaIds);
+    const second = await q2;
+    data = second.data;
+    error = second.error;
+  }
   if (error) throw new Error(error.message);
 
   const impro = new Map<string, ImproductivoEmpresa>();
@@ -257,7 +268,7 @@ async function leerBaseOperativa(hoy: string, empresasKey: string): Promise<Base
   };
 }
 
-const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v3"], {
+const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v4"], {
   revalidate: 60 * 10,
   tags: ["extracto-dia"],
 });

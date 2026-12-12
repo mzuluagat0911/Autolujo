@@ -2,13 +2,15 @@ import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama, fechaConDia } from "@/lib/cartera/fecha";
 import { conversacionesEnEspera } from "@/lib/cartera/pipeline";
-import { PageHeader, Kpi, Money, StatusChip } from "@/components/kit";
+import { PageHeader, Band, Kpi, Money, StatusChip } from "@/components/kit";
 import { lineaSalidaHoy, salidasDelDia } from "@/lib/cartera/salidas-aplicar";
 import { etiquetaAlcance, leerAlcance } from "@/lib/cartera/alcance";
 import { estadosCuentaPanel } from "@/lib/cartera/estado-cuenta-cache";
 import { esAdelantado, type EstadoCuenta } from "@/lib/cartera/estado-cuenta";
 import type { EstadoCuentaFila } from "@/app/cartera/estados-cuenta/types";
 import { leerPanelOperativo } from "@/lib/cartera/panel-operativo";
+import { resumenCobranzaHoy } from "@/lib/cartera/resumen-cobranza";
+import { CobranzaMes } from "@/components/cobranza-mes";
 import { PanelOperativoVista } from "./panel-operativo";
 
 export const dynamic = "force-dynamic";
@@ -172,7 +174,11 @@ export default async function PanelCartera() {
   const alcance = await leerAlcance();
   const contratoIds = await idsContratosAlcance(alcance.empresaIds);
   const hoy = hoyPanama();
-  const [d, salidasHoy] = await Promise.all([getDatos(contratoIds), salidasDelDia(hoy)]);
+  const [d, salidasHoy, cobranza] = await Promise.all([
+    getDatos(contratoIds),
+    salidasDelDia(hoy),
+    resumenCobranzaHoy().catch(() => null),
+  ]);
   const operativo = await leerPanelOperativo({
     hoy,
     empresaIds: alcance.empresaIds,
@@ -210,8 +216,19 @@ export default async function PanelCartera() {
         </p>
       ) : (
         <div className="mt-8 space-y-10">
+          {cobranza && (
+            <Band title="Cobranza del mes" status="active">
+              <CobranzaMes c={cobranza} mostrarLinkMeta />
+            </Band>
+          )}
+
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Hoy</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+              Cobro de hoy
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              Lo que el extracto pide hoy, lo ya cobrado y lo que falta conciliar.
+            </p>
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Kpi
                 label="A cobrar hoy"
@@ -293,7 +310,12 @@ export default async function PanelCartera() {
           )}
 
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">El día de hoy</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+              Cómo va el día
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              Cuántos carros ya cubrieron el extracto, cuántos faltan y qué chats hay que atender.
+            </p>
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Cubeta
                 label="Cubiertos"

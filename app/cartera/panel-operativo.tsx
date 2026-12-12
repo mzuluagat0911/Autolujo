@@ -9,7 +9,8 @@ import type { PanelOperativo } from "@/lib/cartera/panel-operativo";
 const ESTADO: Record<string, string> = {
   improductivo: "Improductivo",
   chapisteria: "Chapistería",
-  mantenimiento: "Mantenimiento",
+  mantenimiento: "Mecánica",
+  mecanica: "Mecánica",
   colision: "Colisión",
 };
 
@@ -110,32 +111,32 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
           <Kpi
             label="Recaudo del filtro"
             value={<Money amount={total} />}
-            hint={`${recaudo.reduce((a, r) => a + r.pagos, 0)} pagos · todo ingreso a cartera`}
+            hint={`${recaudo.reduce((a, r) => a + r.pagos, 0)} pagos · responde a los días elegidos arriba`}
             tone="good"
           />
           <Kpi
-            label="Carros sin pagar"
+            label="Carros sin pagar hoy"
             value={carrosNoPagos}
-            hint="Extracto de hoy todavía abierto"
+            hint="Siempre el extracto de hoy (no cambia con el filtro de días)"
             tone={carrosNoPagos > 0 ? "crit" : "good"}
           />
           <Kpi
-            label="Plata que no entró"
+            label="Plata sin pagar hoy"
             value={<Money amount={plataNoPagos} />}
-            hint="Suma del extracto de esos carros"
+            hint="Total del extracto abierto de hoy"
             tone={plataNoPagos > 0.009 ? "crit" : "good"}
           />
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Tabla
-            titulo="Por día"
+            titulo="Por día (filtro)"
             columnas={["Día", "Pagos", "Recaudo"]}
             filas={porDia.map((f) => [fechaConDia(f.fecha), String(f.pagos), f.monto])}
             vacio="No hay recaudo en esos días."
           />
           <Tabla
-            titulo="Por empresa"
+            titulo="Por empresa (filtro)"
             columnas={["Empresa", "Pagos", "Recaudo"]}
             filas={porEmpresa
               .filter((f) => empresa === "todas" || f.codigo === empresa)
@@ -143,12 +144,34 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
             vacio="No hay recaudo de esa empresa."
           />
         </div>
+
+        {noPagos.length > 0 && (
+          <div className="mt-4">
+            <Tabla
+              titulo="Sin pagar hoy, por empresa"
+              columnas={["Empresa", "Carros", "Extracto"]}
+              filas={noPagos.map((f) => [siglaEmpresa(f.empresa), String(f.carros), f.monto])}
+              vacio=""
+            />
+            <p className="mt-2 text-xs text-muted">
+              Esta tabla es del extracto de hoy. Los chips de día solo cambian el recaudo de arriba.
+            </p>
+          </div>
+        )}
       </section>
 
       <section>
         <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Improductivos</h2>
+        <p className="mt-1 text-sm text-muted">
+          Misma lectura que en Carros: improductivo, mecánica, chapistería y colisión.
+        </p>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Kpi label="Improductivos" value={carrosImpro} hint="Improductivo, taller y colisión" tone={carrosImpro > 0 ? "warn" : "default"} />
+          <Kpi
+            label="Improductivos"
+            value={carrosImpro}
+            hint="Improductivo + mecánica + chapistería + colisión"
+            tone={carrosImpro > 0 ? "warn" : "default"}
+          />
           <Kpi
             label="Letra que no corre"
             value={<Money amount={letraImpro} />}
@@ -168,16 +191,9 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
           </div>
         ) : (
           <div className="mt-4">
-            <EmptyState title="No hay carros improductivos" hint="Chapistería, mantenimiento, colisión e improductivo aparecen aquí." />
-          </div>
-        )}
-        {noPagos.length > 0 && (
-          <div className="mt-4">
-            <Tabla
-              titulo="Sin pagar, por empresa"
-              columnas={["Empresa", "Carros", "Extracto"]}
-              filas={noPagos.map((f) => [siglaEmpresa(f.empresa), String(f.carros), f.monto])}
-              vacio=""
+            <EmptyState
+              title="No hay carros improductivos"
+              hint="Chapistería, mecánica, colisión e improductivo aparecen aquí."
             />
           </div>
         )}

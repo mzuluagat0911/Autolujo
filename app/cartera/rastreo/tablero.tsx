@@ -306,7 +306,7 @@ function Historico({
             className="rounded-lg bg-paper px-3 py-2.5 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-ink/20"
           />
         </label>
-        <p className="pb-1 text-sm text-muted sm:ml-2">
+        <p className="pb-1 text-sm text-muted sm:ml-2 sm:mr-auto">
           {pending ? (
             "Cargando…"
           ) : (
@@ -316,6 +316,12 @@ function Historico({
             </>
           )}
         </p>
+        <a
+          href={`/cartera/rastreo/informe?fecha=${encodeURIComponent(fecha)}`}
+          className="rounded-lg bg-ink px-3 py-2.5 text-center text-sm font-medium text-white hover:bg-black"
+        >
+          Descargar informe del día
+        </a>
       </div>
 
       {fila?.latitud != null && fila.longitud != null && (
