@@ -2,7 +2,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/kit";
 import { siglaEmpresa } from "@/lib/cartera/empresa";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 type Empresa = {
   id: string;

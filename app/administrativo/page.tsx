@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/kit";
 import { SEDES_INVENTARIO } from "@/lib/administrativo/inventario";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 600;
 
 export default function AdministrativoPage() {
   return (

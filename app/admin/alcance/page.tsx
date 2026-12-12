@@ -7,7 +7,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { leerAlcance, etiquetaAlcance } from "@/lib/cartera/alcance";
 import { FormAlcance } from "./form";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function AlcancePage() {
   const yo = await sesionEquipo();

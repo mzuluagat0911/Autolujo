@@ -1,13 +1,12 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama, fechaConDia, sumarDias } from "@/lib/cartera/fecha";
 import { conversacionesEnEspera } from "@/lib/cartera/pipeline";
 import { PageHeader, Band, Kpi, Money, StatusChip } from "@/components/kit";
 import { lineaSalidaHoy, salidasDelDia } from "@/lib/cartera/salidas-aplicar";
 import { etiquetaAlcance, leerAlcance } from "@/lib/cartera/alcance";
-import { estadosCuentaPanel } from "@/lib/cartera/estado-cuenta-cache";
-import { esAdelantado, type EstadoCuenta } from "@/lib/cartera/estado-cuenta";
-import type { EstadoCuentaFila } from "@/app/cartera/estados-cuenta/types";
+import { kpisExtractoPanel } from "@/lib/cartera/estado-cuenta-cache";
 import { leerPanelOperativoBase, panelConNoPagos } from "@/lib/cartera/panel-operativo";
 import { resumenCobranzaHoy } from "@/lib/cartera/resumen-cobranza";
 import { CobranzaMes } from "@/components/cobranza-mes";
@@ -35,7 +34,7 @@ type Datos = {
   sinCubrirMonto: number;
   /** Adelantados (letra por delante). */
   adelantados: number;
-  estados: EstadoCuentaFila[];
+  slim: Awaited<ReturnType<typeof kpisExtractoPanel>>["slim"];
   necesitaRespuesta: number;
   esperandoHace: number;
   error: string | null;
@@ -59,11 +58,6 @@ async function idsContratosAlcance(
   return ((data ?? []) as { id: string }[]).map((r) => r.id);
 }
 
-function enAlcance(e: EstadoCuenta, ids: string[] | null): boolean {
-  if (!ids) return true;
-  return ids.includes(e.contratoId);
-}
-
 async function getDatos(contratoIds: string[] | null): Promise<Datos> {
   const base: Datos = {
     ok: false,
@@ -77,7 +71,7 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
     sinCubrirN: 0,
     sinCubrirMonto: 0,
     adelantados: 0,
-    estados: [],
+    slim: [],
     necesitaRespuesta: 0,
     esperandoHace: 0,
     error: null,
@@ -107,37 +101,15 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
       porRevQ = porRevQ.in("contrato_id", contratoIds);
     }
 
-    const [pagosHoy, porRev, necesita, esperando, estados] = await Promise.all([
+    const [pagosHoy, porRev, necesita, esperando, kpis] = await Promise.all([
       pagosHoyQ,
       porRevQ,
       sb.from("conversaciones").select("*", { count: "exact", head: true }).eq("necesita_humano", true),
       conversacionesEnEspera(MINUTOS_ESPERA),
-      estadosCuentaPanel(),
+      kpisExtractoPanel(contratoIds),
     ]);
     const err = pagosHoy.error ?? porRev.error ?? necesita.error;
     if (err) throw err;
-
-    const vivos = estados.filter((e) => enAlcance(e, contratoIds));
-
-    let aCobrarHoy = 0;
-    let cubiertos = 0;
-    let sinCubrirN = 0;
-    let sinCubrirMonto = 0;
-    let adelantados = 0;
-    let saldoLibro = 0;
-
-    for (const e of vivos) {
-      saldoLibro += Math.max(Number(e.saldoVista) || 0, 0);
-      if (esAdelantado(e)) adelantados += 1;
-      const t = e.totalCobrarHoy;
-      if (t > 0.009) {
-        aCobrarHoy += t;
-        sinCubrirN += 1;
-        sinCubrirMonto += t;
-      } else {
-        cubiertos += 1;
-      }
-    }
 
     const cobradoHoy = (pagosHoy.data ?? []).reduce(
       (a, r: { monto: number | null }) => a + Number(r.monto ?? 0),
@@ -150,17 +122,17 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
 
     return {
       ok: true,
-      contratosActivos: vivos.length,
-      saldoLibro: Math.round(saldoLibro * 100) / 100,
-      aCobrarHoy: Math.round(aCobrarHoy * 100) / 100,
+      contratosActivos: kpis.contratosActivos,
+      saldoLibro: kpis.saldoLibro,
+      aCobrarHoy: kpis.aCobrarHoy,
       cobradoHoy: Math.round(cobradoHoy * 100) / 100,
       porConciliarN: porRev.data?.length ?? 0,
       porConciliarMonto: Math.round(porConciliarMonto * 100) / 100,
-      cubiertos,
-      sinCubrirN,
-      sinCubrirMonto: Math.round(sinCubrirMonto * 100) / 100,
-      adelantados,
-      estados: vivos,
+      cubiertos: kpis.cubiertos,
+      sinCubrirN: kpis.sinCubrirN,
+      sinCubrirMonto: kpis.sinCubrirMonto,
+      adelantados: kpis.adelantados,
+      slim: kpis.slim,
       necesitaRespuesta: necesita.count ?? 0,
       esperandoHace: esperando,
       error: null,
@@ -171,6 +143,183 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
 }
 
 const HOY = fechaConDia(hoyPanama());
+
+function KpisSkeleton() {
+  return (
+    <div className="space-y-10">
+      <div>
+        <div className="h-3 w-28 animate-pulse rounded bg-surface-2" />
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-28 animate-pulse rounded-xl bg-surface ring-1 ring-line" />
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className="h-24 animate-pulse rounded-xl bg-surface ring-1 ring-line" />
+        ))}
+      </div>
+      <div className="h-40 animate-pulse rounded-xl bg-surface ring-1 ring-line" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="h-32 animate-pulse rounded-xl bg-surface ring-1 ring-line" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+async function BloqueExtracto({
+  contratoIds,
+  baseOp,
+  etiqueta,
+}: {
+  contratoIds: string[] | null;
+  baseOp: Awaited<ReturnType<typeof leerPanelOperativoBase>> | Error;
+  etiqueta: string | null;
+}) {
+  const d = await getDatos(contratoIds);
+  const operativo =
+    baseOp instanceof Error ? baseOp : panelConNoPagos(baseOp, d.slim);
+  const cobertura =
+    d.contratosActivos > 0
+      ? Math.round((d.cubiertos / d.contratosActivos) * 100)
+      : 0;
+
+  if (d.error) {
+    return (
+      <p className="rounded-2xl bg-surface p-6 font-mono text-xs text-muted ring-1 ring-line/60">
+        {d.error}
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-10">
+      <div>
+        <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          Cobro de hoy
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          Lo que el extracto pide hoy, lo ya cobrado y lo que falta conciliar.
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Kpi
+            label="A cobrar hoy"
+            value={<Money amount={d.aCobrarHoy} />}
+            hint="Suma del extracto (WhatsApp)"
+            tone={d.aCobrarHoy > 0.009 ? "crit" : "good"}
+          />
+          <Kpi
+            label="Cobrado hoy"
+            value={<Money amount={d.cobradoHoy} />}
+            hint="Conciliado / oficina"
+            tone="good"
+          />
+          <Kpi
+            label="Por conciliar"
+            value={<Money amount={d.porConciliarMonto} />}
+            hint={
+              d.porConciliarN > 0
+                ? `${d.porConciliarN} comprobante${d.porConciliarN === 1 ? "" : "s"} pendiente${d.porConciliarN === 1 ? "" : "s"}`
+                : "Bandeja limpia"
+            }
+            tone={d.porConciliarMonto > 0.009 ? "warn" : "default"}
+          />
+          <Kpi
+            label="Sin cubrir"
+            value={<Money amount={d.sinCubrirMonto} />}
+            hint={
+              d.sinCubrirN > 0
+                ? `${d.sinCubrirN} carro${d.sinCubrirN === 1 ? "" : "s"} con extracto abierto`
+                : "Todos cubiertos"
+            }
+            tone={d.sinCubrirMonto > 0.009 ? "crit" : "good"}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Kpi
+          label="Contratos activos"
+          value={d.contratosActivos}
+          hint={etiqueta ? `En alcance · ${etiqueta}` : "Carros con arrendatario"}
+        />
+        <Kpi
+          label="Saldo libro"
+          value={<Money amount={d.saldoLibro} />}
+          hint="Deuda viva en cuenta (cargos − pagos)"
+        />
+        <Kpi
+          label="Cobertura del día"
+          value={`${cobertura}%`}
+          hint={`${d.cubiertos} de ${d.contratosActivos} con extracto en $0`}
+          tone={cobertura >= 70 ? "good" : cobertura >= 40 ? "warn" : "crit"}
+        />
+      </div>
+
+      {operativo instanceof Error ? (
+        <p className="rounded-xl bg-surface px-5 py-4 font-mono text-xs text-muted ring-1 ring-line">
+          {operativo.message}
+        </p>
+      ) : (
+        <PanelOperativoVista datos={operativo} />
+      )}
+
+      <div>
+        <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+          Cómo va el día
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          Cuántos carros ya cubrieron el extracto, cuántos faltan y qué chats hay que atender.
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Cubeta
+            label="Cubiertos"
+            valor={d.cubiertos}
+            tono="good"
+            hint="Extracto en $0 (pagaron o adelanto)"
+          />
+          <Cubeta
+            label="Sin cubrir"
+            valor={d.sinCubrirN}
+            tono="warn"
+            hint="Aún deben el extracto de hoy"
+            href="/cartera/por-llamar"
+          />
+          <Cubeta
+            label="Comprobantes"
+            valor={d.porConciliarN}
+            tono="crit"
+            hint={
+              d.porConciliarMonto > 0.009
+                ? `USD ${Math.round(d.porConciliarMonto).toLocaleString("es-PA")} por conciliar`
+                : "Bandeja WA / alertas"
+            }
+            href="/cartera/pagos"
+          />
+          <Cubeta
+            label="Necesitan respuesta"
+            valor={d.necesitaRespuesta}
+            tono={d.esperandoHace > 0 ? "crit" : "azul"}
+            hint={
+              d.esperandoHace > 0
+                ? `${d.esperandoHace} llevan +2 h esperando`
+                : "Chats escalados"
+            }
+            href="/cartera/conversaciones"
+          />
+        </div>
+        {d.adelantados > 0 && (
+          <p className="mt-3 text-xs text-muted">
+            {d.adelantados} carro{d.adelantados === 1 ? "" : "s"} con pago adelantado (letra por delante).
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default async function PanelCartera() {
   const alcance = await leerAlcance();
@@ -184,14 +333,7 @@ export default async function PanelCartera() {
     salidasDelDia(hoy),
     resumenCobranzaHoy().catch(() => null),
   ]);
-  const d = await getDatos(contratoIds);
-  const operativo =
-    baseOp instanceof Error ? baseOp : panelConNoPagos(baseOp, d.estados);
   const etiqueta = etiquetaAlcance(alcance.codigos);
-  const cobertura =
-    d.contratosActivos > 0
-      ? Math.round((d.cubiertos / d.contratosActivos) * 100)
-      : 0;
 
   return (
     <div className="mx-auto max-w-6xl py-10">
@@ -213,179 +355,56 @@ export default async function PanelCartera() {
         </div>
       )}
 
-      {d.error ? (
-        <p className="mt-8 rounded-2xl bg-surface p-6 font-mono text-xs text-muted ring-1 ring-line/60">
-          {d.error}
-        </p>
-      ) : (
-        <div className="mt-8 space-y-10">
-          {cobranza && (
-            <Band title="Cobranza del mes" status="active">
-              <CobranzaMes c={cobranza} mostrarLinkMeta />
-            </Band>
-          )}
+      <div className="mt-8 space-y-10">
+        {cobranza && (
+          <Band title="Cobranza del mes" status="active">
+            <CobranzaMes c={cobranza} mostrarLinkMeta />
+          </Band>
+        )}
 
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-              Cobro de hoy
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              Lo que el extracto pide hoy, lo ya cobrado y lo que falta conciliar.
+        <Suspense fallback={<KpisSkeleton />}>
+          <BloqueExtracto contratoIds={contratoIds} baseOp={baseOp} etiqueta={etiqueta} />
+        </Suspense>
+
+        {salidasHoy.length > 0 && (
+          <div className="rounded-xl bg-ambar-wash px-5 py-4 ring-1 ring-ambar/25">
+            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-ambar">
+              Salidas de hoy · {salidasHoy.length}
             </p>
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi
-                label="A cobrar hoy"
-                value={<Money amount={d.aCobrarHoy} />}
-                hint="Suma del extracto (WhatsApp)"
-                tone={d.aCobrarHoy > 0.009 ? "crit" : "good"}
-              />
-              <Kpi
-                label="Cobrado hoy"
-                value={<Money amount={d.cobradoHoy} />}
-                hint="Conciliado / oficina"
-                tone="good"
-              />
-              <Kpi
-                label="Por conciliar"
-                value={<Money amount={d.porConciliarMonto} />}
-                hint={
-                  d.porConciliarN > 0
-                    ? `${d.porConciliarN} comprobante${d.porConciliarN === 1 ? "" : "s"} pendiente${d.porConciliarN === 1 ? "" : "s"}`
-                    : "Bandeja limpia"
-                }
-                tone={d.porConciliarMonto > 0.009 ? "warn" : "default"}
-              />
-              <Kpi
-                label="Sin cubrir"
-                value={<Money amount={d.sinCubrirMonto} />}
-                hint={
-                  d.sinCubrirN > 0
-                    ? `${d.sinCubrirN} carro${d.sinCubrirN === 1 ? "" : "s"} con extracto abierto`
-                    : "Todos cubiertos"
-                }
-                tone={d.sinCubrirMonto > 0.009 ? "crit" : "good"}
-              />
-            </div>
+            <ul className="mt-2 space-y-1 text-sm">
+              {salidasHoy.map((s) => (
+                <li key={s.id}>
+                  <Link href="/cartera/vehiculos" className="hover:underline">
+                    {lineaSalidaHoy(s)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
+        )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Kpi
-              label="Contratos activos"
-              value={d.contratosActivos}
-              hint={etiqueta ? `En alcance · ${etiqueta}` : "Carros con arrendatario"}
+        <div>
+          <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Herramientas</h2>
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Acceso href="/cartera/por-llamar" titulo="Por llamar" desc="Quién debe hoy y no ha pagado" />
+            <Acceso href="/cartera/conversaciones" titulo="Conversaciones" desc="Los chats del agente con cada arrendatario" />
+            <Acceso href="/cartera/pagos" titulo="Comprobantes" desc="Bandeja WhatsApp y alertas (antes del extracto)" />
+            <Acceso href="/cartera/extractos" titulo="Conciliación" desc="Oficina, extracto bancario y cruce exacto" />
+            <Acceso href="/cartera/vehiculos" titulo="Carros" desc="La flota por empresa" />
+            <Acceso href="/cartera/rastreo" titulo="Rastreo" desc="Dónde está cada carro ahora (Diacor)" />
+            <Acceso href="/cartera/clientes" titulo="Clientes" desc="Directorio de arrendatarios" />
+            <Acceso href="/cartera/tarifario" titulo="Tarifario" desc="Letra diaria por modelo" />
+            <Acceso
+              href="/cartera/cobros-taller"
+              titulo="Cobros de taller"
+              desc="Chapistería / novedades: ítems y montos a cargar al contrato"
             />
-              <Kpi
-                label="Saldo libro"
-                value={<Money amount={d.saldoLibro} />}
-                hint="Deuda viva en cuenta (cargos − pagos)"
-              />
-            <Kpi
-              label="Cobertura del día"
-              value={`${cobertura}%`}
-              hint={`${d.cubiertos} de ${d.contratosActivos} con extracto en $0`}
-              tone={cobertura >= 70 ? "good" : cobertura >= 40 ? "warn" : "crit"}
-            />
-          </div>
-
-          {operativo instanceof Error ? (
-            <p className="rounded-xl bg-surface px-5 py-4 font-mono text-xs text-muted ring-1 ring-line">
-              {operativo.message}
-            </p>
-          ) : (
-            <PanelOperativoVista datos={operativo} />
-          )}
-
-          {salidasHoy.length > 0 && (
-            <div className="rounded-xl bg-ambar-wash px-5 py-4 ring-1 ring-ambar/25">
-              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-ambar">
-                Salidas de hoy · {salidasHoy.length}
-              </p>
-              <ul className="mt-2 space-y-1 text-sm">
-                {salidasHoy.map((s) => (
-                  <li key={s.id}>
-                    <Link href="/cartera/vehiculos" className="hover:underline">
-                      {lineaSalidaHoy(s)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
-              Cómo va el día
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              Cuántos carros ya cubrieron el extracto, cuántos faltan y qué chats hay que atender.
-            </p>
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Cubeta
-                label="Cubiertos"
-                valor={d.cubiertos}
-                tono="good"
-                hint="Extracto en $0 (pagaron o adelanto)"
-              />
-              <Cubeta
-                label="Sin cubrir"
-                valor={d.sinCubrirN}
-                tono="warn"
-                hint="Aún deben el extracto de hoy"
-                href="/cartera/por-llamar"
-              />
-              <Cubeta
-                label="Comprobantes"
-                valor={d.porConciliarN}
-                tono="crit"
-                hint={
-                  d.porConciliarMonto > 0.009
-                    ? `USD ${Math.round(d.porConciliarMonto).toLocaleString("es-PA")} por conciliar`
-                    : "Bandeja WA / alertas"
-                }
-                href="/cartera/pagos"
-              />
-              <Cubeta
-                label="Necesitan respuesta"
-                valor={d.necesitaRespuesta}
-                tono={d.esperandoHace > 0 ? "crit" : "azul"}
-                hint={
-                  d.esperandoHace > 0
-                    ? `${d.esperandoHace} llevan +2 h esperando`
-                    : "Chats escalados"
-                }
-                href="/cartera/conversaciones"
-              />
-            </div>
-            {d.adelantados > 0 && (
-              <p className="mt-3 text-xs text-muted">
-                {d.adelantados} carro{d.adelantados === 1 ? "" : "s"} con pago adelantado (letra por delante).
-              </p>
-            )}
-          </div>
-
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Herramientas</h2>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Acceso href="/cartera/por-llamar" titulo="Por llamar" desc="Quién debe hoy y no ha pagado" />
-              <Acceso href="/cartera/conversaciones" titulo="Conversaciones" desc="Los chats del agente con cada arrendatario" />
-              <Acceso href="/cartera/pagos" titulo="Comprobantes" desc="Bandeja WhatsApp y alertas (antes del extracto)" />
-              <Acceso href="/cartera/extractos" titulo="Conciliación" desc="Oficina, extracto bancario y cruce exacto" />
-              <Acceso href="/cartera/vehiculos" titulo="Carros" desc="La flota por empresa" />
-              <Acceso href="/cartera/rastreo" titulo="Rastreo" desc="Dónde está cada carro ahora (Diacor)" />
-              <Acceso href="/cartera/clientes" titulo="Clientes" desc="Directorio de arrendatarios" />
-              <Acceso href="/cartera/tarifario" titulo="Tarifario" desc="Letra diaria por modelo" />
-              <Acceso
-                href="/cartera/cobros-taller"
-                titulo="Cobros de taller"
-                desc="Chapistería / novedades: ítems y montos a cargar al contrato"
-              />
-              <Acceso href="/operaciones/licencias" titulo="Licencias" desc="Semáforo por vencimiento de licencia" />
-              <Acceso href="/operaciones/mantenimiento" titulo="Mantenimiento" desc="Carros por km (FULL cada 6.000)" />
-              <Acceso href="/operaciones/placas" titulo="Placas y revisado" desc="Vencimientos del revisado" />
-            </div>
+            <Acceso href="/operaciones/licencias" titulo="Licencias" desc="Semáforo por vencimiento de licencia" />
+            <Acceso href="/operaciones/mantenimiento" titulo="Mantenimiento" desc="Carros por km (FULL cada 6.000)" />
+            <Acceso href="/operaciones/placas" titulo="Placas y revisado" desc="Vencimientos del revisado" />
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

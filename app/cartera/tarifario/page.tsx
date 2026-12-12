@@ -4,7 +4,7 @@ import { Field, Select, SubmitButton, FormCard } from "@/components/form";
 import { siglaEmpresa } from "@/lib/cartera/empresa";
 import { createTarifa } from "./actions";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 type Empresa = { id: string; codigo: string; nombre: string };
 type Tarifa = {

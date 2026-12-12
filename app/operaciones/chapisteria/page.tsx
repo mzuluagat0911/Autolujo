@@ -2,7 +2,7 @@ import { PageHeader, PageShell } from "@/components/kit";
 import Link from "next/link";
 import { ChapisteriaVista } from "./vista";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default function ChapisteriaPage() {
   return (

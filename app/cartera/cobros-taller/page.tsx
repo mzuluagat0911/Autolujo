@@ -1,7 +1,7 @@
 import { PageHeader, PageShell } from "@/components/kit";
 import { ChapisteriaVista } from "@/app/operaciones/chapisteria/vista";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 /**
  * Misma fuente de verdad que /operaciones/chapisteria.

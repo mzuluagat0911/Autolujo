@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { casaDe, parseRol, puedeVerRuta } from "@/lib/equipo/modulos";
+import { escribirHeadersEquipo, limpiarHeadersEquipo } from "@/lib/equipo/headers-sesion";
 
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
@@ -9,7 +10,11 @@ export async function middleware(req: NextRequest) {
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anon) return NextResponse.next();
 
-  let res = NextResponse.next({ request: req });
+  const requestHeaders = new Headers(req.headers);
+  // Nunca confiar en headers de equipo que venga el cliente.
+  limpiarHeadersEquipo(requestHeaders);
+
+  let res = NextResponse.next({ request: { headers: requestHeaders } });
   const supabase = createServerClient(url, anon, {
     cookies: {
       getAll() {
@@ -17,7 +22,7 @@ export async function middleware(req: NextRequest) {
       },
       setAll(list) {
         for (const c of list) req.cookies.set(c.name, c.value);
-        res = NextResponse.next({ request: req });
+        res = NextResponse.next({ request: { headers: requestHeaders } });
         for (const c of list) res.cookies.set(c.name, c.value, c.options);
       },
     },
@@ -35,8 +40,12 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(dest);
   }
 
-  const { data: row } = await supabase.from("equipo").select("rol, activo").eq("id", data.user.id).maybeSingle();
-  const eq = row as { rol?: string; activo?: boolean } | null;
+  const { data: row } = await supabase
+    .from("equipo")
+    .select("rol, activo, nombre, email")
+    .eq("id", data.user.id)
+    .maybeSingle();
+  const eq = row as { rol?: string; activo?: boolean; nombre?: string; email?: string } | null;
   if (!eq?.activo) {
     const dest = req.nextUrl.clone();
     dest.pathname = "/ingreso";
@@ -44,12 +53,25 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(dest);
   }
 
-  const modulos = parseRol(eq.rol);
+  const rol = eq.rol ?? "";
+  const modulos = parseRol(rol);
   if (!puedeVerRuta(modulos, path)) {
     return NextResponse.redirect(new URL(casaDe(modulos), req.url));
   }
 
-  return res;
+  escribirHeadersEquipo(requestHeaders, {
+    id: data.user.id,
+    email: eq.email ?? data.user.email ?? "",
+    nombre: eq.nombre ?? "",
+    rol,
+  });
+
+  const cookies = res.cookies.getAll();
+  const out = NextResponse.next({ request: { headers: requestHeaders } });
+  for (const c of cookies) {
+    out.cookies.set(c.name, c.value);
+  }
+  return out;
 }
 
 export const config = {

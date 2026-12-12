@@ -2,7 +2,7 @@ import { PageHeader, EmptyState } from "@/components/kit";
 import { licenciasSemaforo } from "@/lib/operaciones/alertas";
 import { LicenciasVista } from "./vista";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
 
 export default async function LicenciasPage() {
   const { disponible, items } = await licenciasSemaforo();

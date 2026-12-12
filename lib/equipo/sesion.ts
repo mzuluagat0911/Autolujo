@@ -1,6 +1,8 @@
 import { cache } from "react";
+import { headers } from "next/headers";
 import { createAuthSupabase } from "@/lib/supabase/auth";
 import { createServerSupabase } from "@/lib/supabase/server";
+import { HDR_EQUIPO } from "./headers-sesion";
 import { parseRol } from "./modulos";
 import type { SesionEquipo } from "./tipos";
 
@@ -9,8 +11,22 @@ function fila(r: { id: string; email: string; nombre: string; rol: string; activ
   return { id: r.id, email: r.email, nombre: r.nombre, modulos: parseRol(r.rol) };
 }
 
+function desdeHeaders(h: Headers): SesionEquipo | null {
+  const id = h.get(HDR_EQUIPO.id);
+  const rol = h.get(HDR_EQUIPO.rol);
+  if (!id || rol === null) return null;
+  const email = decodeURIComponent(h.get(HDR_EQUIPO.email) ?? "");
+  const nombre = decodeURIComponent(h.get(HDR_EQUIPO.nombre) ?? "");
+  return { id, email, nombre, modulos: parseRol(rol) };
+}
+
 export const sesionEquipo = cache(async function sesionEquipo(): Promise<SesionEquipo | null> {
   try {
+    // El middleware ya validó getUser + equipo: no repetir round-trips.
+    const h = await headers();
+    const desdeMw = desdeHeaders(h);
+    if (desdeMw) return desdeMw;
+
     const auth = await createAuthSupabase();
     const { data } = await auth.auth.getUser();
     if (!data.user) return null;

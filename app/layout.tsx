@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { PT_Serif, Inter, Montserrat } from "next/font/google";
 import "./globals.css";
 import { Shell } from "@/components/shell";
+import { HDR_EQUIPO } from "@/lib/equipo/headers-sesion";
 import { sesionEquipo } from "@/lib/equipo/sesion";
 
 // Landing — serif del wordmark
@@ -39,9 +40,17 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const jar = await cookies();
-  const haySesion = jar.getAll().some((c) => c.name.includes("-auth-token"));
-  const equipo = haySesion ? await sesionEquipo() : null;
+  const h = await headers();
+  // Panel: el middleware ya dejó la sesión. Landing: solo si hay cookie de auth.
+  const yaEnMw = Boolean(h.get(HDR_EQUIPO.id));
+  let equipo = null;
+  if (yaEnMw) {
+    equipo = await sesionEquipo();
+  } else {
+    const jar = await cookies();
+    const haySesion = jar.getAll().some((c) => c.name.includes("-auth-token"));
+    if (haySesion) equipo = await sesionEquipo();
+  }
   return (
     <html lang="es" className={`${brandSerif.variable} ${brandUi.variable} ${brandSans.variable}`}>
       <body className="min-h-screen font-sans antialiased">

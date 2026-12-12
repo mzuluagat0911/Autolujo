@@ -9,7 +9,7 @@ import { listarMetasCobranza, mesClave } from "@/lib/cartera/metas-cobranza";
 import { money2 } from "@/lib/cartera/resumen-cobranza";
 import { FormCierreMes, FormMetaMes } from "./form";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function MetasPage() {
   const yo = await sesionEquipo();

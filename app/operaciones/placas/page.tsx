@@ -2,7 +2,7 @@ import { PageHeader, EmptyState } from "@/components/kit";
 import { revisadoSemaforo } from "@/lib/operaciones/alertas";
 import { PlacasVista } from "./vista";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
 
 export default async function PlacasPage() {
   const { disponible, items } = await revisadoSemaforo();
