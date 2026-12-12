@@ -35,7 +35,6 @@ import { enAlcanceCodigo, empresasAlcanceCodigos } from "./alcance";
 import { GOLD_CUOTAS_PLAN } from "./data/gold-cuotas-plan";
 import { descuentoLetraDe, descuentosLetraDelDia } from "./descuento-letra";
 import { atribuirRecargos, lineasAsignadas, type CargoRecargo, type PagoParaRecargo } from "./recargo-cubierto";
-import { cuadrarEspejosAcuerdo } from "./espejo-acuerdo";
 import { leerPagosDirecto } from "./pagos-leer";
 import { pagosCompartidos, prepararCompartido } from "./pagos-puente";
 
@@ -740,7 +739,7 @@ export async function estadoCuentaContrato(contratoId: string): Promise<EstadoCu
   }
   if (!row) return null;
 
-  await cuadrarEspejosAcuerdo([contratoId]);
+  // Los espejos se cuadran al aplicar/asignar el pago (y en histórico), no al leer.
 
   const domingoCiclo = domingoDelCiclo(hoy);
   const [s, pago, multa, devengadoHasta, pend, acuerdosMap, arregloAplicado, cuotasMap, generos, multasTodas, domingoMap, pagadoDomingoMap, pagadoCicloMap, noLetraMap] =
@@ -1263,8 +1262,8 @@ export async function armarEstadosAlcance(): Promise<EstadoCuenta[]> {
   const idsAlcance = filasContrato.map((c) => c.id);
   if (idsAlcance.length === 0) return [];
 
-  const pagosListos = prepararCompartido(idsAlcance, leerPagosDirecto);
-  await Promise.all([cuadrarEspejosAcuerdo(idsAlcance), pagosListos]);
+  // Lectura pura: cuadrar espejos escribía cargos en cada cold cache del extracto.
+  await prepararCompartido(idsAlcance, leerPagosDirecto);
 
   const letraDe = (id: string) => Number(filasContrato.find((c) => c.id === id)?.letra_diaria) || 0;
   const clienteIds = filasContrato.map((c) => c.cliente_id ?? "").filter(Boolean);

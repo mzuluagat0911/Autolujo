@@ -4,7 +4,7 @@
 
 import { cache } from "react";
 import { createServerSupabase } from "@/lib/supabase/server";
-import { hoyPanama } from "@/lib/cartera/fecha";
+import { hoyPanama, sumarDias } from "@/lib/cartera/fecha";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { fueraDeFlota } from "@/lib/cartera/pausa-productiva";
 import {
@@ -165,22 +165,36 @@ const anclasInforme = cache(async function anclasInforme(): Promise<{
   return vacio;
 });
 
+/**
+ * Solo lo que sirve para km desde servicio: última semana (avance vivo) +
+ * fechas de foto de tablero. Antes se paginaba todo gps_dias desde jul-2026.
+ */
 const odometrosGps = cache(async function odometrosGps(): Promise<Map<string, LecturaOdo[]>> {
   const sb = createServerSupabase();
+  const hoy = hoyPanama();
+  const anclas = await anclasInforme();
+  const fechas = new Set<string>();
+  for (let i = 0; i < 7; i++) fechas.add(sumarDias(hoy, -i));
+  for (const f of anclas.fotos.values()) {
+    if (f.fecha) fechas.add(f.fecha);
+  }
+  const listaFechas = [...fechas];
+  if (listaFechas.length === 0) return new Map();
+
   const filas: { vehiculo_id: string | null; fecha: string; odometro_fin: number | null }[] = [];
-  for (let desde = 0; ; desde += 1000) {
+  const TAM = 40;
+  for (let i = 0; i < listaFechas.length; i += TAM) {
+    const chunk = listaFechas.slice(i, i + TAM);
     const { data, error } = await sb
       .from("gps_dias")
       .select("vehiculo_id, fecha, odometro_fin")
-      .gte("fecha", "2026-07-01")
+      .in("fecha", chunk)
       .not("odometro_fin", "is", null)
-      .order("fecha")
-      .order("id_dispositivo")
-      .range(desde, desde + 999);
+      .limit(5000);
     if (error) return new Map();
     filas.push(...((data ?? []) as typeof filas));
-    if ((data ?? []).length < 1000) break;
   }
+
   const map = new Map<string, LecturaOdo[]>();
   for (const r of filas) {
     if (!r.vehiculo_id || !(Number(r.odometro_fin) > 0)) continue;

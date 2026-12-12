@@ -1,14 +1,10 @@
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { PageHeader, PageShell } from "@/components/kit";
-import {
-  rechazarComprobantesRepetidos,
-  restaurarComprobantesMalRechazados,
-} from "@/lib/cartera/comprobante-validacion";
-import { asegurarPagosDesdeFotosHoy } from "@/lib/cartera/recuperar-comprobantes-hoy";
 import { salidasDePagos } from "@/lib/cartera/salidas-aplicar";
 import { etiquetaCarroUi, siglaEmpresa } from "@/lib/cartera/empresa";
 import ListaComprobantes from "./lista";
+import { RecuperarCola } from "./recuperar-cola";
 import type { ContratoOpt, PagoFila } from "./tipos";
 
 export const dynamic = "force-dynamic";
@@ -28,9 +24,12 @@ async function firmarComprobantes(paths: string[]): Promise<Map<string, string>>
   if (paths.length === 0) return out;
   const sb = createServerSupabase();
   const TAM = 100;
-  for (let i = 0; i < paths.length; i += TAM) {
-    const chunk = paths.slice(i, i + TAM);
-    const { data } = await sb.storage.from("comprobantes").createSignedUrls(chunk, 3600);
+  const chunks: string[][] = [];
+  for (let i = 0; i < paths.length; i += TAM) chunks.push(paths.slice(i, i + TAM));
+  const firmados = await Promise.all(
+    chunks.map((chunk) => sb.storage.from("comprobantes").createSignedUrls(chunk, 3600)),
+  );
+  for (const { data } of firmados) {
     for (const f of data ?? []) {
       if (f.path && f.signedUrl) out.set(f.path, f.signedUrl);
     }
@@ -41,15 +40,7 @@ async function firmarComprobantes(paths: string[]): Promise<Map<string, string>>
 async function getData() {
   try {
     const sb = createServerSupabase();
-    // Fotos de hoy en el chat sin fila → pago pendiente (sin IA).
-    // Los mal rechazados como "repetido" vuelven; luego solo se cortan dups reales.
-    try {
-      await asegurarPagosDesdeFotosHoy();
-    } catch (e) {
-      console.error("[pagos] fotos hoy", e);
-    }
-    await restaurarComprobantesMalRechazados();
-    await rechazarComprobantesRepetidos();
+    // Solo lectura: recuperar fotos / dedup viven en cron y en el botón Recuperar.
     const [pagosRes, contratosRes, exRes] = await Promise.all([
       sb
         .from("pagos")
@@ -233,12 +224,15 @@ export default async function PagosPage({
         title="Comprobantes"
         subtitle={`${esperando} esperando banco · ${alertas} con alerta · el cruce bancario vive en Conciliación.`}
         action={
-          <Link
-            href="/cartera/extractos"
-            className="rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black"
-          >
-            Ir a Conciliación
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <RecuperarCola />
+            <Link
+              href="/cartera/extractos"
+              className="rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black"
+            >
+              Ir a Conciliación
+            </Link>
+          </div>
         }
       />
 

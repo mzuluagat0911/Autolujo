@@ -453,3 +453,25 @@ export async function accionDarAval(formData: FormData): Promise<void> {
   revalidatePath("/cartera/extractos");
   await invalidarLecturaEstados();
 }
+
+/** Fotos de hoy → cola + dedup. No va en el GET de la página: eso la hacía lenta. */
+export async function recuperarColaComprobantes(): Promise<{ ok: boolean; msg: string }> {
+  try {
+    const { recuperarComprobantesDeHoy } = await import("@/lib/cartera/recuperar-comprobantes-hoy");
+    const { rechazarComprobantesRepetidos } = await import("@/lib/cartera/comprobante-validacion");
+    const r = await recuperarComprobantesDeHoy();
+    const dups = await rechazarComprobantesRepetidos();
+    revalidatePath("/cartera/pagos");
+    const partes = [
+      r.pagosCreados > 0 ? `${r.pagosCreados} foto${r.pagosCreados === 1 ? "" : "s"} a la cola` : null,
+      r.restauradosMalRechazo > 0 ? `${r.restauradosMalRechazo} repuestos` : null,
+      dups > 0 ? `${dups} duplicado${dups === 1 ? "" : "s"} cortado${dups === 1 ? "" : "s"}` : null,
+    ].filter(Boolean);
+    return {
+      ok: true,
+      msg: partes.length > 0 ? partes.join(" · ") : "Nada nuevo por recuperar.",
+    };
+  } catch (e) {
+    return { ok: false, msg: e instanceof Error ? e.message : "No pude recuperar la cola." };
+  }
+}

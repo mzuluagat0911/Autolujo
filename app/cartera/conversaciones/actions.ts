@@ -297,7 +297,8 @@ export async function cargarBandeja(): Promise<{
       .from("conversaciones")
       .select(SEL_LISTA)
       .order("necesita_humano", { ascending: false })
-      .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false });
+      .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+      .limit(400);
     if (error) throw error;
     return { convs: (data as unknown as ConversacionLista[]) ?? [], error: null };
   } catch (e) {
