@@ -121,11 +121,13 @@ export function TimelineEventos({
 }) {
   const [editId, setEditId] = useState<string | null>(null);
   const [q, setQ] = useState(busquedaInicial);
+  const [tipo, setTipo] = useState("todas");
 
   const visibles = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return eventos;
     return eventos.filter((ev) => {
+      if (tipo !== "todas" && ev.tipo !== tipo) return false;
+      if (!needle) return true;
       const ficha = ev.origen === "alistamiento" ? parseAlistamiento(ev.detalle) : null;
       const blob = [
         ev.tipo,
@@ -141,7 +143,7 @@ export function TimelineEventos({
         .toLowerCase();
       return blob.includes(needle);
     });
-  }, [eventos, q]);
+  }, [eventos, q, tipo]);
 
   if (eventos.length === 0) {
     return (
@@ -159,7 +161,13 @@ export function TimelineEventos({
       <FiltersBar
         variant="bare"
         search={{ value: q, onChange: setQ }}
-        searchPlaceholder="Filtrar eventos (ventilador, aceite, chapistería…)"
+        searchPlaceholder="Palabra del historial (ventilador, aceite…)"
+        chips={[
+          { id: "todas", label: "Todos" },
+          ...TIPOS_EVENTO.map((t) => ({ id: t.value, label: t.label })),
+        ]}
+        activeChip={tipo}
+        onChip={setTipo}
         actions={
           <p className="text-sm text-muted">
             <span className="font-medium tabular-nums text-ink">{visibles.length}</span> de{" "}

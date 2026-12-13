@@ -165,6 +165,29 @@ const anclasInforme = cache(async function anclasInforme(): Promise<{
   return vacio;
 });
 
+type FilaOdo = { vehiculo_id: string | null; fecha: string; odometro_fin: number | null };
+
+/** Un día cabe en una página; si no, sigue. Un .limit() de la flota se corta en 1.000 y se pierde el GPS reciente. */
+async function odometrosDeFecha(
+  sb: ReturnType<typeof createServerSupabase>,
+  fecha: string,
+): Promise<FilaOdo[]> {
+  const out: FilaOdo[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await sb
+      .from("gps_dias")
+      .select("vehiculo_id, fecha, odometro_fin")
+      .eq("fecha", fecha)
+      .not("odometro_fin", "is", null)
+      .range(desde, desde + 999);
+    if (error) return out;
+    const chunk = (data ?? []) as FilaOdo[];
+    out.push(...chunk);
+    if (chunk.length < 1000) break;
+  }
+  return out;
+}
+
 /**
  * Solo lo que sirve para km desde servicio: última semana (avance vivo) +
  * fechas de foto de tablero. Antes se paginaba todo gps_dias desde jul-2026.
@@ -176,24 +199,13 @@ const odometrosGps = cache(async function odometrosGps(): Promise<Map<string, Le
   const fechas = new Set<string>();
   for (let i = 0; i < 7; i++) fechas.add(sumarDias(hoy, -i));
   for (const f of anclas.fotos.values()) {
-    if (f.fecha) fechas.add(f.fecha);
+    if (f.fecha) fechas.add(String(f.fecha).slice(0, 10));
   }
   const listaFechas = [...fechas];
   if (listaFechas.length === 0) return new Map();
 
-  const filas: { vehiculo_id: string | null; fecha: string; odometro_fin: number | null }[] = [];
-  const TAM = 40;
-  for (let i = 0; i < listaFechas.length; i += TAM) {
-    const chunk = listaFechas.slice(i, i + TAM);
-    const { data, error } = await sb
-      .from("gps_dias")
-      .select("vehiculo_id, fecha, odometro_fin")
-      .in("fecha", chunk)
-      .not("odometro_fin", "is", null)
-      .limit(5000);
-    if (error) return new Map();
-    filas.push(...((data ?? []) as typeof filas));
-  }
+  const porDia = await Promise.all(listaFechas.map((fecha) => odometrosDeFecha(sb, fecha)));
+  const filas = porDia.flat();
 
   const map = new Map<string, LecturaOdo[]>();
   for (const r of filas) {
