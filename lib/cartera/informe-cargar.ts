@@ -22,6 +22,7 @@ import {
 } from "./informe-mes";
 import { libroInforme } from "./informe-xlsx";
 import { ingresosEmpresa } from "./ingresos-empresa";
+import { esExtension } from "./extension";
 
 type Sb = ReturnType<typeof createServerSupabase>;
 
@@ -162,21 +163,45 @@ async function contratosPorId(sb: Sb, ids: string[]): Promise<CarroInforme[]> {
   return out;
 }
 
-async function cargosEntre(sb: Sb, desde: string | null, hasta: string | null): Promise<CargoInforme[]> {
-  const filas = await paginas<Record<string, unknown>>((a, b) => {
-    let q = sb.from("cargos").select("contrato_id, fecha, tipo, concepto, concepto_codigo, monto");
-    if (desde) q = q.gte("fecha", desde);
-    if (hasta) q = q.lte("fecha", hasta);
-    return q.range(a, b);
-  });
-  return filas.map((c) => ({
+function cargoDe(c: Record<string, unknown>): CargoInforme {
+  return {
     contratoId: String(c.contrato_id),
     fecha: String(c.fecha).slice(0, 10),
     tipo: String(c.tipo ?? ""),
     concepto: (c.concepto as string | null) ?? null,
     codigo: (c.concepto_codigo as string | null) ?? null,
     monto: Number(c.monto) || 0,
-  }));
+    acuerdoId: (c.acuerdo_id as string | null) ?? null,
+  };
+}
+
+/** El cargo espejo dice "Acuerdo de pago". Si el plan es extensión, el informe usa esa descripción. */
+async function nombrarExtensiones(sb: Sb, cargos: CargoInforme[]): Promise<void> {
+  const ids = [...new Set(cargos.map((c) => c.acuerdoId).filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return;
+  const desc = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 80) {
+    const lote = ids.slice(i, i + 80);
+    const { data, error } = await sb.from("acuerdos").select("id, descripcion").in("id", lote);
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as { id: string; descripcion: string | null }[]) {
+      if (esExtension(r.descripcion)) desc.set(r.id, String(r.descripcion).trim());
+    }
+  }
+  for (const c of cargos) {
+    const nombre = c.acuerdoId ? desc.get(c.acuerdoId) : null;
+    if (nombre) c.concepto = nombre;
+  }
+}
+
+async function cargosEntre(sb: Sb, desde: string | null, hasta: string | null): Promise<CargoInforme[]> {
+  const filas = await paginas<Record<string, unknown>>((a, b) => {
+    let q = sb.from("cargos").select("contrato_id, fecha, tipo, concepto, concepto_codigo, monto, acuerdo_id");
+    if (desde) q = q.gte("fecha", desde);
+    if (hasta) q = q.lte("fecha", hasta);
+    return q.range(a, b);
+  });
+  return filas.map(cargoDe);
 }
 
 function empresaDePagoRow(p: Record<string, unknown>): string | null {
@@ -283,7 +308,7 @@ async function antesDelMes(
       paginas<Record<string, unknown>>((a, b) =>
         sb
           .from("cargos")
-          .select("contrato_id, fecha, tipo, concepto, concepto_codigo, monto")
+          .select("contrato_id, fecha, tipo, concepto, concepto_codigo, monto, acuerdo_id")
           .in("contrato_id", lote)
           .lt("fecha", desde)
           .range(a, b),
@@ -298,16 +323,7 @@ async function antesDelMes(
           .range(a, b),
       ),
     ]);
-    for (const row of c) {
-      cargos.push({
-        contratoId: String(row.contrato_id),
-        fecha: String(row.fecha).slice(0, 10),
-        tipo: String(row.tipo ?? ""),
-        concepto: (row.concepto as string | null) ?? null,
-        codigo: (row.concepto_codigo as string | null) ?? null,
-        monto: Number(row.monto) || 0,
-      });
-    }
+    for (const row of c) cargos.push(cargoDe(row));
     for (const row of p) {
       const emp = empPorContrato.get(String(row.contrato_id)) ?? null;
       const pago = pagoInformeDe(row, emp, cierres);
@@ -412,9 +428,11 @@ export async function datosInforme(
     antesDelMes(sb, carros, desde, cierres),
     ponerTramos(sb, carros),
   ]);
+  const cargos = [...previo.cargos, ...delMesCargos];
+  await nombrarExtensiones(sb, cargos);
   const filas = filasDelInforme(
     carros,
-    [...previo.cargos, ...delMesCargos],
+    cargos,
     [...previo.pagos, ...delMesPagos],
     desde,
     hasta,

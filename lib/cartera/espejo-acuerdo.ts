@@ -3,6 +3,7 @@
 // cargo del mismo monto. Si ese cargo falta, la cuota se descuenta de la letra.
 
 import { createServerSupabase } from "@/lib/supabase/server";
+import { esExtension } from "./extension";
 import { fechaContable } from "./fecha";
 import type { AsignacionPago } from "./types";
 
@@ -229,13 +230,14 @@ export async function asegurarCargosAcuerdoDelPago(opts: {
     const sumaNueva = r2(acuerdo.reduce((s, a) => s + (Number(a.aplicado) || 0), 0));
     const falta = r2(sumaNueva - sumaYa);
     if (falta > 0.05) {
+      const extension = acuerdo.find((a) => esExtension(a.etiqueta));
       const error = await insertarCargoAcuerdo({
         contrato_id: opts.contratoId,
         fecha: opts.fecha,
-        concepto: "Acuerdo de pago",
+        concepto: extension?.etiqueta?.trim() || "Acuerdo de pago",
         monto: falta,
         pago_id: opts.pagoId,
-        acuerdo_id: acuerdo.find((a) => a.ref)?.ref ?? null,
+        acuerdo_id: (extension?.ref ?? acuerdo.find((a) => a.ref)?.ref) ?? null,
       });
       if (error) return { ok: false, error, insertados };
       insertados += 1;

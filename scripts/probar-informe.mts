@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import {
+  conceptoDeAsignacion,
+  conceptoDeCargo,
   deudaDeCarro,
   fechaInformeCartera,
   filasDelInforme,
@@ -55,6 +57,13 @@ const pagos: PagoInforme[] = [
     ],
   },
 ];
+
+assert.equal(conceptoDeAsignacion("acuerdo", "Extensión · Piratería"), "Otras");
+assert.equal(conceptoDeAsignacion("acuerdo", "Extensión · Área geográfica"), "Otras");
+assert.equal(conceptoDeAsignacion("acuerdo", "Extensión · Seguro menor de edad"), "Seguro menor de edad");
+assert.equal(conceptoDeAsignacion("acuerdo", "choque"), "Acuerdo de pago reparaciones");
+assert.equal(conceptoDeCargo("acuerdo", "Extensión · Piratería", null), "Otras");
+assert.equal(conceptoDeCargo("acuerdo", "Acuerdo de pago", null), "Acuerdo de pago reparaciones");
 
 const parte = partirPago(pagos[1]);
 assert.equal(parte.efect, 80);

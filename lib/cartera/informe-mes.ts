@@ -6,6 +6,7 @@
 // cuota se suma además la letra del rango.
 
 import { etiquetaCargo } from "./extracto-desglose";
+import { esExtension, motivoDeExtension } from "./extension";
 import { diasHabilesEnRango, finMes, horaPanama, inicioMes, partesPagoPanama, sumarDias } from "./fecha";
 import type { CierreMesCartera } from "./cierres-mes";
 
@@ -76,6 +77,8 @@ export type CargoInforme = {
   concepto: string | null;
   codigo: string | null;
   monto: number;
+  /** Plan de acuerdos. Si es una extensión, la deuda no va a reparaciones. */
+  acuerdoId?: string | null;
 };
 
 export type PagoInforme = {
@@ -87,7 +90,7 @@ export type PagoInforme = {
   metodo: string | null;
   notas: string | null;
   rubro: string | null;
-  asignaciones: { tipo: string; aplicado: number }[] | null;
+  asignaciones: { tipo: string; aplicado: number; etiqueta?: string | null }[] | null;
 };
 
 /**
@@ -188,6 +191,31 @@ function sumar(m: MontosInforme): number {
   return r2(CONCEPTOS.reduce((s, c) => s + m[c], 0));
 }
 
+/**
+ * Piratería, área geográfica y beneficiario son extensión, no reparación.
+ * En el informe van a Otras. El seguro de menor tiene su propia columna.
+ */
+export function cubetaInformeExtension(texto: string | null | undefined): ConceptoInforme | null {
+  const raw = (texto ?? "").trim();
+  if (!raw) return null;
+  if (esExtension(raw)) {
+    return motivoDeExtension(raw) === "seguro_menor" ? "Seguro menor de edad" : "Otras";
+  }
+  const t = raw.toLowerCase();
+  if (t === "seguro_menor" || t === "seguro menor de edad") return "Seguro menor de edad";
+  if (
+    t === "pirateria" ||
+    t === "piratería" ||
+    t === "area_geografica" ||
+    t === "área geográfica" ||
+    t === "beneficiario" ||
+    t === "beneficiario adicional"
+  ) {
+    return "Otras";
+  }
+  return null;
+}
+
 /** La letra diaria no entra en "Deuda Cuota": el extracto la suma aparte. */
 export function conceptoDeCargo(
   tipo: string | null | undefined,
@@ -203,6 +231,8 @@ export function conceptoDeCargo(
   }
   const et = etiquetaCargo(concepto ?? null, codigo ?? null, tipo ?? "").toLowerCase();
   if (et === "abono inicial" || /abono\s*inicial/i.test(texto)) return "Abono inicial financiado";
+  const extension = cubetaInformeExtension(concepto) ?? cubetaInformeExtension(et);
+  if (extension) return extension;
   if (t === "acuerdo") return "Acuerdo de pago reparaciones";
   if (et === "domingo" || c === "DOMINGO" || /domingo/i.test(texto)) return "Domingos";
   if (et === "seguro menor de edad" || et === "seguro menor edad") return "Seguro menor de edad";
@@ -214,7 +244,12 @@ export function conceptoDeCargo(
   return "Otras";
 }
 
-export function conceptoDeAsignacion(tipo: string | null | undefined): ConceptoInforme {
+export function conceptoDeAsignacion(
+  tipo: string | null | undefined,
+  etiqueta?: string | null,
+): ConceptoInforme {
+  const extension = cubetaInformeExtension(etiqueta) ?? cubetaInformeExtension(tipo);
+  if (extension) return extension;
   switch ((tipo ?? "").trim().toLowerCase()) {
     case "cuenta_diaria":
     case "cuenta":
@@ -253,7 +288,8 @@ export function partirPago(pago: PagoInforme): { general: number; efect: number;
     for (const linea of lineas) {
       const n = r2(linea.aplicado);
       if (Math.abs(n) <= 0.009) continue;
-      pagos[conceptoDeAsignacion(linea.tipo)] = r2(pagos[conceptoDeAsignacion(linea.tipo)] + n);
+      const cubeta = conceptoDeAsignacion(linea.tipo, linea.etiqueta);
+      pagos[cubeta] = r2(pagos[cubeta] + n);
       usado = r2(usado + n);
     }
   } else if (pago.rubro) {
