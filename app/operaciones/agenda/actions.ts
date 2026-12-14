@@ -122,7 +122,11 @@ export async function cerrarCitaAction(formData: FormData) {
 
   const files = formData.getAll("fotos").filter((x): x is File => x instanceof File && x.size > 0);
   const stickerIdx = Number(String(formData.get("sticker_idx") ?? "-1"));
-  if (files.length < FOTOS_MINIMAS) {
+  const esFull = c.tipo === "mantenimiento_6000";
+  if (esFull && num(formData, "km") == null) {
+    return { ok: false as const, msg: "Falta el kilometraje del tablero." };
+  }
+  if (!esFull && files.length < FOTOS_MINIMAS) {
     return { ok: false as const, msg: `Subí al menos ${FOTOS_MINIMAS} fotos.` };
   }
   if (files.some((f) => f.size > 4_000_000)) {
@@ -131,24 +135,28 @@ export async function cerrarCitaAction(formData: FormData) {
 
   const tempKey = `tmp-${gate.sesion.id}-${Date.now()}`;
   let fotoPaths: { path: string; esSticker: boolean }[] = [];
-  try {
-    const buffers = await Promise.all(
-      files.map(async (f, i) => ({
-        bytes: Buffer.from(await f.arrayBuffer()),
-        mime: f.type || "image/jpeg",
-        name: f.name || `foto-${i}.jpg`,
-        esSticker: i === stickerIdx,
-      })),
-    );
-    fotoPaths = await subirFotosRegistro(tempKey, buffers);
-  } catch (e) {
-    const m = e instanceof Error ? e.message : "";
-    return {
-      ok: false as const,
-      msg: /mime|not supported|invalid/i.test(m)
-        ? "Ese formato de foto no se puede guardar. Tomala de nuevo con la cámara."
-        : m || "No pude subir las fotos.",
-    };
+  if (files.length) {
+    try {
+      const buffers = await Promise.all(
+        files.map(async (f, i) => ({
+          bytes: Buffer.from(await f.arrayBuffer()),
+          mime: f.type || "image/jpeg",
+          name: f.name || `foto-${i}.jpg`,
+          esSticker: i === stickerIdx,
+        })),
+      );
+      fotoPaths = await subirFotosRegistro(tempKey, buffers);
+    } catch (e) {
+      if (!esFull) {
+        const m = e instanceof Error ? e.message : "";
+        return {
+          ok: false as const,
+          msg: /mime|not supported|invalid/i.test(m)
+            ? "Ese formato de foto no se puede guardar. Tomala de nuevo con la cámara."
+            : m || "No pude subir las fotos.",
+        };
+      }
+    }
   }
 
   const itemsKit = formData

@@ -211,6 +211,11 @@ export function AgendaVista({
       if (!r.ok) return;
       setCitas((prev) => prev.map((c) => (c.id === sel ? { ...c, estado } : c)));
       setNotas(await cargarNotasCita(sel));
+      const tipo = citas.find((c) => c.id === sel)?.tipo;
+      if (estado === "llego" && tipo === "mantenimiento_6000") {
+        setRegistroError(null);
+        setRegistroAbierto(true);
+      }
     });
   }
 
@@ -625,7 +630,12 @@ export function AgendaVista({
                           ✕
                         </button>
                       </div>
-                      <Field label="Km (GPS / sistema)" name="km" placeholder="Ej. 48200" />
+                      <Field
+                        label="Km del tablero"
+                        name="km"
+                        required={elegida.tipo === "mantenimiento_6000"}
+                        placeholder="Ej. 88523"
+                      />
 
                       {elegida.tipo === "mantenimiento_6000" && (
                         <div className="space-y-2.5 rounded-lg bg-surface-2 p-3 ring-1 ring-line">
@@ -739,7 +749,7 @@ export function AgendaVista({
                           name="fotos"
                           accept="image/*"
                           multiple
-                          required
+                          required={elegida.tipo !== "mantenimiento_6000"}
                           onChange={(e) => setFotoCount(e.target.files?.length ?? 0)}
                           className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
                         />

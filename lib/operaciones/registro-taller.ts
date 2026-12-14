@@ -134,24 +134,8 @@ export async function guardarRegistroTaller(
   const fotos = input.fotoPaths ?? [];
   const llegoYTrabajo = asistencia === "llego";
 
-  if (llegoYTrabajo && tipo === "mantenimiento_6000") {
-    const items = [
-      input.fullFiltroAc,
-      input.fullFiltroMotor,
-      input.fullFiltroAceite,
-      input.fullCuartosAceite,
-      input.fullAjusteLiquidos,
-    ];
-    if (items.some((x) => !x)) {
-      return { ok: false, msg: "En el FULL marcá los 3 filtros, los 4 cuartos de aceite y el ajuste de líquidos." };
-    }
-    if (!input.stickerOk) return { ok: false, msg: "Confirmá que pegaste el sticker (y subí su foto)." };
-    if (fotos.length < FOTOS_MINIMAS) {
-      return { ok: false, msg: `Subí al menos ${FOTOS_MINIMAS} fotos (una debe ser del sticker).` };
-    }
-    if (!fotos.some((f) => f.esSticker)) {
-      return { ok: false, msg: "Marcá cuál foto es del sticker." };
-    }
+  if (llegoYTrabajo && tipo === "mantenimiento_6000" && km == null) {
+    return { ok: false, msg: "Falta el kilometraje del tablero." };
   }
 
   if (llegoYTrabajo && tipo === "kit_tiempos") {
