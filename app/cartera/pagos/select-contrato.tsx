@@ -9,11 +9,13 @@ export function SelectContrato({
   contratos,
   defaultValue = "",
   required = false,
+  onValue,
 }: {
   name: string;
   contratos: ContratoOpt[];
   defaultValue?: string;
   required?: boolean;
+  onValue?: (id: string) => void;
 }) {
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -64,6 +66,7 @@ export function SelectContrato({
 
   function elegir(c: ContratoOpt) {
     setValor(c.id);
+    onValue?.(c.id);
     setAbierto(false);
     setQ("");
   }

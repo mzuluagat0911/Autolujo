@@ -183,6 +183,8 @@ function Fila({
   const carro = p.carroResuelto ?? p.numero_carro;
   const alertaTxt = resumenNotas(p.notas);
   const necesitaContrato = !p.contrato_id;
+  const [ancla, setAncla] = useState(p.contrato_id ?? "");
+  const puedeAprobar = ancla.trim().length > 0;
 
   return (
     <div className="px-4 py-3">
@@ -292,6 +294,7 @@ function Fila({
             contratos={contratos}
             defaultValue={p.contrato_id ?? ""}
             required={necesitaContrato}
+            onValue={setAncla}
           />
           {p.notas?.includes("EXCEDENTE_SIN_CONCEPTO") && (
             <label className="w-full text-xs text-muted">
@@ -316,10 +319,15 @@ function Fila({
               </select>
             </label>
           )}
-          <p className="w-full text-xs text-muted sm:w-auto">
-            Ya verificaste el dinero en el banco o en Yappy. Se aplica al saldo sin esperar el extracto.
+          <p className={`w-full text-xs sm:w-auto ${puedeAprobar ? "text-muted" : "text-ambar"}`}>
+            {puedeAprobar
+              ? "Ya verificaste el dinero en el banco o en Yappy. Se aplica al saldo sin esperar el extracto."
+              : "Asigna el carro para poder aprobar. Sin carro el pago no se confirma."}
           </p>
-          <button className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:bg-black">
+          <button
+            disabled={!puedeAprobar}
+            className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
+          >
             Confirmar pago comprobado
           </button>
         </form>

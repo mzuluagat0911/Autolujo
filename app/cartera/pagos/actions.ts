@@ -87,6 +87,8 @@ export async function resolverPago(formData: FormData): Promise<void> {
 
   const rubroExcedente = String(formData.get("rubro_excedente") ?? "").trim();
   let notaAsignacion = "";
+  let numeroAncla: string | null = null;
+  let clienteAncla: string | null = null;
   if (nuevoEstado === "conciliado") {
     const { data: actual } = await sb
       .from("pagos")
@@ -128,10 +130,30 @@ export async function resolverPago(formData: FormData): Promise<void> {
       }
       notaAsignacion = `Equipo asignó el excedente a ${etiquetaRubro(rubroExcedente)}.`;
     }
+    if (!contratoId && !exClienteId) contratoId = row?.contrato_id ?? null;
+    if (!contratoId && !exClienteId) {
+      volverConAviso("Asigna el carro antes de aprobar el pago.");
+    }
+    if (contratoId) {
+      const { data: dueño } = await sb
+        .from("contratos")
+        .select("cliente_id, vehiculo:vehiculos(numero)")
+        .eq("id", contratoId)
+        .maybeSingle();
+      const veh = (dueño as { cliente_id?: string | null; vehiculo?: { numero?: string | null } | { numero?: string | null }[] | null } | null);
+      const vehiculo = Array.isArray(veh?.vehiculo) ? veh?.vehiculo[0] : veh?.vehiculo;
+      numeroAncla = String(vehiculo?.numero ?? "").trim() || null;
+      clienteAncla = veh?.cliente_id ?? null;
+      if (!numeroAncla) volverConAviso("Ese contrato no tiene carro. Elige el carro del pago.");
+    } else if (!carroEx) {
+      volverConAviso("Ese ex cliente no tiene carro. Elige el carro del pago.");
+    }
   }
 
   const patch: Record<string, unknown> = { estado_conciliacion: nuevoEstado };
   if (contratoId) patch.contrato_id = contratoId;
+  if (numeroAncla) patch.numero_carro = numeroAncla;
+  if (clienteAncla) patch.cliente_id = clienteAncla;
   if (carroEx && !contratoId) patch.numero_carro = carroEx;
   if (
     rubroExcedente === "cuenta" ||
