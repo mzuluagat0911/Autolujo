@@ -29,6 +29,15 @@ import {
 
 type PeriodoAgenda = "esta_semana" | "siguiente_semana" | "este_mes" | "fecha";
 
+function mensajeGuardado(tipo: string): string {
+  if (tipo === "mantenimiento_6000") {
+    return "Mantenimiento guardado. Quedó en la hoja de vida y el carro sale al día en Mantenimiento.";
+  }
+  if (tipo === "revision_mensual") return "Revisión guardada. Quedó en la hoja de vida.";
+  if (tipo === "kit_tiempos") return "Kit guardado. Quedó en la hoja de vida.";
+  return "Registro guardado. Quedó en la hoja de vida.";
+}
+
 function sumarDiasLocal(ymd: string, dias: number): string {
   const [y, m, d] = ymd.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + dias));
@@ -115,6 +124,9 @@ export function AgendaVista({
   const [pending, start] = useTransition();
   const [stickerIdx, setStickerIdx] = useState(0);
   const [fotoCount, setFotoCount] = useState(0);
+  const [registroAbierto, setRegistroAbierto] = useState(false);
+  const [registroOk, setRegistroOk] = useState<string | null>(null);
+  const [registroError, setRegistroError] = useState<string | null>(null);
 
   const rangoActual = useMemo(
     () => rangoPeriodo(periodo, fechaHoy, fechaPuntual),
@@ -164,6 +176,9 @@ export function AgendaVista({
   }, [citas, filtroSede, q]);
 
   useEffect(() => {
+    setRegistroAbierto(false);
+    setRegistroOk(null);
+    setRegistroError(null);
     if (!sel) {
       setNotas([]);
       return;
@@ -210,11 +225,20 @@ export function AgendaVista({
         await achicarFotos(fd, ["fotos"]);
         r = await cerrarCitaAction(fd);
       } catch (err) {
-        setAviso(mensajeFotoCliente(err));
+        const msg = mensajeFotoCliente(err);
+        setRegistroError(msg);
+        setAviso(msg);
         return;
       }
-      setAviso(r.msg);
-      if (!r.ok) return;
+      if (!r.ok) {
+        setRegistroError(r.msg);
+        setAviso(r.msg);
+        return;
+      }
+      const tipo = citas.find((c) => c.id === sel)?.tipo ?? "";
+      setRegistroError(null);
+      setRegistroOk(mensajeGuardado(tipo));
+      setAviso(null);
       setCitas((prev) =>
         prev.map((c) =>
           c.id === sel
@@ -523,11 +547,84 @@ export function AgendaVista({
                     </div>
                   )}
 
-                  {(elegida.estado === "llego" || elegida.estado === "programada") && (
-                    <form onSubmit={cerrar} className="space-y-3 border-t border-line pt-4">
-                      <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
-                        Registro · {etiquetaTipoCita(elegida.tipo)}
+                  {(elegida.estado === "llego" || elegida.estado === "programada") && !registroOk && (
+                    <div className="border-t border-line pt-4">
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => {
+                          setRegistroError(null);
+                          setRegistroAbierto(true);
+                        }}
+                        className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
+                      >
+                        {elegida.tipo === "mantenimiento_6000"
+                          ? "Registrar mantenimiento"
+                          : `Registrar ${etiquetaTipoCita(elegida.tipo).toLowerCase()}`}
+                      </button>
+                      <p className="mt-2 text-xs text-muted">
+                        Es aparte del alistamiento. Al guardar queda el evento en la hoja de vida.
                       </p>
+                    </div>
+                  )}
+
+                  {(registroAbierto || registroOk) && (
+                    <div
+                      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                      onClick={() => {
+                        if (pending) return;
+                        setRegistroAbierto(false);
+                        setRegistroOk(null);
+                      }}
+                    >
+                      <div
+                        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-surface p-6 shadow-xl ring-1 ring-line"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {registroOk ? (
+                          <div>
+                            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-verde">
+                              Listo
+                            </p>
+                            <h3 className="mt-1 text-lg font-semibold text-ink">
+                              {elegida.tipo === "mantenimiento_6000"
+                                ? "Mantenimiento guardado"
+                                : "Registro guardado"}
+                            </h3>
+                            <p className="mt-2 text-sm text-muted">{registroOk}</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRegistroAbierto(false);
+                                setRegistroOk(null);
+                              }}
+                              className="mt-5 w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black"
+                            >
+                              Listo
+                            </button>
+                          </div>
+                        ) : (
+                    <form onSubmit={cerrar} className="space-y-3">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                            Registro · {etiquetaTipoCita(elegida.tipo)}
+                          </p>
+                          <h3 className="mt-1 text-lg font-semibold text-ink">{elegida.carro}</h3>
+                          <p className="mt-1 text-xs text-muted">
+                            El alistamiento queda como está. Este registro es el otro evento.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Cerrar"
+                          disabled={pending}
+                          onClick={() => setRegistroAbierto(false)}
+                          className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface-2 hover:text-ink"
+                        >
+                          ✕
+                        </button>
+                      </div>
                       <Field label="Km (GPS / sistema)" name="km" placeholder="Ej. 48200" />
 
                       {elegida.tipo === "mantenimiento_6000" && (
@@ -681,14 +778,22 @@ export function AgendaVista({
                       </label>
                       <Field label="Motivo multa" name="motivo_multa" placeholder="Si aplica" />
                       <Textarea label="Observación" name="comentario" rows={2} placeholder="Novedades…" />
+                      {registroError && <p className="text-sm text-rojo">{registroError}</p>}
                       <button
                         type="submit"
                         disabled={pending}
                         className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                       >
-                        {pending ? "Guardando…" : "Guardar registro y cerrar"}
+                        {pending
+                          ? "Guardando…"
+                          : elegida.tipo === "mantenimiento_6000"
+                            ? "Guardar mantenimiento"
+                            : "Guardar registro"}
                       </button>
                     </form>
+                        )}
+                      </div>
+                    </div>
                   )}
 
                   <form onSubmit={comentar} className="space-y-3 border-t border-line pt-4">

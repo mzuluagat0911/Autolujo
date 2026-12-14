@@ -62,8 +62,8 @@ Hay tres revisiones distintas. Salen del reporte de kilometraje. No las mezcles.
 - El informe de la semana lo arma el sistema el viernes a la 1:00 p.m. y queda en Operaciones. Néstor cita en la agenda (llegó / no llegó, comentarios, cerrar y anclar la próxima). Amalia confirma. La sede de la cita es la de entrega del contrato: Juan Díaz o La Chorrera.
 - El WhatsApp automático del sábado al cliente no está programado. Las conversaciones del taller sí viven en el número de mantenimiento (+507 6623-6501), en Conversaciones del taller. No uses el de cartera, el de Lucía ni el de novedades.
 - El km que vale para el informe es el del tablero el día del servicio, no el salto diario del GPS. Un salto de más de 2.000 km en un día se descarta.
-- Alistamiento es la revisión de antes de cualquier mantenimiento, kit o entrega. Se llena en Revisión y alistamiento, con fotos. La nota de aseo de $10 es una marca: no crea un cargo en cartera.
-- Cerrar una cita de mantenimiento, kit o revisión es el formulario de la agenda. El alistamiento no lo reemplaza.
+- Alistamiento es la revisión de antes de cualquier mantenimiento, kit o entrega. Se llena en Revisión y alistamiento, con fotos. La nota de aseo de $10 es una marca: no crea un cargo en cartera. Es un evento aparte: no anota el mantenimiento ni mueve el km del servicio.
+- Cerrar una cita de mantenimiento, kit o revisión es el formulario de la agenda. Ese cierre es el otro evento: hoja de vida y, en el FULL, el km para que deje de salir en rojo. El alistamiento no lo reemplaza.
 - Para cifras de un carro o la cola: alertas_operaciones (mantenimiento | kit | licencias | revisado).
 - Pantallas: [Agenda](/operaciones/agenda), [Revisión y alistamiento](/operaciones/alistamiento), [Conversaciones del taller](/operaciones/conversaciones), [Mantenimiento](/operaciones/mantenimiento), [Hoja de vida](/operaciones/hoja-vida), [Chapistería](/operaciones/chapisteria), [Licencias](/operaciones/licencias), [Placas y revisado](/operaciones/placas).
 `.trim();

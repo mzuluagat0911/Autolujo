@@ -37,21 +37,38 @@ export function BotonAgendarMant({
 }) {
   const [abierto, setAbierto] = useState(false);
   const [citado, setCitado] = useState<string | null>(citaExistente ?? null);
+  const [guardado, setGuardado] = useState<{ fecha: string; whatsapp: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; tone: "good" | "warn" | "crit" } | null>(null);
   const [pending, start] = useTransition();
+
+  function cerrar() {
+    if (pending) return;
+    setAbierto(false);
+    setGuardado(null);
+    setError(null);
+  }
 
   function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    setError(null);
     start(async () => {
       const r = await agendarYNotificarAction(fd);
       if (!r.ok) {
+        setError(r.msg);
         setToast({ msg: r.msg, tone: "crit" });
         return;
       }
       setCitado(r.fecha);
-      setAbierto(false);
-      setToast({ msg: r.msg, tone: r.whatsappEnviado ? "good" : "warn" });
+      setGuardado({
+        fecha: r.fecha,
+        whatsapp: r.whatsappEnviado,
+      });
+      setToast({
+        msg: tipo === "mantenimiento_6000" ? "Mantenimiento agendado." : "Cita guardada.",
+        tone: "good",
+      });
     });
   }
 
@@ -61,7 +78,11 @@ export function BotonAgendarMant({
         {citado && <StatusChip tone="azul">Citado {fechaCorta(citado)}</StatusChip>}
         <button
           type="button"
-          onClick={() => setAbierto(true)}
+          onClick={() => {
+            setGuardado(null);
+            setError(null);
+            setAbierto(true);
+          }}
           className="rounded-lg bg-ink px-3 py-1.5 text-xs font-medium text-white hover:bg-black"
         >
           Agendar
@@ -71,7 +92,7 @@ export function BotonAgendarMant({
       {abierto && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => !pending && setAbierto(false)}
+          onClick={cerrar}
         >
           <div
             className="w-full max-w-md rounded-xl bg-surface p-6 shadow-xl ring-1 ring-line"
@@ -89,13 +110,36 @@ export function BotonAgendarMant({
                 type="button"
                 aria-label="Cerrar"
                 disabled={pending}
-                onClick={() => setAbierto(false)}
+                onClick={cerrar}
                 className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface-2 hover:text-ink"
               >
                 ✕
               </button>
             </div>
 
+            {guardado ? (
+              <div className="mt-5">
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-verde">Listo</p>
+                <h3 className="mt-1 text-lg font-semibold text-ink">
+                  {tipo === "mantenimiento_6000" ? "Mantenimiento agendado" : "Cita guardada"}
+                </h3>
+                <p className="mt-2 text-sm text-ink">
+                  {carro} · {fechaCorta(guardado.fecha)}
+                </p>
+                <p className="mt-2 text-sm text-muted">
+                  {guardado.whatsapp
+                    ? "Quedó en la agenda y se envió el WhatsApp al cliente."
+                    : "Quedó en la agenda. El WhatsApp no salió: se puede avisar a mano."}
+                </p>
+                <button
+                  type="button"
+                  onClick={cerrar}
+                  className="mt-5 w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black"
+                >
+                  Listo
+                </button>
+              </div>
+            ) : (
             <form onSubmit={enviar} className="mt-5 space-y-4">
               <input type="hidden" name="vehiculo_id" value={vehiculoId} />
               <input type="hidden" name="tipo" value={tipo} />
@@ -143,14 +187,15 @@ export function BotonAgendarMant({
               )}
 
               <p className="text-xs text-muted">
-                Al guardar, la cita queda en la agenda y se envía el WhatsApp de confirmación al cliente.
+                Esto cita al cliente. El alistamiento y el mantenimiento hecho son otros eventos.
               </p>
+              {error && <p className="text-sm text-rojo">{error}</p>}
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() => setAbierto(false)}
+                  onClick={cerrar}
                   className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-ink ring-1 ring-line hover:bg-surface-2 disabled:opacity-50"
                 >
                   Cancelar
@@ -160,10 +205,11 @@ export function BotonAgendarMant({
                   disabled={pending}
                   className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                 >
-                  {pending ? "Agendando…" : "Agendar y avisar"}
+                  {pending ? "Guardando…" : "Guardar cita"}
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
