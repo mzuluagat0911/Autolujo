@@ -181,19 +181,23 @@ async function leerImproductivos(hoy: string, empresaIds: string[] | null): Prom
   const sb = createServerSupabase();
   const sel =
     "estado, empresa_id, empresa:empresas(codigo), contratos(estado, letra_diaria, descuento_puntual, cobra_domingo, cuota_domingo)";
-  let q = sb.from("vehiculos").select(sel).in("estado", [...SIN_PRODUCIR, "por_entregar"]);
-  if (empresaIds) q = q.in("empresa_id", empresaIds);
-  let { data, error } = await q;
-  // Si el enum aún no tiene mecanica/colision, reintenta sin esos valores.
-  if (error && /mecanica|colision|invalid input value|enum/i.test(error.message)) {
-    let q2 = sb
-      .from("vehiculos")
-      .select(sel)
-      .in("estado", ["improductivo", "chapisteria", "mantenimiento", "por_entregar"]);
-    if (empresaIds) q2 = q2.in("empresa_id", empresaIds);
-    const second = await q2;
-    data = second.data;
-    error = second.error;
+  // Colisión (u otro valor) puede no estar en el enum. Se saca solo ese
+  // valor y se vuelve a pedir: si no, el reintento se llevaba también
+  // mecánica y almacenamiento, que sí existen.
+  let pedidos = [...SIN_PRODUCIR, "por_entregar"];
+  let data: unknown[] | null = null;
+  let error: { message: string } | null = null;
+  for (let i = 0; i < pedidos.length; i++) {
+    let q = sb.from("vehiculos").select(sel).in("estado", pedidos);
+    if (empresaIds) q = q.in("empresa_id", empresaIds);
+    const res = await q;
+    data = res.data;
+    error = res.error;
+    if (!error) break;
+    const malo = error.message.match(/invalid input value for enum[^:]*:\s*"([^"]+)"/i)?.[1];
+    if (!malo || !pedidos.includes(malo)) break;
+    pedidos = pedidos.filter((e) => e !== malo);
+    if (!pedidos.length) break;
   }
   if (error) throw new Error(error.message);
 
@@ -276,7 +280,7 @@ async function leerBaseOperativa(hoy: string, empresasKey: string): Promise<Base
   };
 }
 
-const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v4"], {
+const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v5"], {
   revalidate: 60 * 10,
   tags: ["extracto-dia"],
 });

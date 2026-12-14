@@ -165,7 +165,7 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
       <section>
         <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Improductivos</h2>
         <p className="mt-1 text-sm text-muted">
-          Misma lectura que en Carros: improductivo, mecánica, chapistería y colisión.
+          Misma lectura que en Carros: improductivo, mecánica, chapistería, alistamiento y almacenamiento.
         </p>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Kpi
@@ -195,7 +195,7 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
           <div className="mt-4">
             <EmptyState
               title="No hay carros improductivos"
-              hint="Chapistería, mecánica, colisión e improductivo aparecen aquí."
+              hint="Chapistería, mecánica, alistamiento, almacenamiento e improductivo aparecen aquí."
             />
           </div>
         )}
