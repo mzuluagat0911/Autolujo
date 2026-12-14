@@ -279,6 +279,13 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     empresaCorta: ReturnType<typeof empresaCorta>;
     contratoEstado: string;
   }[] = [];
+  /**
+   * Abonó a la letra en la fecha del corte.
+   * Cuenta la fecha en que el equipo registró el pago y también el día contable
+   * (12:00 → 11:59). Un pago de las 9 a. m. del 12 es pago del 12 para NO PAGOS,
+   * aunque el recaudo lo deje en el 11.
+   */
+  const pagoLetraCorte = new Set<string>();
 
   const exSinContrato: { exId: string; fechaGuardada: string; pagadoAt: string | null; pago: PagoInforme }[] = [];
 
@@ -322,6 +329,14 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
       rubro: (row.rubro as string | null) ?? null,
       asignaciones: lineas(row.asignaciones),
     };
+    const estadoContrato = String(con?.estado ?? "activo");
+    if (
+      estadoContrato === "activo" &&
+      (pago.fecha === hasta || fechaGuardada === hasta) &&
+      partirPago(pago).pagos.Cuota > 0.009
+    ) {
+      pagoLetraCorte.add(pago.contratoId);
+    }
     if (pago.fecha < desde || pago.fecha > hasta) continue;
     const emp = empresaRecaudo(codEmpresa);
     const corta = empresaCorta(codEmpresa);
@@ -329,7 +344,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
       pago,
       empresa: emp,
       empresaCorta: corta,
-      contratoEstado: String(con?.estado ?? "activo"),
+      contratoEstado: estadoContrato,
     });
   }
 
@@ -629,11 +644,68 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     }
   }
 
-  /** Abono a letra en el día contable (no basta mantenimiento/acuerdo). */
-  const pagoLetraCorte = new Set<string>();
-  for (const p of pagos) {
-    if (p.pago.fecha !== hasta || p.contratoEstado !== "activo") continue;
-    if (partirPago(p.pago).pagos.Cuota > 0.009) pagoLetraCorte.add(p.pago.contratoId);
+  // Día ya cerrado: el saldo de hoy trae letras de después. NO PAGOS y NOCHE
+  // usan el libro al cierre de `hasta` (se devuelven cargos y pagos posteriores).
+  // Un pago de la mañana siguiente que el corte de las 12:00 deja en `hasta` se queda.
+  if (hasta < hoyPanama()) {
+    const cargosDespues = new Map<string, number>();
+    const pagosDespues = new Map<string, number>();
+    for (let i = 0; i < idsActivos.length; i += 80) {
+      const lote = idsActivos.slice(i, i + 80);
+      const [cargosTail, pagosTail] = await Promise.all([
+        paginas<{ contrato_id: string; monto: number }>((a, b) =>
+          sb
+            .from("cargos")
+            .select("contrato_id, monto")
+            .in("contrato_id", lote)
+            .gt("fecha", hasta)
+            .range(a, b),
+        ),
+        paginas<{
+          contrato_id: string;
+          fecha: string;
+          pagado_at: string | null;
+          monto: number;
+          contrato: {
+            empresa?: { codigo?: string } | { codigo?: string }[] | null;
+            vehiculo?: { empresa?: { codigo?: string } | { codigo?: string }[] | null } | null;
+          } | null;
+        }>((a, b) =>
+          sb
+            .from("pagos")
+            .select(
+              "contrato_id, fecha, pagado_at, monto, contrato:contratos(empresa:empresas(codigo), vehiculo:vehiculos(empresa:empresas(codigo)))",
+            )
+            .in("contrato_id", lote)
+            .in("estado_conciliacion", ["conciliado", "manual"])
+            .gt("fecha", hasta)
+            .range(a, b),
+        ),
+      ]);
+      for (const c of cargosTail) {
+        cargosDespues.set(
+          c.contrato_id,
+          r2((cargosDespues.get(c.contrato_id) ?? 0) + (Number(c.monto) || 0)),
+        );
+      }
+      for (const p of pagosTail) {
+        const con = uno(p.contrato);
+        const cod =
+          uno(con?.empresa)?.codigo ?? uno(uno(con?.vehiculo)?.empresa)?.codigo ?? null;
+        const dia = fechaInformeCartera(p.pagado_at, String(p.fecha).slice(0, 10), cod, cierres);
+        if (dia <= hasta) continue;
+        pagosDespues.set(
+          p.contrato_id,
+          r2((pagosDespues.get(p.contrato_id) ?? 0) + (Number(p.monto) || 0)),
+        );
+      }
+    }
+    for (const id of idsActivos) {
+      saldoMap.set(
+        id,
+        r2((saldoMap.get(id) ?? 0) - (cargosDespues.get(id) ?? 0) + (pagosDespues.get(id) ?? 0)),
+      );
+    }
   }
 
   /** Extracto de hoy: letra cubierta / monto por cobrar. Una sola lectura para NO PAGOS y NOCHE. */
@@ -662,7 +734,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     const saldo = saldoMap.get(c.id) ?? 0;
     const acuerdos = acuerdoMap.get(c.id) ?? 0;
     const otras = multaMap.get(c.id) ?? 0;
-    // Deuda de cuota ≈ saldo letra (saldo vista menos acuerdos abiertos), sin inventar.
+    // Deuda de cuota al cierre de `hasta` (saldo de ese día menos acuerdos abiertos).
     const deudaCuota = r2(Math.max(saldo - acuerdos, 0));
     if (deudaCuota <= 0.009 && acuerdos <= 0.009 && otras <= 0.009) continue;
     noPagos.push({
@@ -708,9 +780,12 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   const meta100 = metaRow?.meta100 ?? null;
 
   // —— Informe noche (corte = hasta) ——
-  // Misma regla que el informe diario (detalleInforme + extracto de hoy):
-  // AL DÍA = abonó a letra ese día, o el extracto ya la tenía cubierta/adelantada.
-  // NO PAGO = debía letra y no entró nada a cuota. Solo mantenimiento/acuerdo = NO PAGO.
+  // Misma regla que NO PAGOS:
+  // AL DÍA = abonó a letra en esa fecha (aunque fuera antes de las 12:00),
+  //   o al cierre de ese día la letra ya estaba en $0 / adelantada.
+  //   Si el corte es hoy, manda el extracto.
+  // NO PAGO = al cierre debía letra y ese día no entró nada a cuota.
+  // Solo mantenimiento o acuerdo sigue siendo NO PAGO.
   const nocheEmp: ("AL" | "KW" | "GOLD")[] = ["AL", "KW", "GOLD"];
   const noPagoN: Record<string, BloqueNoche> = Object.fromEntries(
     nocheEmp.map((e) => [e, { empresa: e, cantidad: 0, valor: 0 }]),
@@ -744,7 +819,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     if (letraPorCobrarHoy.has(activo.id)) {
       debeLetra = letraPorCobrarHoy.get(activo.id)!;
     } else {
-      // Fecha pasada sin panel: libro de letra (saldo − acuerdos).
+      // Fecha pasada: libro de letra al cierre de ese día (saldo − acuerdos).
       debeLetra = Math.max((saldoMap.get(activo.id) ?? 0) - (acuerdoMap.get(activo.id) ?? 0), 0);
     }
 
