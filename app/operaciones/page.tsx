@@ -12,13 +12,32 @@ import {
 } from "@/lib/operaciones/alertas";
 import { listarCitasTaller } from "@/lib/operaciones/agenda";
 import { listarRegistrosDelDia } from "@/lib/operaciones/registro-taller";
+import {
+  listarHechosMantenimiento,
+  rangoHechos,
+  type PeriodoHechos,
+} from "@/lib/operaciones/hechos-mantenimiento";
+import { HechosMantenimiento } from "./hechos";
 
 export const dynamic = "force-dynamic";
 
-export default async function OperacionesPage() {
+function periodoDe(v: string | undefined): PeriodoHechos {
+  if (v === "dia" || v === "semana" || v === "mes") return v;
+  return "semana";
+}
+
+export default async function OperacionesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ periodo?: string; fecha?: string }>;
+}) {
+  const sp = await searchParams;
   const sb = createServerSupabase();
   const hoy = hoyPanama();
-  const [lic, mant, kit, rev, flota, taller, agenda, atendidos] = await Promise.all([
+  const periodo = periodoDe(sp.periodo);
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(sp.fecha ?? "") ? sp.fecha! : hoy;
+  const rango = rangoHechos(periodo, fecha);
+  const [lic, mant, kit, rev, flota, taller, agenda, atendidos, hechos] = await Promise.all([
     licenciasSemaforo(),
     mantenimientoKm(),
     kitTiempoKm(),
@@ -30,6 +49,7 @@ export default async function OperacionesPage() {
       .in("estado", ["mantenimiento", "chapisteria"]),
     listarCitasTaller({ estado: "abiertas" }),
     listarRegistrosDelDia(hoy),
+    listarHechosMantenimiento(rango.desde, rango.hasta),
   ]);
 
   const licCrit = lic.items.filter((i) => i.nivel === "vencido" || i.nivel === "rojo").length;
@@ -93,6 +113,19 @@ export default async function OperacionesPage() {
       </p>
 
       <div className="mt-10 space-y-10">
+        <Band title="Mantenimientos hechos">
+          <p className="-mt-2 mb-4 text-sm text-muted">
+            Lo que ya se hizo. Todos los junta; también se puede ver solo FULL, kit, ATF, revisión o alistamiento.
+          </p>
+          <HechosMantenimiento
+            filas={hechos}
+            periodo={periodo}
+            fecha={fecha}
+            desde={rango.desde}
+            hasta={rango.hasta}
+          />
+        </Band>
+
         <Band title="Taller">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <SubCard

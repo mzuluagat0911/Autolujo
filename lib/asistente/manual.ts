@@ -59,13 +59,14 @@ Hay tres revisiones distintas. Salen del reporte de kilometraje. No las mezcles.
 1. Revisión mensual. Una vez al mes. No es el mantenimiento de los 6.000 km. No sale en el informe de la semana si falta la fecha de la última visita.
 2. Mantenimiento básico. Cada 6.000 km (el informe lo toma desde 5.000). kmDesdeUltimo = km desde el último mantenimiento; atrasoKm = lo que ya pasó de 6.000.
 3. Kit de tiempos. La primera vez a los 100.000 km. Después, cada 60.000. Aceite ATF + filtro a los 50.000, aparte.
-- El informe de la semana lo arma el sistema el viernes a la 1:00 p.m. y queda en Operaciones. Néstor cita en la agenda (llegó / no llegó, comentarios, cerrar y anclar la próxima). Amalia confirma. La sede de la cita es la de entrega del contrato: Juan Díaz o La Chorrera.
+- El informe de la semana lo arma el sistema el viernes a la 1:00 p.m. y queda en Operaciones. Néstor cita en la agenda (llegó / no llegó, comentarios, cerrar y anclar la próxima). Agendar desde Nueva cita también manda el WhatsApp del taller al cliente. Amalia confirma. La sede de la cita es la de entrega del contrato: Juan Díaz o La Chorrera.
 - El WhatsApp automático del sábado al cliente no está programado. Las conversaciones del taller sí viven en el número de mantenimiento (+507 6623-6501), en Conversaciones del taller. No uses el de cartera, el de Lucía ni el de novedades.
 - El km que vale para el informe es el del tablero el día del servicio, no el salto diario del GPS. Un salto de más de 2.000 km en un día se descarta.
 - Alistamiento es la revisión de antes de cualquier mantenimiento, kit o entrega. Se llena en Revisión y alistamiento, con fotos. La nota de aseo de $10 es una marca: no crea un cargo en cartera. Es un evento aparte: no anota el mantenimiento ni mueve el km del servicio.
-- Cerrar una cita de mantenimiento, kit o revisión es el formulario de la agenda. Ese cierre es el otro evento: hoja de vida y, en el FULL, el km para que deje de salir en rojo. El alistamiento no lo reemplaza.
+- Cerrar una cita de mantenimiento, kit o revisión es el formulario de la agenda. Ese cierre es el otro evento: hoja de vida y, en el FULL, el km para que deje de salir en rojo. El alistamiento no lo reemplaza. En una cita FULL ya hecha, Completar datos agrega checklist, sticker, fotos y observación sin abrir otro evento.
 - Para cifras de un carro o la cola: alertas_operaciones (mantenimiento | kit | licencias | revisado).
-- Pantallas: [Agenda](/operaciones/agenda), [Revisión y alistamiento](/operaciones/alistamiento), [Conversaciones del taller](/operaciones/conversaciones), [Mantenimiento](/operaciones/mantenimiento), [Hoja de vida](/operaciones/hoja-vida), [Chapistería](/operaciones/chapisteria), [Licencias](/operaciones/licencias), [Placas y revisado](/operaciones/placas).
+- En el panel de Operaciones, "Mantenimientos hechos" lista por día, semana o mes. Todos junta FULL, kit, ATF, revisión y alistamiento. Cada filtro deja solo esa clase. No entra la marca de próximo del informe.
+- Pantallas: [Panel](/operaciones), [Agenda](/operaciones/agenda), [Revisión y alistamiento](/operaciones/alistamiento), [Conversaciones del taller](/operaciones/conversaciones), [Mantenimiento](/operaciones/mantenimiento), [Hoja de vida](/operaciones/hoja-vida), [Chapistería](/operaciones/chapisteria), [Licencias](/operaciones/licencias), [Placas y revisado](/operaciones/placas).
 `.trim();
 
 const FICHA_ADMIN = `
