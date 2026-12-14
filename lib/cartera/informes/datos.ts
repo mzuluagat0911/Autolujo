@@ -661,16 +661,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
             .gt("fecha", hasta)
             .range(a, b),
         ),
-        paginas<{
-          contrato_id: string;
-          fecha: string;
-          pagado_at: string | null;
-          monto: number;
-          contrato: {
-            empresa?: { codigo?: string } | { codigo?: string }[] | null;
-            vehiculo?: { empresa?: { codigo?: string } | { codigo?: string }[] | null } | null;
-          } | null;
-        }>((a, b) =>
+        paginas<Record<string, unknown>>((a, b) =>
           sb
             .from("pagos")
             .select(
@@ -689,14 +680,26 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
         );
       }
       for (const p of pagosTail) {
-        const con = uno(p.contrato);
+        const con = uno(
+          p.contrato as {
+            empresa?: { codigo?: string } | { codigo?: string }[] | null;
+            vehiculo?: {
+              empresa?: { codigo?: string } | { codigo?: string }[] | null;
+            } | null;
+          } | null,
+        );
         const cod =
           uno(con?.empresa)?.codigo ?? uno(uno(con?.vehiculo)?.empresa)?.codigo ?? null;
-        const dia = fechaInformeCartera(p.pagado_at, String(p.fecha).slice(0, 10), cod, cierres);
+        const dia = fechaInformeCartera(
+          (p.pagado_at as string | null) ?? null,
+          String(p.fecha).slice(0, 10),
+          cod,
+          cierres,
+        );
         if (dia <= hasta) continue;
         pagosDespues.set(
-          p.contrato_id,
-          r2((pagosDespues.get(p.contrato_id) ?? 0) + (Number(p.monto) || 0)),
+          String(p.contrato_id),
+          r2((pagosDespues.get(String(p.contrato_id)) ?? 0) + (Number(p.monto) || 0)),
         );
       }
     }
