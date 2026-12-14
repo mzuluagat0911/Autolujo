@@ -9,6 +9,7 @@ import {
   type CarroAgenda,
   type CitaTaller,
   type NotaCitaTaller,
+  type TipoCitaTaller,
 } from "@/lib/operaciones/agenda";
 import {
   FOTOS_MINIMAS,
@@ -132,6 +133,13 @@ export function AgendaVista({
   const [registroError, setRegistroError] = useState<string | null>(null);
   const [modoRegistro, setModoRegistro] = useState<"nuevo" | "editar">("nuevo");
   const [ficha, setFicha] = useState<FichaRegistroTaller | null>(null);
+  const [citaGuardada, setCitaGuardada] = useState<{
+    carro: string;
+    tipo: string;
+    fecha: string;
+    hora: string;
+    msg: string;
+  } | null>(null);
 
   const rangoActual = useMemo(
     () => rangoPeriodo(periodo, fechaHoy, fechaPuntual),
@@ -197,12 +205,26 @@ export function AgendaVista({
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
+    const vehiculoId = String(fd.get("vehiculo_id") ?? "");
+    const carro = carros.find((c) => c.vehiculoId === vehiculoId)?.label ?? "Carro";
+    const tipo = String(fd.get("tipo") ?? "");
+    const fecha = String(fd.get("fecha") ?? "");
+    const hora = String(fd.get("hora_texto") ?? "").trim();
     start(async () => {
       const r = await crearCitaAction(fd);
-      setAviso(r.msg);
-      if (!r.ok) return;
+      if (!r.ok) {
+        setAviso(r.msg);
+        return;
+      }
       form.reset();
-      window.location.reload();
+      setAviso(null);
+      setCitaGuardada({
+        carro,
+        tipo: etiquetaTipoCita(tipo as TipoCitaTaller),
+        fecha,
+        hora,
+        msg: r.msg,
+      });
     });
   }
 
@@ -362,6 +384,37 @@ export function AgendaVista({
           </div>
         </form>
       </Band>
+
+      {citaGuardada && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => window.location.reload()}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-surface p-6 shadow-xl ring-1 ring-line"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-verde">Listo</p>
+            <h3 className="mt-1 text-lg font-semibold text-ink">Cita agendada</h3>
+            <p className="mt-2 text-sm text-ink">
+              {citaGuardada.carro}
+              {citaGuardada.tipo ? ` · ${citaGuardada.tipo}` : ""}
+            </p>
+            <p className="mt-1 text-sm text-ink">
+              {fechaCorta(citaGuardada.fecha)}
+              {citaGuardada.hora ? ` · ${citaGuardada.hora}` : ""}
+            </p>
+            <p className="mt-2 text-sm text-muted">{citaGuardada.msg}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-5 w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black"
+            >
+              Listo
+            </button>
+          </div>
+        </div>
+      )}
 
       {atendidosHoy.length > 0 && (
         <Band title={`Atendidos hoy · ${fechaCorta(fechaHoy)}`}>
