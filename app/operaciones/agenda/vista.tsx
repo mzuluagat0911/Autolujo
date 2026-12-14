@@ -16,12 +16,15 @@ import {
   ITEMS_KIT_DEFAULT,
   PRECIO_KIT_AUTO,
   PRECIO_KIT_MANUAL,
+  type FichaRegistroTaller,
 } from "@/lib/operaciones/registro-taller";
 import { achicarFotos, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
 import {
   cargarAgenda,
   cargarNotasCita,
+  cargarRegistroCita,
   cerrarCitaAction,
+  completarRegistroAction,
   crearCitaAction,
   marcarAsistenciaAction,
   notaCitaAction,
@@ -127,6 +130,8 @@ export function AgendaVista({
   const [registroAbierto, setRegistroAbierto] = useState(false);
   const [registroOk, setRegistroOk] = useState<string | null>(null);
   const [registroError, setRegistroError] = useState<string | null>(null);
+  const [modoRegistro, setModoRegistro] = useState<"nuevo" | "editar">("nuevo");
+  const [ficha, setFicha] = useState<FichaRegistroTaller | null>(null);
 
   const rangoActual = useMemo(
     () => rangoPeriodo(periodo, fechaHoy, fechaPuntual),
@@ -179,6 +184,8 @@ export function AgendaVista({
     setRegistroAbierto(false);
     setRegistroOk(null);
     setRegistroError(null);
+    setModoRegistro("nuevo");
+    setFicha(null);
     if (!sel) {
       setNotas([]);
       return;
@@ -213,6 +220,8 @@ export function AgendaVista({
       setNotas(await cargarNotasCita(sel));
       const tipo = citas.find((c) => c.id === sel)?.tipo;
       if (estado === "llego" && tipo === "mantenimiento_6000") {
+        setModoRegistro("nuevo");
+        setFicha(null);
         setRegistroError(null);
         setRegistroAbierto(true);
       }
@@ -225,10 +234,15 @@ export function AgendaVista({
     const fd = new FormData(e.currentTarget);
     fd.set("cita_id", sel);
     start(async () => {
-      let r: Awaited<ReturnType<typeof cerrarCitaAction>>;
+      let r:
+        | { ok: true; msg: string; proximaFecha?: string | null }
+        | { ok: false; msg: string };
       try {
         await achicarFotos(fd, ["fotos"]);
-        r = await cerrarCitaAction(fd);
+        r =
+          modoRegistro === "editar"
+            ? await completarRegistroAction(fd)
+            : await cerrarCitaAction(fd);
       } catch (err) {
         const msg = mensajeFotoCliente(err);
         setRegistroError(msg);
@@ -242,7 +256,8 @@ export function AgendaVista({
       }
       const tipo = citas.find((c) => c.id === sel)?.tipo ?? "";
       setRegistroError(null);
-      setRegistroOk(mensajeGuardado(tipo));
+      setRegistroOk(modoRegistro === "editar" ? r.msg : mensajeGuardado(tipo));
+      if (modoRegistro === "editar") setFicha(await cargarRegistroCita(sel));
       setAviso(null);
       setCitas((prev) =>
         prev.map((c) =>
@@ -250,7 +265,8 @@ export function AgendaVista({
             ? {
                 ...c,
                 estado: "hecha",
-                proximaFecha: r.ok ? r.proximaFecha : c.proximaFecha,
+                proximaFecha:
+                  r.ok && r.proximaFecha != null ? r.proximaFecha : c.proximaFecha,
               }
             : c,
         ),
@@ -558,6 +574,8 @@ export function AgendaVista({
                         type="button"
                         disabled={pending}
                         onClick={() => {
+                          setModoRegistro("nuevo");
+                          setFicha(null);
                           setRegistroError(null);
                           setRegistroAbierto(true);
                         }}
@@ -569,6 +587,30 @@ export function AgendaVista({
                       </button>
                       <p className="mt-2 text-xs text-muted">
                         Es aparte del alistamiento. Al guardar queda el evento en la hoja de vida.
+                      </p>
+                    </div>
+                  )}
+
+                  {elegida.estado === "hecha" && elegida.tipo === "mantenimiento_6000" && !registroOk && (
+                    <div className="border-t border-line pt-4">
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => {
+                          if (!sel) return;
+                          setModoRegistro("editar");
+                          setRegistroError(null);
+                          start(async () => {
+                            setFicha(await cargarRegistroCita(sel));
+                            setRegistroAbierto(true);
+                          });
+                        }}
+                        className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
+                      >
+                        Completar datos
+                      </button>
+                      <p className="mt-2 text-xs text-muted">
+                        Checklist, sticker, fotos y observación. Sigue siendo el mismo mantenimiento.
                       </p>
                     </div>
                   )}
@@ -592,9 +634,11 @@ export function AgendaVista({
                               Listo
                             </p>
                             <h3 className="mt-1 text-lg font-semibold text-ink">
-                              {elegida.tipo === "mantenimiento_6000"
-                                ? "Mantenimiento guardado"
-                                : "Registro guardado"}
+                              {modoRegistro === "editar"
+                                ? "Datos agregados"
+                                : elegida.tipo === "mantenimiento_6000"
+                                  ? "Mantenimiento guardado"
+                                  : "Registro guardado"}
                             </h3>
                             <p className="mt-2 text-sm text-muted">{registroOk}</p>
                             <button
@@ -609,15 +653,21 @@ export function AgendaVista({
                             </button>
                           </div>
                         ) : (
-                    <form onSubmit={cerrar} className="space-y-3">
+                    <form
+                      key={modoRegistro === "editar" ? `editar-${ficha?.id ?? elegida.id}` : `nuevo-${elegida.id}`}
+                      onSubmit={cerrar}
+                      className="space-y-3"
+                    >
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
-                            Registro · {etiquetaTipoCita(elegida.tipo)}
+                            {modoRegistro === "editar" ? "Completar" : "Registro"} · {etiquetaTipoCita(elegida.tipo)}
                           </p>
                           <h3 className="mt-1 text-lg font-semibold text-ink">{elegida.carro}</h3>
                           <p className="mt-1 text-xs text-muted">
-                            El alistamiento queda como está. Este registro es el otro evento.
+                            {modoRegistro === "editar"
+                              ? "Se suma a este mantenimiento. No abre otro evento."
+                              : "El alistamiento queda como está. Este registro es el otro evento."}
                           </p>
                         </div>
                         <button
@@ -633,7 +683,10 @@ export function AgendaVista({
                       <Field
                         label="Km del tablero"
                         name="km"
-                        required={elegida.tipo === "mantenimiento_6000"}
+                        required={elegida.tipo === "mantenimiento_6000" && modoRegistro === "nuevo"}
+                        defaultValue={
+                          modoRegistro === "editar" ? (ficha?.km ?? elegida.kmAlAtender ?? "") : ""
+                        }
                         placeholder="Ej. 88523"
                       />
 
@@ -647,24 +700,59 @@ export function AgendaVista({
                               <input
                                 type="checkbox"
                                 name={it.campo}
+                                defaultChecked={
+                                  modoRegistro === "editar" &&
+                                  (it.id === "filtro_ac"
+                                    ? !!ficha?.fullFiltroAc
+                                    : it.id === "filtro_motor"
+                                      ? !!ficha?.fullFiltroMotor
+                                      : it.id === "filtro_aceite"
+                                        ? !!ficha?.fullFiltroAceite
+                                        : it.id === "cuartos_aceite"
+                                          ? !!ficha?.fullCuartosAceite
+                                          : !!ficha?.fullAjusteLiquidos)
+                                }
                                 className="size-4 rounded border-line text-ink"
                               />
                               {it.label}
                             </label>
                           ))}
                           <label className="flex items-center gap-2.5 text-sm text-ink">
-                            <input type="checkbox" name="promo_gratis" className="size-4 rounded border-line" />
+                            <input
+                              type="checkbox"
+                              name="promo_gratis"
+                              defaultChecked={modoRegistro === "editar" && !!ficha?.promoGratis}
+                              className="size-4 rounded border-line"
+                            />
                             Promo gratis (en sucursal)
                           </label>
                           <label className="flex items-center gap-2.5 text-sm text-ink">
-                            <input type="checkbox" name="sticker_ok" className="size-4 rounded border-line" />
+                            <input
+                              type="checkbox"
+                              name="sticker_ok"
+                              defaultChecked={modoRegistro === "editar" && !!ficha?.stickerOk}
+                              className="size-4 rounded border-line"
+                            />
                             Sticker pegado
                           </label>
-                          <Field label="Monto cobrado" name="monto_cobrado" placeholder="0 si promo" />
+                          <Field
+                            label="Monto cobrado"
+                            name="monto_cobrado"
+                            defaultValue={modoRegistro === "editar" ? (ficha?.montoCobrado ?? "") : ""}
+                            placeholder="0 si promo"
+                          />
                           <Select
                             label="Carro limpio"
                             name="carro_limpio"
-                            defaultValue=""
+                            defaultValue={
+                              modoRegistro === "editar"
+                                ? ficha?.carroLimpio === true
+                                  ? "si"
+                                  : ficha?.carroLimpio === false
+                                    ? "no"
+                                    : ""
+                                : ""
+                            }
                             options={[
                               { value: "", label: "—" },
                               { value: "si", label: "Sí" },
@@ -742,7 +830,11 @@ export function AgendaVista({
 
                       <label className="flex flex-col gap-1.5">
                         <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
-                          Fotos (mín. {FOTOS_MINIMAS})
+                          {elegida.tipo === "mantenimiento_6000"
+                            ? modoRegistro === "editar"
+                              ? `Fotos${ficha?.fotos ? ` · ya hay ${ficha.fotos}` : ""}`
+                              : "Fotos"
+                            : `Fotos (mín. ${FOTOS_MINIMAS})`}
                         </span>
                         <input
                           type="file"
@@ -787,7 +879,13 @@ export function AgendaVista({
                         Avisar a Cartera (multa $10)
                       </label>
                       <Field label="Motivo multa" name="motivo_multa" placeholder="Si aplica" />
-                      <Textarea label="Observación" name="comentario" rows={2} placeholder="Novedades…" />
+                      <Textarea
+                        label="Observación"
+                        name="comentario"
+                        rows={2}
+                        defaultValue={modoRegistro === "editar" ? (ficha?.comentario ?? "") : ""}
+                        placeholder="Novedades…"
+                      />
                       {registroError && <p className="text-sm text-rojo">{registroError}</p>}
                       <button
                         type="submit"
@@ -796,9 +894,11 @@ export function AgendaVista({
                       >
                         {pending
                           ? "Guardando…"
-                          : elegida.tipo === "mantenimiento_6000"
-                            ? "Guardar mantenimiento"
-                            : "Guardar registro"}
+                          : modoRegistro === "editar"
+                            ? "Guardar datos"
+                            : elegida.tipo === "mantenimiento_6000"
+                              ? "Guardar mantenimiento"
+                              : "Guardar registro"}
                       </button>
                     </form>
                         )}

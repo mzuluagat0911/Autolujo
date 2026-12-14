@@ -334,6 +334,216 @@ export async function guardarRegistroTaller(
   return { ok: true, id: registroId, msg, proximaFecha };
 }
 
+export type FichaRegistroTaller = {
+  id: string | null;
+  km: number | null;
+  fullFiltroAc: boolean;
+  fullFiltroMotor: boolean;
+  fullFiltroAceite: boolean;
+  fullCuartosAceite: boolean;
+  fullAjusteLiquidos: boolean;
+  promoGratis: boolean;
+  montoCobrado: number | null;
+  stickerOk: boolean;
+  carroLimpio: boolean | null;
+  comentario: string | null;
+  fotos: number;
+};
+
+/** Lo ya guardado de esa cita, para completar checklist, sticker y fotos. */
+export async function leerRegistroDeCita(citaId: string): Promise<FichaRegistroTaller | null> {
+  const id = citaId.trim();
+  if (!id) return null;
+  const sb = createServerSupabase();
+  const { data } = await sb
+    .from("registros_taller")
+    .select(
+      "id, km, full_filtro_ac, full_filtro_motor, full_filtro_aceite, full_cuartos_aceite, full_ajuste_liquidos, promo_gratis, monto_cobrado, sticker_ok, carro_limpio, comentario",
+    )
+    .eq("cita_id", id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as {
+    id: string;
+    km: number | null;
+    full_filtro_ac: boolean | null;
+    full_filtro_motor: boolean | null;
+    full_filtro_aceite: boolean | null;
+    full_cuartos_aceite: boolean | null;
+    full_ajuste_liquidos: boolean | null;
+    promo_gratis: boolean | null;
+    monto_cobrado: number | null;
+    sticker_ok: boolean | null;
+    carro_limpio: boolean | null;
+    comentario: string | null;
+  };
+  const { count } = await sb
+    .from("registros_taller_fotos")
+    .select("id", { count: "exact", head: true })
+    .eq("registro_id", row.id);
+  return {
+    id: row.id,
+    km: row.km,
+    fullFiltroAc: !!row.full_filtro_ac,
+    fullFiltroMotor: !!row.full_filtro_motor,
+    fullFiltroAceite: !!row.full_filtro_aceite,
+    fullCuartosAceite: !!row.full_cuartos_aceite,
+    fullAjusteLiquidos: !!row.full_ajuste_liquidos,
+    promoGratis: !!row.promo_gratis,
+    montoCobrado: row.monto_cobrado != null ? Number(row.monto_cobrado) : null,
+    stickerOk: !!row.sticker_ok,
+    carroLimpio: row.carro_limpio,
+    comentario: row.comentario,
+    fotos: count ?? 0,
+  };
+}
+
+function detalleFull(input: InputRegistroTaller): string {
+  const hechos = ITEMS_FULL.filter((it) => {
+    if (it.id === "filtro_ac") return !!input.fullFiltroAc;
+    if (it.id === "filtro_motor") return !!input.fullFiltroMotor;
+    if (it.id === "filtro_aceite") return !!input.fullFiltroAceite;
+    if (it.id === "cuartos_aceite") return !!input.fullCuartosAceite;
+    return !!input.fullAjusteLiquidos;
+  }).map((it) => it.label);
+  const partes = [
+    hechos.length ? hechos.join(", ") : null,
+    input.stickerOk ? "sticker pegado" : null,
+    input.promoGratis ? "promo gratis" : null,
+    input.comentario?.trim() || null,
+  ].filter(Boolean);
+  return partes.join(" · ") || "FULL atendido";
+}
+
+/**
+ * Suma checklist, sticker, fotos y observación a un FULL ya cerrado.
+ * No abre otro evento ni mueve la fecha del servicio.
+ */
+export async function completarRegistroTaller(
+  input: InputRegistroTaller & { citaId: string },
+): Promise<{ ok: true; id: string; msg: string } | { ok: false; msg: string }> {
+  const citaId = input.citaId.trim();
+  const vehiculoId = String(input.vehiculoId ?? "").trim();
+  const fecha = String(input.fecha ?? "").trim();
+  if (!citaId || !vehiculoId) return { ok: false, msg: "Falta la cita." };
+  if (input.tipo !== "mantenimiento_6000") {
+    return { ok: false, msg: "Completar datos es del mantenimiento FULL." };
+  }
+  if (input.sucursal !== "juan_diaz" && input.sucursal !== "chorrera") {
+    return { ok: false, msg: "Indicá la sede (Juan Díaz o La Chorrera)." };
+  }
+
+  const sb = createServerSupabase();
+  const previa = await leerRegistroDeCita(citaId);
+  const km =
+    input.km != null && Number.isFinite(input.km)
+      ? Math.round(Number(input.km))
+      : (previa?.km ?? null);
+  if (km == null) return { ok: false, msg: "Falta el kilometraje del tablero." };
+
+  const promo = !!input.promoGratis;
+  const montoCobrado = promo
+    ? 0
+    : input.montoCobrado != null
+      ? r2(Number(input.montoCobrado))
+      : (previa?.montoCobrado ?? null);
+  const comentario = input.comentario?.trim() || previa?.comentario || null;
+  const patch = {
+    km,
+    full_filtro_ac: !!input.fullFiltroAc,
+    full_filtro_motor: !!input.fullFiltroMotor,
+    full_filtro_aceite: !!input.fullFiltroAceite,
+    full_cuartos_aceite: !!input.fullCuartosAceite,
+    full_ajuste_liquidos: !!input.fullAjusteLiquidos,
+    promo_gratis: promo,
+    monto_cobrado: montoCobrado,
+    sticker_ok: !!input.stickerOk,
+    carro_limpio: input.carroLimpio ?? previa?.carroLimpio ?? null,
+    comentario,
+    updated_at: new Date().toISOString(),
+  };
+
+  let registroId = previa?.id ?? null;
+  if (!registroId) {
+    const { data: reg, error } = await sb
+      .from("registros_taller")
+      .insert({
+        cita_id: citaId,
+        vehiculo_id: vehiculoId,
+        cliente_id: input.clienteId ?? null,
+        tipo: "mantenimiento_6000",
+        fecha,
+        sucursal: input.sucursal,
+        asistencia: "llego",
+        origen: input.origen ?? "agenda_web",
+        creado_por: input.creadoPor ?? null,
+        ...patch,
+      })
+      .select("id")
+      .single();
+    if (error || !reg) return { ok: false, msg: error?.message ?? "No pude guardar los datos." };
+    registroId = (reg as { id: string }).id;
+  } else {
+    const { error } = await sb.from("registros_taller").update(patch).eq("id", registroId);
+    if (error) return { ok: false, msg: error.message };
+  }
+
+  const fotos = input.fotoPaths ?? [];
+  if (fotos.length) {
+    const { error: fErr } = await sb.from("registros_taller_fotos").insert(
+      fotos.map((f) => ({
+        registro_id: registroId,
+        path: f.path,
+        es_sticker: !!f.esSticker,
+      })),
+    );
+    if (fErr) return { ok: false, msg: "Los datos quedaron, pero las fotos no. Volvé a subirlas." };
+  }
+
+  const detalle = detalleFull({ ...input, km, comentario, montoCobrado, promoGratis: promo });
+  const { data: eventos } = await sb
+    .from("vehiculo_eventos")
+    .select("id")
+    .eq("vehiculo_id", vehiculoId)
+    .eq("fecha", fecha)
+    .eq("tipo", "mantenimiento")
+    .ilike("titulo", "Mantenimiento 6.000%")
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const eventoId = (eventos?.[0] as { id: string } | undefined)?.id;
+  if (eventoId) {
+    await sb
+      .from("vehiculo_eventos")
+      .update({ detalle, km, valor: montoCobrado })
+      .eq("id", eventoId);
+  }
+
+  const { data: vh } = await sb
+    .from("vehiculos")
+    .select("fecha_ultimo_mantenimiento")
+    .eq("id", vehiculoId)
+    .maybeSingle();
+  const ancla = (vh as { fecha_ultimo_mantenimiento: string | null } | null)?.fecha_ultimo_mantenimiento;
+  if (ancla && String(ancla).slice(0, 10) === fecha) {
+    await sb.from("vehiculos").update({ km_ultimo_mantenimiento: km }).eq("id", vehiculoId);
+  }
+
+  if (comentario) {
+    await sb.from("citas_taller").update({ comentario, updated_at: new Date().toISOString() }).eq("id", citaId);
+  }
+
+  const nFotos = (previa?.fotos ?? 0) + fotos.length;
+  return {
+    ok: true,
+    id: registroId,
+    msg: nFotos
+      ? `Datos agregados. ${nFotos} foto${nFotos === 1 ? "" : "s"} en el registro.`
+      : "Datos agregados. El mantenimiento sigue siendo el mismo evento.",
+  };
+}
+
 export async function subirFotosRegistro(
   registroIdPlaceholder: string,
   files: { bytes: Buffer; mime: string; name: string; esSticker?: boolean }[],
