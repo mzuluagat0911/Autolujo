@@ -26,10 +26,10 @@ import {
   cargarRegistroCita,
   cerrarCitaAction,
   completarRegistroAction,
-  crearCitaAction,
   marcarAsistenciaAction,
   notaCitaAction,
 } from "./actions";
+import { agendarYNotificarAction } from "@/app/operaciones/mantenimiento/actions";
 
 type PeriodoAgenda = "esta_semana" | "siguiente_semana" | "este_mes" | "fecha";
 
@@ -139,6 +139,7 @@ export function AgendaVista({
     fecha: string;
     hora: string;
     msg: string;
+    whatsapp: boolean;
   } | null>(null);
 
   const rangoActual = useMemo(
@@ -211,7 +212,7 @@ export function AgendaVista({
     const fecha = String(fd.get("fecha") ?? "");
     const hora = String(fd.get("hora_texto") ?? "").trim();
     start(async () => {
-      const r = await crearCitaAction(fd);
+      const r = await agendarYNotificarAction(fd);
       if (!r.ok) {
         setAviso(r.msg);
         return;
@@ -224,6 +225,7 @@ export function AgendaVista({
         fecha,
         hora,
         msg: r.msg,
+        whatsapp: r.whatsappEnviado,
       });
     });
   }
@@ -379,7 +381,7 @@ export function AgendaVista({
               disabled={pending}
               className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
             >
-              {pending ? "Guardando…" : "Agendar"}
+              {pending ? "Agendando…" : "Agendar"}
             </button>
           </div>
         </form>
@@ -404,7 +406,11 @@ export function AgendaVista({
               {fechaCorta(citaGuardada.fecha)}
               {citaGuardada.hora ? ` · ${citaGuardada.hora}` : ""}
             </p>
-            <p className="mt-2 text-sm text-muted">{citaGuardada.msg}</p>
+            <p className="mt-2 text-sm text-muted">
+              {citaGuardada.whatsapp
+                ? "Quedó en la agenda y se envió el WhatsApp al cliente."
+                : citaGuardada.msg}
+            </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
