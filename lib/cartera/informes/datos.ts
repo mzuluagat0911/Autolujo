@@ -14,6 +14,7 @@ import {
   exClienteIdDeNotas,
   fechaInformeCartera,
   letraCubiertaEnExtracto,
+  partirPago,
   tramosDeEventos,
   type PagoInforme,
 } from "../informe-mes";
