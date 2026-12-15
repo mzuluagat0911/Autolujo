@@ -15,6 +15,7 @@ import {
   accionMarcarLeida,
   accionTomarChat,
   cargarBandeja,
+  buscarConversacionesPorCarro,
   cargarHilo,
   cargarMensajesAnteriores,
   cargarMensajesDesde,
@@ -41,6 +42,8 @@ import {
   telefonoBonito,
   tiempoRelativo,
   tituloConv,
+  coincideBusquedaConversacion,
+  parseBusquedaCarro,
 } from "./utils";
 import { FiltersBar, Toast } from "@/components/kit";
 
@@ -531,6 +534,24 @@ export function InboxConversaciones({
     setDetalle(null);
   }
 
+  // Si buscan "AL 53" / "KW 152" y no está en los 400 recientes, lo traemos de la DB.
+  useEffect(() => {
+    if (demo) return;
+    const parsed = parseBusquedaCarro(q);
+    if (!parsed.numero) return;
+    const t = window.setTimeout(() => {
+      void buscarConversacionesPorCarro(q).then((r) => {
+        if (!r.convs.length) return;
+        setConvs((prev) => {
+          const byId = new Map(prev.map((c) => [c.id, c]));
+          for (const c of r.convs) byId.set(c.id, c);
+          return [...byId.values()];
+        });
+      });
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [q, demo]);
+
   const filtradas = filtrar(convs, filtro, empresa, q);
   const deEmpresa = convs.filter((c) => empresa === "todas" || siglaDe(c) === empresa);
   const contadores = {
@@ -818,25 +839,13 @@ function siglaDe(c: ConversacionLista): string {
 }
 
 function filtrar(convs: ConversacionLista[], filtro: FiltroBandeja, empresa: FiltroEmpresa, q: string) {
-  const needle = q.trim().toLowerCase();
   return convs.filter((c) => {
     if (empresa !== "todas" && siglaDe(c) !== empresa) return false;
     if (filtro === "responder" && !c.necesita_humano) return false;
     if (filtro === "humano" && c.modo !== "humano") return false;
     if (filtro === "agente" && c.modo !== "agente") return false;
     if (filtro === "excliente" && !esExCliente(c)) return false;
-    if (!needle) return true;
-    const hay = [
-      tituloConv(c),
-      c.cliente?.nombre ?? "",
-      c.wa_numero,
-      c.etiqueta ?? "",
-      c.ultimo_texto ?? "",
-      c.vehiculo?.numero ?? "",
-    ]
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(needle);
+    return coincideBusquedaConversacion(c, q);
   });
 }
 
