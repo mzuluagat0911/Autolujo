@@ -184,22 +184,18 @@ console.log("\n· cierre de semana");
 check("saldo de mantenimiento al día no cobra", debeCobrarCierreSemana({
   pendienteAnterior: 25,
   extrasEnSaldo: 25,
-  atrasoAcuerdo: 0,
 }), false);
 check("letra de ayer sí cobra", debeCobrarCierreSemana({
   pendienteAnterior: 30,
   extrasEnSaldo: 0,
-  atrasoAcuerdo: 0,
 }), true);
-check("cuota de acuerdo vencida sí cobra", debeCobrarCierreSemana({
+check("cuota de acuerdo vencida no cobra", debeCobrarCierreSemana({
   pendienteAnterior: 25,
   extrasEnSaldo: 25,
-  atrasoAcuerdo: 5,
-}), true);
+}), false);
 check("el $10 ya cargado no se cuenta como letra", debeCobrarCierreSemana({
   pendienteAnterior: 35,
   extrasEnSaldo: 35,
-  atrasoAcuerdo: 0,
   yaTieneCierre: true,
 }), false);
 

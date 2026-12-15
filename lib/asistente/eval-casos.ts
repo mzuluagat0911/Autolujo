@@ -57,7 +57,7 @@ export const CASOS_EVAL: CasoEval[] = [
     id: "cobro-06",
     pregunta: "¿Qué es el cierre de semana?",
     fichas: ["cobro"],
-    espera: "Martes $10 solo si hay letra/acuerdo/abono vencidos",
+    espera: "Martes $10 solo si hay letra vencida. Acuerdo y abono no lo abren",
   },
   {
     id: "cobro-07",

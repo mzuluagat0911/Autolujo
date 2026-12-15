@@ -8,6 +8,8 @@
 //
 // 1) LETRA (siempre, si hay): cuota de hoy + atraso de letra + recargo/cierre.
 //    Vive en el ledger (cargos renta / saldo). Un pago baja ese saldo.
+//    Cierre de semana (martes, $10): solo letra de ayer o de días pasados.
+//    Acuerdo de pago y abono inicial no lo abren.
 //
 // 2) ACUERDO (aparte de la letra, un solo plan):
 //    Entra al cobro de hoy solo si es el concepto elegido y aún falta la cuota.

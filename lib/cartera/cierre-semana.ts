@@ -1,25 +1,17 @@
-// Cierre de semana: el martes se cobran $10 solo si quedó vencido algo de antes.
+// Cierre de semana: el martes se cobran $10 solo si quedó letra atrasada.
 //
-// Entra si:
-//   - la letra diaria de ayer o de días pasados sigue sin pagar (la de hoy no), o
-//   - la cuota del acuerdo que ya tocaba (ayer, o el domingo que ya pasó) sigue
-//     sin pagar, o
-//   - la cuota del abono inicial que ya tocaba ($5 diarios, por ejemplo) sigue
-//     sin pagar.
-//
-// No entra por el saldo que el acuerdo o el abono todavía tienen, ni por
-// mantenimiento, kilometraje o domingo, si esa cuota va al día. Quien viene
-// pagando el abono como se comprometió no paga el $10 aunque le quede saldo.
+// Entra si la letra diaria de ayer o de días pasados sigue sin pagar.
+// La letra de hoy no. Un acuerdo de pago o un abono inicial no lo abren,
+// ni la cuota que ya tocaba ni el saldo que todavía queda.
+// Tampoco mantenimiento, kilometraje o domingo.
 //
 // Corre el martes a las 7:45. El mensaje sale a las 10.
-// Un pago de hoy antes de las 10 cubre el hueco. Si a las 10 el comprobante
+// Un pago de hoy antes de las 10 cubre la letra. Si a las 10 el comprobante
 // sigue en validación, el cargo entra.
 
 import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama, diaSemana, horaPanama, HORA_EXTRACTO } from "./fecha";
 import { estadoCuentaContrato, estadosCuentaHoy, type EstadoCuenta } from "./estado-cuenta";
-import { atrasoAcuerdoAcumuladoPorContrato } from "./pagos-dia";
-
 const MONTO_CIERRE = 10;
 
 function antesDelExtracto(): boolean {
@@ -30,8 +22,6 @@ export type CierreSemanaInput = {
   pendienteAnterior: number;
   pagadoHoy?: number;
   extrasEnSaldo?: number;
-  /** Cuotas de acuerdo ya vencidas que siguen sin pagar. */
-  atrasoAcuerdo?: number;
   /** El cargo de $10 de hoy ya está en el saldo. No cuenta como letra atrasada. */
   yaTieneCierre?: boolean;
 };
@@ -49,18 +39,16 @@ export function letraAtrasadaParaCierre(e: CierreSemanaInput): number {
   return Math.max(0, Math.round((anterior - toma) * 100) / 100);
 }
 
-/** $10 por letra atrasada, cuota de acuerdo vencida, o cuota del abono que no pagó. */
+/** $10 solo por letra de ayer o de antes. Acuerdo y abono inicial no lo abren. */
 export function debeCobrarCierreSemana(e: CierreSemanaInput): boolean {
-  if (letraAtrasadaParaCierre(e) > 0.009) return true;
-  return Math.max(Number(e.atrasoAcuerdo) || 0, 0) > 0.009;
+  return letraAtrasadaParaCierre(e) > 0.009;
 }
 
-function entradaCierre(e: EstadoCuenta, atrasoAcuerdo: number, yaTieneCierre: boolean): CierreSemanaInput {
+function entradaCierre(e: EstadoCuenta, yaTieneCierre: boolean): CierreSemanaInput {
   return {
     pendienteAnterior: e.pendienteAnterior,
     pagadoHoy: e.pagadoHoy,
     extrasEnSaldo: e.extrasEnSaldo,
-    atrasoAcuerdo,
     yaTieneCierre,
   };
 }
@@ -111,14 +99,10 @@ export async function aplicarCierreSemana(fecha = hoyPanama()): Promise<Resultad
       .filter((id): id is string => Boolean(id)),
   );
   const esperaExtracto = antesDelExtracto();
-  const atrasoAcuerdo = await atrasoAcuerdoAcumuladoPorContrato(fecha);
-  // Letra de ayer o antes, o cuota de acuerdo ya vencida.
-  // El saldo del plan y los otros conceptos no disparan el $10.
+  // Solo letra de ayer o antes. Acuerdo y abono inicial no disparan el $10.
   // Antes de las 10, un comprobante todavía en validación no dispara el cargo.
   const deudores = estados.filter((e) => {
-    const cobra = debeCobrarCierreSemana(
-      entradaCierre(e, atrasoAcuerdo.get(e.contratoId) ?? 0, yaSet.has(e.contratoId)),
-    );
+    const cobra = debeCobrarCierreSemana(entradaCierre(e, yaSet.has(e.contratoId)));
     if (!cobra) return false;
     if (esperaExtracto && pendientes.has(e.contratoId)) return false;
     return true;
@@ -169,23 +153,19 @@ export async function quitarCierreSiLaLetraQuedoCubierta(contratoId: string): Pr
     .eq("concepto_codigo", "CIERRE_SEMANA");
   const ids = ((cargos ?? []) as { id: string }[]).map((c) => c.id);
   if (ids.length === 0) return false;
-  const atrasoAcuerdo = await atrasoAcuerdoAcumuladoPorContrato(fecha, [contratoId]);
-  if (debeCobrarCierreSemana(entradaCierre(est, atrasoAcuerdo.get(contratoId) ?? 0, true))) {
+  if (debeCobrarCierreSemana(entradaCierre(est, true))) {
     return false;
   }
   const { error } = await sb.from("cargos").delete().in("id", ids);
   return !error;
 }
 
-/** Quita el $10 de ese día cuando la letra y el acuerdo iban al día. */
+/** Quita el $10 de ese día cuando la letra iba al día. */
 export async function quitarCierresInjustos(
   fecha = hoyPanama(),
 ): Promise<{ revisados: number; quitados: number; seQuedan: number }> {
   const sb = createServerSupabase();
-  const [estados, atrasoAcuerdo] = await Promise.all([
-    estadosCuentaHoy(),
-    atrasoAcuerdoAcumuladoPorContrato(fecha),
-  ]);
+  const estados = await estadosCuentaHoy();
   const porContrato = new Map(estados.map((e) => [e.contratoId, e]));
   const { data, error } = await sb
     .from("cargos")
@@ -204,7 +184,7 @@ export async function quitarCierresInjustos(
     }
     const est = porContrato.get(f.contrato_id);
     const cobra = est
-      ? debeCobrarCierreSemana(entradaCierre(est, atrasoAcuerdo.get(f.contrato_id) ?? 0, true))
+      ? debeCobrarCierreSemana(entradaCierre(est, true))
       : true;
     if (cobra) seQuedan++;
     else quitar.push(f.id);

@@ -12,7 +12,7 @@ COBRO Y CARTERA
 - El único "a pagar hoy" es el total de cobro_hoy. No lo partas en cuota + atraso y no le sumes otra cuota.
 - Domingo: tajada del domingo, letra atrasada, acuerdo atrasado (cuota del día anterior sin pagar) o acuerdo de domingo. La cuota diaria del acuerdo no se cobra. Al día = $0. No se abre cuota de domingo nueva ni se cobra el balde entero.
 - Entre semana, orden del mensaje: tajada del domingo pasado si sigue sin pagar, recargo por no pago, acuerdo del día, cierre de semana si está abierto, letras atrasadas, letra de hoy, abono inicial de hoy.
-- Cierre de semana (martes, $10): solo si quedó vencida la letra de ayer o días pasados, la cuota del acuerdo que ya tocaba, o la del abono inicial que ya tocaba. No se cobra por el saldo restante del abono/acuerdo ni por el domingo si esa cuota se viene pagando.
+- Cierre de semana (martes, $10): solo si quedó vencida la letra de ayer o de días pasados. La letra de hoy no lo abre. Un acuerdo de pago o un abono inicial no lo abren, ni la cuota que ya tocaba ni el saldo que queda. El domingo tampoco, si esa cuota se viene pagando.
 - vw_saldo_contrato = libro (cargos − pagos). No es el monto del mensaje de cobro.
 - Pantallas: [Panel de cartera](/cartera) (recaudo del mes, sin pagar, improductivos), [Estado de cuenta](/cartera/estados-cuenta), [Conversaciones](/cartera/conversaciones), [Comprobantes](/cartera/pagos), [Conciliación](/cartera/extractos), [Carros](/cartera/vehiculos), [Rastreo](/cartera/rastreo), [Clientes](/cartera/clientes), [Ex clientes](/cartera/ex-clientes), [Tarifario](/cartera/tarifario), [Cobros de taller](/cartera/cobros-taller).
 
