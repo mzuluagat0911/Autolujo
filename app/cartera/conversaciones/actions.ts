@@ -306,6 +306,68 @@ export async function cargarBandeja(): Promise<{
   }
 }
 
+/**
+ * Busca chats por carro aunque no estén en los últimos 400 de la bandeja.
+ * Ej. "AL 53", "53 AL", "KW 152".
+ */
+export async function buscarConversacionesPorCarro(q: string): Promise<{
+  convs: ConversacionLista[];
+  error: string | null;
+}> {
+  const { parseBusquedaCarro } = await import("./utils");
+  const { siglaEmpresa } = await import("@/lib/cartera/empresa");
+  const parsed = parseBusquedaCarro(q);
+  if (!parsed.numero) return { convs: [], error: null };
+  try {
+    const sb = createServerSupabase();
+    const { data: vehs, error: veErr } = await sb
+      .from("vehiculos")
+      .select("id, numero, empresa:empresas(codigo)")
+      .ilike("numero", parsed.numero)
+      .limit(20);
+    if (veErr) throw veErr;
+    const vehiculos = ((vehs ?? []) as unknown as {
+      id: string;
+      numero: string;
+      empresa: { codigo: string } | null;
+    }[]).filter((v) => {
+      if (!parsed.sigla) return true;
+      return siglaEmpresa(v.empresa?.codigo) === parsed.sigla;
+    });
+    const ids = vehiculos.map((v) => v.id);
+    let convs: ConversacionLista[] = [];
+    if (ids.length > 0) {
+      const { data, error } = await sb
+        .from("conversaciones")
+        .select(SEL_LISTA)
+        .in("vehiculo_id", ids)
+        .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+        .limit(50);
+      if (error) throw error;
+      convs = (data as unknown as ConversacionLista[]) ?? [];
+    }
+    // Sin vínculo de vehículo: a veces solo está la etiqueta "Carro 53".
+    if (convs.length === 0) {
+      const { data, error } = await sb
+        .from("conversaciones")
+        .select(SEL_LISTA)
+        .ilike("etiqueta", `%${parsed.numero}%`)
+        .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+        .limit(50);
+      if (error) throw error;
+      convs = ((data as unknown as ConversacionLista[]) ?? []).filter((c) => {
+        if (!parsed.sigla) return true;
+        const emp = siglaEmpresa(c.vehiculo?.empresa?.codigo);
+        if (emp) return emp === parsed.sigla;
+        return true;
+      });
+    }
+    return { convs, error: null };
+  } catch (e) {
+    return { convs: [], error: e instanceof Error ? e.message : "Error" };
+  }
+}
+
 /** Marcas livianas de cada chat. Si no cambiaron, la bandeja no se vuelve a armar. */
 export async function vigilarBandeja(): Promise<{ filas: VigiaChat[]; error: string | null }> {
   const pulso = await pulsoBandeja(null);

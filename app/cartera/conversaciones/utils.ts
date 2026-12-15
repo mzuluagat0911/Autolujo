@@ -13,6 +13,62 @@ export function tituloConv(c: Pick<ConversacionLista, "vehiculo" | "etiqueta">):
   return c.etiqueta ?? "Sin carro asignado";
 }
 
+/** "AL 53", "53 AL", "KW·152", "carro 152" → { sigla?, numero }. */
+export function parseBusquedaCarro(q: string): { sigla: string | null; numero: string | null } {
+  const t = q.trim().toLowerCase().replace(/[·•._\-]+/g, " ").replace(/\s+/g, " ");
+  if (!t) return { sigla: null, numero: null };
+  const m1 = /^(al|kw|gd)\s+(?:carro\s+)?([a-z0-9]+)$/i.exec(t);
+  if (m1) return { sigla: m1[1]!.toUpperCase(), numero: m1[2]!.toUpperCase() };
+  const m2 = /^(?:carro\s+)?([a-z0-9]+)\s+(al|kw|gd)$/i.exec(t);
+  if (m2) return { sigla: m2[2]!.toUpperCase(), numero: m2[1]!.toUpperCase() };
+  const m3 = /^(al|kw|gd)\s*([a-z0-9]+)$/i.exec(t.replace(/\s+/g, ""));
+  if (m3 && m3[2] && m3[2].length <= 4) {
+    return { sigla: m3[1]!.toUpperCase(), numero: m3[2]!.toUpperCase() };
+  }
+  const m4 = /^(?:carro\s+)?([a-z]?\d{1,4}[a-z]?)$/i.exec(t);
+  if (m4) return { sigla: null, numero: m4[1]!.toUpperCase() };
+  return { sigla: null, numero: null };
+}
+
+/**
+ * Busca por texto libre O por "AL 53" / "53 KW".
+ * Antes "AL 53" no calzaba con el título "AL · Carro 53" (el orden y el "Carro" lo rompían).
+ */
+export function coincideBusquedaConversacion(
+  c: Pick<ConversacionLista, "wa_numero" | "etiqueta" | "ultimo_texto" | "cliente" | "vehiculo">,
+  q: string,
+): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const hay = [
+    tituloConv(c),
+    c.cliente?.nombre ?? "",
+    c.wa_numero,
+    c.etiqueta ?? "",
+    c.ultimo_texto ?? "",
+    c.vehiculo?.numero ?? "",
+    siglaEmpresa(c.vehiculo?.empresa?.codigo),
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (hay.includes(needle)) return true;
+
+  const tokens = needle.replace(/[·•._\-]+/g, " ").split(/\s+/).filter(Boolean);
+  if (tokens.length > 1 && tokens.every((t) => hay.includes(t))) return true;
+
+  const parsed = parseBusquedaCarro(q);
+  if (!parsed.numero) return false;
+  const num = (c.vehiculo?.numero ?? "").toUpperCase();
+  const numEtiqueta = (c.etiqueta ?? "").toUpperCase().replace(/^CARRO\s+/i, "").trim();
+  const numOk =
+    num === parsed.numero ||
+    numEtiqueta === parsed.numero ||
+    num.replace(/^G/, "") === parsed.numero.replace(/^G/, "");
+  if (!numOk) return false;
+  if (!parsed.sigla) return true;
+  return siglaEmpresa(c.vehiculo?.empresa?.codigo) === parsed.sigla;
+}
+
 export function placaConv(c: Pick<ConversacionLista, "vehiculo" | "etiqueta">): string {
   if (c.vehiculo?.numero) return c.vehiculo.numero;
   if (c.etiqueta) {
