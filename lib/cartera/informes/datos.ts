@@ -14,7 +14,6 @@ import {
   exClienteIdDeNotas,
   fechaInformeCartera,
   letraCubiertaEnExtracto,
-  partirPago,
   tramosDeEventos,
   type PagoInforme,
 } from "../informe-mes";
@@ -280,12 +279,13 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     contratoEstado: string;
   }[] = [];
   /**
-   * Abonó a la letra en la fecha del corte.
+   * Hizo un abono en la fecha del corte, a cualquier concepto.
    * Cuenta la fecha en que el equipo registró el pago y también el día contable
    * (12:00 → 11:59). Un pago de las 9 a. m. del 12 es pago del 12 para NO PAGOS,
-   * aunque el recaudo lo deje en el 11.
+   * aunque el recaudo lo deje en el 11. Domingo, acuerdo o mantenimiento también
+   * sacan al carro: pagó algo, aunque siga debiendo letras.
    */
-  const pagoLetraCorte = new Set<string>();
+  const pagoEnCorte = new Set<string>();
 
   const exSinContrato: { exId: string; fechaGuardada: string; pagadoAt: string | null; pago: PagoInforme }[] = [];
 
@@ -333,9 +333,9 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     if (
       estadoContrato === "activo" &&
       (pago.fecha === hasta || fechaGuardada === hasta) &&
-      partirPago(pago).pagos.Cuota > 0.009
+      pago.monto > 0.009
     ) {
-      pagoLetraCorte.add(pago.contratoId);
+      pagoEnCorte.add(pago.contratoId);
     }
     if (pago.fecha < desde || pago.fecha > hasta) continue;
     const emp = empresaRecaudo(codEmpresa);
@@ -732,7 +732,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   for (const c of activos) {
     const veh = uno(c.vehiculo);
     if (!veh || veh.estado !== "activo") continue;
-    if (pagoLetraCorte.has(c.id)) continue;
+    if (pagoEnCorte.has(c.id)) continue;
     if (letraPorCobrarHoy.has(c.id) && letraPorCobrarHoy.get(c.id)! <= 0.009) continue;
     const saldo = saldoMap.get(c.id) ?? 0;
     const acuerdos = acuerdoMap.get(c.id) ?? 0;
@@ -784,11 +784,11 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
 
   // —— Informe noche (corte = hasta) ——
   // Misma regla que NO PAGOS:
-  // AL DÍA = abonó a letra en esa fecha (aunque fuera antes de las 12:00),
+  // AL DÍA = abonó algo en esa fecha (letra, domingo, acuerdo o lo que sea,
+  //   aunque fuera antes de las 12:00 y aunque siga debiendo),
   //   o al cierre de ese día la letra ya estaba en $0 / adelantada.
   //   Si el corte es hoy, manda el extracto.
-  // NO PAGO = al cierre debía letra y ese día no entró nada a cuota.
-  // Solo mantenimiento o acuerdo sigue siendo NO PAGO.
+  // NO PAGO = al cierre debía y ese día no entró ningún abono.
   const nocheEmp: ("AL" | "KW" | "GOLD")[] = ["AL", "KW", "GOLD"];
   const noPagoN: Record<string, BloqueNoche> = Object.fromEntries(
     nocheEmp.map((e) => [e, { empresa: e, cantidad: 0, valor: 0 }]),
@@ -817,7 +817,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     }
     if (v.estado !== "activo") continue;
 
-    const abonoLetra = pagoLetraCorte.has(activo.id);
+    const abonoLetra = pagoEnCorte.has(activo.id);
     let debeLetra: number;
     if (letraPorCobrarHoy.has(activo.id)) {
       debeLetra = letraPorCobrarHoy.get(activo.id)!;
