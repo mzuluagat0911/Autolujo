@@ -323,7 +323,11 @@ function etiquetaEstado(estado: string | null | undefined): string | null {
     case "por_entregar":
       return "X ENTREGAR";
     case "improductivo":
-      return "OTROS";
+      return "IMPRODUCTIVO";
+    case "alistamiento":
+      return "ALISTAMIENTO";
+    case "almacenamiento":
+      return "ALMACENAMIENTO";
     default:
       return null;
   }
@@ -335,6 +339,8 @@ const ETIQUETA_PAUSA: Record<string, string> = {
   colision: "COLISION",
   mecanica: "MECANICA",
   grua: "GRUA",
+  alistamiento: "ALISTAMIENTO",
+  almacenamiento: "ALMACENAMIENTO",
 };
 
 function fechaTramo(v: string | undefined): v is string {
@@ -367,7 +373,7 @@ export function tramosDeEventos(
       continue;
     }
     if (det === "inactivo-anulado") {
-      if (abierto?.etiqueta === "OTROS") abierto = null;
+      if (abierto?.etiqueta === "IMPRODUCTIVO" || abierto?.etiqueta === "OTROS") abierto = null;
       else cerrar(fechaTramo(dia) ? dia : null);
       continue;
     }
@@ -383,7 +389,7 @@ export function tramosDeEventos(
       const [desde, hasta] = det.slice("inactivo:".length).split(":");
       if (!fechaTramo(desde)) continue;
       cerrar(desde);
-      abierto = { desde, hasta: fechaTramo(hasta) ? hasta : null, etiqueta: "OTROS" };
+      abierto = { desde, hasta: fechaTramo(hasta) ? hasta : null, etiqueta: "IMPRODUCTIVO" };
       continue;
     }
     if (det.startsWith("caso-archivado:")) {
@@ -438,12 +444,23 @@ export function letraCubiertaEnExtracto(e: {
 }
 
 /**
- * Detalle del día (informe diario), misma regla que INFORME NOCHE:
+ * ¿Queda ≥1 letra de crédito tras cubrir la del día? Misma idea que
+ * `diasAdelantadosDe` / `esAdelantado` del extracto.
+ */
+export function diasCreditoTrasLetra(saldoCuota: number, letra: number): number {
+  const credito = Math.max(-saldoCuota, 0);
+  if (letra <= 0.009) return 0;
+  return Math.floor((credito + 1e-9) / letra);
+}
+
+/**
+ * Detalle del día (informe diario), alineado al extracto / INFORME NOCHE:
  * - Día contable: 12:00 → 11:59 del día siguiente (fechaInformeCartera).
- * - AL DIA: abonó a letra (cuota/atraso) ese día, o la letra ya estaba cubierta
- *   (adelantado / extracto sin cuenta por cobrar). Pagar solo mantenimiento o acuerdo no cuenta.
- * - NO PAGO: debía letra y no entró nada a cuota/letra en ese día.
- * - Para el día de hoy, `cubiertaExtracto` (panel) manda sobre el saldo libro.
+ * - Si ese día hubo cualquier abono (letra, domingo, acuerdo, etc.) no es NO PAGO.
+ * - ADELANTADO: ≥1 cuota por delante tras la letra del día (como el extracto).
+ * - AL DIA: letra cubierta sin día extra a favor.
+ * - NO PAGO: debía letra y ese día no entró ningún abono.
+ * - Para el día de hoy, `cubiertaExtracto` / `adelantadoExtracto` (panel) mandan.
  */
 export function detalleInforme(
   carro: CarroInforme,
@@ -453,24 +470,30 @@ export function detalleInforme(
   saldoCuota: number,
   cubiertaExtracto?: boolean | null,
   adelantadoExtracto?: boolean | null,
+  /** Suma de lo abonado ese día (General+Efect). Si falta, solo cuenta pagoCuota. */
+  pagoTotal?: number | null,
 ): string {
-  const pagoLetra = pagoCuota > 0.009;
+  const abono =
+    (Number(pagoTotal) || 0) > 0.009 || pagoCuota > 0.009;
   const hayLetra = letra > 0.009;
   const etiqueta = etiquetaDelDia(carro, fecha);
   // Por entregar no trae fecha de ingreso. Si ese día igual hubo letra, manda la letra.
   if (etiqueta && !(etiqueta === "X ENTREGAR" && hayLetra)) return etiqueta;
-  if (pagoLetra) return "";
+  if (abono) return "";
   if (hayLetra) {
     if (adelantadoExtracto === true) return "ADELANTADO";
     if (cubiertaExtracto === true) return "AL DIA";
     if (cubiertaExtracto === false) return "NO PAGO";
-    if (saldoCuota < -0.009) return "ADELANTADO";
+    // Cualquier saldo negativo no basta: hace falta ≥1 letra completa a favor.
+    if (diasCreditoTrasLetra(saldoCuota, letra) >= 1) return "ADELANTADO";
     return saldoCuota <= 0.009 ? "AL DIA" : "NO PAGO";
   }
-  if (!hayLetra && !pagoLetra) {
+  if (!hayLetra && !abono) {
     const est = etiquetaEstado(carro.estadoVehiculo);
     if (!est) return "";
-    if ((carro.tramos ?? []).some((t) => t.etiqueta === est)) return "";
+    if ((carro.tramos ?? []).some((t) => t.etiqueta === est || (est === "IMPRODUCTIVO" && t.etiqueta === "OTROS"))) {
+      return "";
+    }
     return est;
   }
   return "";
@@ -591,7 +614,16 @@ export function filasDelInforme(
         letra: r2(letra),
         general: r2(general),
         efect: r2(efect),
-        detalle: detalleInforme(carro, dia, letra, pagosDia.Cuota, saldoCuota),
+        detalle: detalleInforme(
+          carro,
+          dia,
+          letra,
+          pagosDia.Cuota,
+          saldoCuota,
+          undefined,
+          undefined,
+          r2(general + efect),
+        ),
         pagos: pagosDia,
         deudas,
       });
