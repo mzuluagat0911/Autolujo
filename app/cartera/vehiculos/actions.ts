@@ -46,13 +46,20 @@ export async function createVehiculo(formData: FormData): Promise<void> {
   const generoArr = generoDeAlta(formData.get("arrendatario_genero"));
   const waArr = str(formData.get("arrendatario_whatsapp"));
   const letraArr = num(formData.get("arrendatario_letra"));
-  const quiereCliente = Boolean(nombreArr || waArr || (letraArr != null && letraArr > 0));
+  // Cualquier dato de cliente = intención de enlazar. Antes, un campo a medias
+  // abortaba TODO el alta y el carro no se insertaba.
+  const quiereCliente = Boolean(nombreArr || generoArr || waArr || (letraArr != null && letraArr > 0));
+  const faltantesCliente: string[] = [];
   if (quiereCliente) {
-    if (!nombreArr || nombreArr.length < 2) volverVehiculos("Para enlazar el cliente, el nombre es obligatorio.");
-    if (!generoArr) volverVehiculos("Indicá el género (Sr. / Sra.) del arrendatario.");
-    if (!waArr) volverVehiculos("El celular / WhatsApp es obligatorio para enlazar el chat.");
-    if (letraArr == null || letraArr <= 0) volverVehiculos("La letra diaria es obligatoria para que el cobro funcione.");
+    if (!nombreArr || nombreArr.length < 2) faltantesCliente.push("nombre del arrendatario");
+    if (!generoArr) faltantesCliente.push("género (Sr. / Sra.)");
+    if (!waArr) faltantesCliente.push("WhatsApp");
+    if (letraArr == null || letraArr <= 0) faltantesCliente.push("letra diaria");
   }
+  const clienteCompleto =
+    quiereCliente &&
+    faltantesCliente.length === 0 &&
+    Boolean(nombreArr && generoArr && waArr && letraArr != null && letraArr > 0);
 
   const sb = createServerSupabase();
   const filaVehiculo: Record<string, unknown> = {
@@ -76,6 +83,15 @@ export async function createVehiculo(formData: FormData): Promise<void> {
     const { chasis: _c, numero_motor: _m, tipo: _t, color: _o, ...sinFicha } = filaVehiculo;
     creadoIns = await sb.from("vehiculos").insert(sinFicha).select("id, empresa:empresas(codigo)").single();
   }
+  // Enum de estado viejo en prod: reintenta como activo.
+  if (creadoIns.error && /estado_vehiculo|invalid input value for enum/i.test(creadoIns.error.message)) {
+    const reintento: Record<string, unknown> = { ...filaVehiculo, estado: "activo" };
+    creadoIns = await sb.from("vehiculos").insert(reintento).select("id, empresa:empresas(codigo)").single();
+    if (creadoIns.error && /chasis|numero_motor|\btipo\b|color/i.test(creadoIns.error.message)) {
+      const { chasis: _c, numero_motor: _m, tipo: _t, color: _o, ...sinFicha } = reintento;
+      creadoIns = await sb.from("vehiculos").insert(sinFicha).select("id, empresa:empresas(codigo)").single();
+    }
+  }
   const creado = creadoIns.data;
   const error = creadoIns.error;
   if (error || !creado) {
@@ -86,7 +102,9 @@ export async function createVehiculo(formData: FormData): Promise<void> {
   }
 
   let aviso = `Carro ${numero} guardado.`;
-  if (quiereCliente && nombreArr && generoArr && waArr && letraArr != null) {
+  if (quiereCliente && !clienteCompleto) {
+    aviso = `Carro ${numero} guardado en la flota. Para el contrato faltó: ${faltantesCliente.join(", ")}. Completalo desde la ficha o Clientes.`;
+  } else if (clienteCompleto && nombreArr && generoArr && waArr && letraArr != null) {
     const emp = (creado as { empresa?: { codigo?: string } | { codigo?: string }[] | null }).empresa;
     const codigo = Array.isArray(emp) ? emp[0]?.codigo ?? null : emp?.codigo ?? null;
     const enlace = await crearArrendatarioEnCarro({

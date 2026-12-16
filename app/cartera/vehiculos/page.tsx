@@ -99,20 +99,68 @@ async function getData() {
     const hoy = hoyPanama();
     const mesIni = `${hoy.slice(0, 7)}-01`;
 
+    type VehiculoRow = {
+      id: string;
+      numero: string;
+      placa: string | null;
+      marca: string | null;
+      modelo: string | null;
+      anio: number | null;
+      km_actual: number | null;
+      gps_id: string | null;
+      panapass: string | null;
+      estado: string;
+      empresa: { codigo: string } | null;
+    };
+
+    // PostgREST corta a 1000; sin paginar, carros nuevos dejan de verse.
+    async function todosLosVehiculos(conPanapass: boolean): Promise<{
+      data: VehiculoRow[];
+      error: { message: string } | null;
+    }> {
+      const cols = conPanapass
+        ? "id, numero, placa, marca, modelo, anio, km_actual, gps_id, panapass, estado, empresa:empresas(codigo)"
+        : "id, numero, placa, marca, modelo, anio, km_actual, gps_id, estado, empresa:empresas(codigo)";
+      const out: VehiculoRow[] = [];
+      for (let from = 0; from < 20000; from += 1000) {
+        const pagina = await sb.from("vehiculos").select(cols).order("numero").range(from, from + 999);
+        if (pagina.error) return { data: [], error: pagina.error };
+        const chunk = ((pagina.data ?? []) as unknown as Omit<VehiculoRow, "panapass">[]).map((r) => ({
+          ...r,
+          panapass: conPanapass ? (r as VehiculoRow).panapass ?? null : null,
+        }));
+        out.push(...chunk);
+        if (chunk.length < 1000) break;
+      }
+      return { data: out, error: null };
+    }
+
     // gps_dias de hoy basta para km + último visto. gps_posiciones (1000 filas) sobraba.
-    const [emp, veh, contratos, kmMesRes, kmHoyRes, salidas, diasHoy, pausas, devoluciones, inactivaciones] =
+    const [emp, vehRes, contratos, kmMesRes, kmHoyRes, salidas, diasHoy, pausas, devoluciones, inactivaciones] =
       await Promise.all([
       sb.from("empresas").select("id, codigo, nombre").order("codigo"),
-      sb
-        .from("vehiculos")
-        .select(
-          "id, numero, placa, marca, modelo, anio, km_actual, gps_id, panapass, estado, empresa:empresas(codigo)",
-        )
-        .order("numero"),
-      sb
-        .from("contratos")
-        .select("id, vehiculo_id, letra_diaria, cliente_id, cliente:clientes(nombre, whatsapp, telefono)")
-        .eq("estado", "activo"),
+      todosLosVehiculos(true),
+      (async () => {
+        const out: {
+          id: string;
+          vehiculo_id: string;
+          letra_diaria: number | null;
+          cliente_id: string | null;
+          cliente: { nombre: string; whatsapp: string | null; telefono: string | null } | null;
+        }[] = [];
+        for (let from = 0; from < 20000; from += 1000) {
+          const pagina = await sb
+            .from("contratos")
+            .select("id, vehiculo_id, letra_diaria, cliente_id, cliente:clientes(nombre, whatsapp, telefono)")
+            .eq("estado", "activo")
+            .range(from, from + 999);
+          if (pagina.error) return { data: null, error: pagina.error };
+          const chunk = (pagina.data ?? []) as unknown as typeof out;
+          out.push(...chunk);
+          if (chunk.length < 1000) break;
+        }
+        return { data: out, error: null };
+      })(),
       kmMesPorVehiculo(sb, mesIni, hoy),
       sb
         .from("gps_dias")
@@ -132,36 +180,14 @@ async function getData() {
 
     if (emp.error) throw emp.error;
 
-    type VehiculoRow = {
-      id: string;
-      numero: string;
-      placa: string | null;
-      marca: string | null;
-      modelo: string | null;
-      anio: number | null;
-      km_actual: number | null;
-      gps_id: string | null;
-      panapass: string | null;
-      estado: string;
-      empresa: { codigo: string } | null;
-    };
-
     let vehiculos: VehiculoRow[];
-    if (veh.error) {
-      if (!/panapass/i.test(veh.error.message)) throw veh.error;
-      const retry = await sb
-        .from("vehiculos")
-        .select(
-          "id, numero, placa, marca, modelo, anio, km_actual, gps_id, estado, empresa:empresas(codigo)",
-        )
-        .order("numero");
+    if (vehRes.error) {
+      if (!/panapass/i.test(vehRes.error.message)) throw vehRes.error;
+      const retry = await todosLosVehiculos(false);
       if (retry.error) throw retry.error;
-      vehiculos = ((retry.data ?? []) as unknown as Omit<VehiculoRow, "panapass">[]).map((r) => ({
-        ...r,
-        panapass: null,
-      }));
+      vehiculos = retry.data;
     } else {
-      vehiculos = (veh.data as unknown as VehiculoRow[]) ?? [];
+      vehiculos = vehRes.data;
     }
 
     const porContrato = new Map<
@@ -393,7 +419,7 @@ export default async function VehiculosPage({
             <SubmitButton>Guardar vehículo</SubmitButton>
           </div>
           <p className="text-xs text-muted sm:col-span-2 lg:col-span-3">
-            Si llenás arrendatario, género, WhatsApp y letra, el carro queda con contrato y chat. Si no, solo entra a la flota.
+            El carro se guarda siempre. Si llenás arrendatario, género, WhatsApp y letra, también crea contrato y chat; si falta alguno, queda en flota sin contrato.
           </p>
         </FormCard>
       </div>
