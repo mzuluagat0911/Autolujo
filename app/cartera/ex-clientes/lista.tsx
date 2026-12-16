@@ -15,6 +15,7 @@ import { hoyPanama } from "@/lib/cartera/fecha";
 import type { EmpresaEx, EstadoExCliente, ExCliente } from "@/lib/cartera/ex-clientes";
 import {
   darDeBajaExCliente,
+  editarSaldoExCliente,
   listarPagosExCliente,
   registrarEfectivoExCliente,
   registrarExCliente,
@@ -40,6 +41,102 @@ function chipEstado(estado: EstadoExCliente) {
 
 function puedeDarDeBaja(estado: EstadoExCliente) {
   return estado === "cobro" || estado === "acuerdo" || estado === "pausado";
+}
+
+function EditarSaldoFila({
+  id,
+  nombre,
+  saldo,
+}: {
+  id: string;
+  nombre: string;
+  saldo: number;
+}) {
+  const [abierto, setAbierto] = useState(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAbierto(true)}
+        className="text-xs font-medium text-ink underline-offset-2 hover:underline"
+      >
+        Editar saldo
+      </button>
+
+      {abierto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+          onClick={() => setAbierto(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Editar saldo de ${nombre}`}
+            className="w-full max-w-md rounded-2xl bg-surface p-6 text-left shadow-2xl ring-1 ring-line"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Valor adeudado · Ex cliente
+                </p>
+                <h3 className="mt-1 text-base font-semibold text-ink">{nombre}</h3>
+                <p className="mt-0.5 text-sm text-muted">
+                  Saldo actual:{" "}
+                  <span className="font-semibold tabular-nums text-rojo">
+                    {saldo.toLocaleString("es-PA", { style: "currency", currency: "USD" })}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAbierto(false)}
+                aria-label="Cerrar"
+                className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface-2 hover:text-ink"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form action={editarSaldoExCliente} className="mt-5 space-y-4">
+              <input type="hidden" name="id" value={id} />
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Nuevo saldo (USD)
+                </span>
+                <input
+                  name="saldo"
+                  type="number"
+                  required
+                  autoFocus
+                  min={0}
+                  step="0.01"
+                  defaultValue={saldo}
+                  className="w-full rounded-lg border-0 bg-white px-3 py-2.5 text-sm tabular-nums text-ink ring-1 ring-line placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ink/20"
+                />
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAbierto(false)}
+                  className="rounded-lg px-4 py-2 text-sm font-medium text-muted ring-1 ring-line hover:bg-surface-2 hover:text-ink"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-black"
+                >
+                  Guardar saldo
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 function EfectivoFila({ id, nombre, saldo }: { id: string; nombre: string; saldo: number }) {
@@ -555,6 +652,9 @@ export function ListaExClientes({
                     <div className="flex flex-col items-start gap-2">
                       {puedeDarDeBaja(f.estado) && f.saldo > 0.009 && (
                         <EfectivoFila id={f.id} nombre={f.nombre} saldo={f.saldo} />
+                      )}
+                      {f.estado !== "baja" && (
+                        <EditarSaldoFila id={f.id} nombre={f.nombre} saldo={f.saldo} />
                       )}
                       <HistorialExClienteFila id={f.id} nombre={f.nombre} />
                       {puedeDarDeBaja(f.estado) && <BajaFila id={f.id} nombre={f.nombre} />}

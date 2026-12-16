@@ -71,18 +71,21 @@ export async function resolverPago(formData: FormData): Promise<void> {
   let carroEx: string | null = null;
   let montoPago = 0;
   if (nuevoEstado === "conciliado" && destinoRaw?.startsWith("ex:")) {
-    const { resolverDestinoExCliente } = await import("@/lib/cartera/ex-clientes-archivo");
-    const dest = await resolverDestinoExCliente(destinoRaw.slice(3));
-    if (!dest.ok) volverConAviso(dest.error);
-    if (dest.modo === "contrato") {
-      contratoId = dest.contratoId;
-      carroEx = dest.carro;
-    } else {
-      contratoId = null;
-      exClienteId = dest.id;
-      carroEx = dest.carro;
-      notaEx = `Abono a ex cliente ${dest.nombre} (saldo Excel). EX_CLIENTE:${dest.id}`;
+    // Siempre al saldo EX_CLIENTE (nunca al árbol del contrato → acuerdo).
+    const { data: exRow, error: exErr } = await sb
+      .from("ex_clientes")
+      .select("id, nombre, carro, estado")
+      .eq("id", destinoRaw.slice(3))
+      .maybeSingle();
+    if (exErr || !exRow) volverConAviso(exErr?.message ?? "No encontré ese ex cliente.");
+    const ex = exRow as { id: string; nombre: string; carro: string | null; estado: string };
+    if (ex.estado === "baja" || ex.estado === "cerrado") {
+      volverConAviso("Ese ex cliente ya no está en cobro.");
     }
+    contratoId = null;
+    exClienteId = ex.id;
+    carroEx = ex.carro;
+    notaEx = `Abono a ex cliente ${ex.nombre}. EX_CLIENTE:${ex.id}`;
   }
 
   const rubroExcedente = String(formData.get("rubro_excedente") ?? "").trim();

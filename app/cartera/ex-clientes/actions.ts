@@ -4,12 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { telefonosDeAlta } from "@/lib/cartera/enlazar-alta";
-import { aplicarPagoEnObligaciones } from "@/lib/cartera/aplicar-pago";
-import { invalidarLecturaEstados } from "@/lib/cartera/estado-cuenta-cache";
 import {
   aplicarAbonoExClienteSaldo,
   darDeBajaExCliente as bajaEx,
-  resolverDestinoExCliente,
 } from "@/lib/cartera/ex-clientes-archivo";
 import { horaPanama, hoyPanama, pagadoAtDesdeForm } from "@/lib/cartera/fecha";
 
@@ -101,7 +98,11 @@ function pesos(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-/** Pago manual (efectivo o transferencia). Si tiene contrato archivado, entra al árbol de ese contrato. Si no, baja el saldo de la fila. */
+/**
+ * Pago manual (efectivo o transferencia) desde Ex clientes.
+ * Siempre baja el saldo de la fila EX_CLIENTE — no entra al árbol del
+ * contrato archivado (eso metía el abono en “acuerdo”).
+ */
 export async function registrarEfectivoExCliente(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "").trim();
   const monto = num(formData.get("monto"));
@@ -113,87 +114,94 @@ export async function registrarEfectivoExCliente(formData: FormData): Promise<vo
   if (monto == null || monto <= 0) aviso("El monto tiene que ser mayor a cero.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) aviso("La fecha no es válida.");
 
-  const dest = await resolverDestinoExCliente(id);
-  if (!dest.ok) aviso(dest.error);
-
   const sb = createServerSupabase();
-  const pagadoAt = pagadoAtDesdeForm(fecha, horaPanama());
-  const etiquetaMetodo = metodo === "transferencia" ? "Pago manual — transferencia" : "Pago en oficina — efectivo";
-
-  if (dest.modo === "saldo") {
-    if (monto > dest.saldo + 0.009) {
-      aviso(`El saldo de ${dest.nombre} es ${pesos(dest.saldo)}. El pago no puede pasar de eso.`);
-    }
-    const { data: pago, error } = await sb
-      .from("pagos")
-      .insert({
-        fecha,
-        pagado_at: pagadoAt,
-        monto,
-        metodo,
-        referencia,
-        numero_carro: dest.carro,
-        origen: "manual",
-        estado_conciliacion: "manual",
-        notas: `${etiquetaMetodo}. Ex cliente ${dest.nombre}. EX_CLIENTE:${dest.id}`,
-      })
-      .select("id")
-      .single();
-    if (error || !pago) {
-      aviso(error?.message ?? "No pude registrar el pago.");
-    }
-    const abono = await aplicarAbonoExClienteSaldo(dest.id, monto);
-    if (!abono.ok) {
-      await sb.from("pagos").delete().eq("id", (pago as { id: string }).id);
-      aviso(abono.error);
-    }
-    revalidatePath("/cartera/ex-clientes");
-    revalidatePath("/cartera/pagos");
-    redirect(`/cartera/pagos/${(pago as { id: string }).id}/recibo?imprimir=1`);
+  const { data: fila, error: fErr } = await sb
+    .from("ex_clientes")
+    .select("id, nombre, carro, saldo, estado")
+    .eq("id", id)
+    .maybeSingle();
+  if (fErr || !fila) aviso(fErr?.message ?? "No encontré ese ex cliente.");
+  const dest = fila as {
+    id: string;
+    nombre: string;
+    carro: string | null;
+    saldo: number;
+    estado: string;
+  };
+  if (dest.estado === "baja" || dest.estado === "cerrado") {
+    aviso("Ese ex cliente ya no está en cobro.");
+  }
+  const saldo = Math.max(Number(dest.saldo) || 0, 0);
+  if (monto > saldo + 0.009) {
+    aviso(`El saldo de ${dest.nombre} es ${pesos(saldo)}. El pago no puede pasar de eso.`);
   }
 
-  const { data: contrato, error: cErr } = await sb
-    .from("contratos")
-    .select("cliente_id, vehiculo:vehiculos(numero)")
-    .eq("id", dest.contratoId)
-    .maybeSingle();
-  if (cErr || !contrato) aviso(cErr?.message ?? "No encontré el contrato de ese ex cliente.");
-  const fila = contrato as {
-    cliente_id: string | null;
-    vehiculo: { numero: string } | { numero: string }[] | null;
-  };
-  const veh = Array.isArray(fila.vehiculo) ? fila.vehiculo[0] : fila.vehiculo;
+  const pagadoAt = pagadoAtDesdeForm(fecha, horaPanama());
+  const etiquetaMetodo =
+    metodo === "transferencia" ? "Pago manual — transferencia" : "Pago en oficina — efectivo";
+
   const { data: pago, error } = await sb
     .from("pagos")
     .insert({
-      contrato_id: dest.contratoId,
-      cliente_id: fila.cliente_id,
       fecha,
       pagado_at: pagadoAt,
       monto,
       metodo,
       referencia,
-      numero_carro: veh?.numero ?? dest.carro,
+      numero_carro: dest.carro,
       origen: "manual",
       estado_conciliacion: "manual",
-      notas: `${etiquetaMetodo}. Ex cliente. Registrado por el equipo.`,
+      notas: `${etiquetaMetodo}. Ex cliente ${dest.nombre}. EX_CLIENTE:${dest.id}`,
     })
     .select("id")
     .single();
-  if (error || !pago) aviso(error?.message ?? "No pude registrar el pago.");
-
-  const pagoId = (pago as { id: string }).id;
-  try {
-    await aplicarPagoEnObligaciones(pagoId);
-  } catch (e) {
-    console.error("[ex-clientes] pago manual", e);
+  if (error || !pago) {
+    aviso(error?.message ?? "No pude registrar el pago.");
   }
-  await invalidarLecturaEstados(dest.contratoId);
-
+  const abono = await aplicarAbonoExClienteSaldo(dest.id, monto);
+  if (!abono.ok) {
+    await sb.from("pagos").delete().eq("id", (pago as { id: string }).id);
+    aviso(abono.error);
+  }
   revalidatePath("/cartera/ex-clientes");
   revalidatePath("/cartera/pagos");
-  revalidatePath("/cartera");
-  redirect(`/cartera/pagos/${pagoId}/recibo?imprimir=1`);
+  redirect(`/cartera/pagos/${(pago as { id: string }).id}/recibo?imprimir=1`);
+}
+
+/** Ajuste manual del valor adeudado en la lista de ex clientes. */
+export async function editarSaldoExCliente(formData: FormData): Promise<void> {
+  const id = String(formData.get("id") ?? "").trim();
+  const saldo = num(formData.get("saldo"));
+  if (!id) aviso("Falta el ex cliente.");
+  if (saldo == null || saldo < 0) aviso("El saldo no puede quedar vacío ni negativo.");
+
+  const sb = createServerSupabase();
+  const { data: fila, error: fErr } = await sb
+    .from("ex_clientes")
+    .select("id, estado, nombre")
+    .eq("id", id)
+    .maybeSingle();
+  if (fErr || !fila) aviso(fErr?.message ?? "No encontré ese ex cliente.");
+  const est = (fila as { estado: string }).estado;
+  if (est === "baja") aviso("Ese ex cliente está de baja; no se edita el saldo.");
+
+  const patch: Record<string, unknown> = {
+    saldo: Math.round(saldo * 100) / 100,
+    updated_at: new Date().toISOString(),
+  };
+  if (saldo <= 0.009 && (est === "cobro" || est === "acuerdo" || est === "pausado")) {
+    patch.estado = "cerrado";
+  } else if (saldo > 0.009 && est === "cerrado") {
+    patch.estado = "cobro";
+  }
+
+  const { error } = await sb.from("ex_clientes").update(patch).eq("id", id);
+  if (error) aviso(error.message);
+
+  revalidatePath("/cartera/ex-clientes");
+  aviso(
+    `Saldo de ${(fila as { nombre: string }).nombre} quedó en ${pesos(saldo)}.`,
+  );
 }
 
 /** Sacamos del cobro: nos bloquearon o ya no responden / no pagan. */
