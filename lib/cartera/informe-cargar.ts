@@ -11,6 +11,7 @@ import {
   filasDePagosExClientes,
   aplicarDetalleExtracto,
   detalleDesdeExtracto,
+  detalleDesdeSaldoCierre,
   filasDelInforme,
   metaDelInforme,
   tramosDeEventos,
@@ -438,7 +439,7 @@ export async function datosInforme(
     desde,
     hasta,
   );
-  const cuotaExtracto = await alinearDetalleConExtracto(filas, desde, hasta);
+  const cuotaExtracto = await alinearDetallesInforme(filas, carros, desde, hasta, cierres);
   const ingresos = await ingresosEmpresa(desde, hasta);
   const conIngreso = unirIngresos(filas, [...filasExClientes, ...filasDeIngresos(ingresos.filas)]);
   const flota = new Set(conIngreso.filter((f) => f.carro.trim()).map((f) => `${f.empresa}|${f.carro}`)).size;
@@ -449,42 +450,136 @@ export async function datosInforme(
   };
 }
 
+function r2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function claveCarro(empresa: string, numero: string): string {
+  return `${empresa}|${numero.trim()}`;
+}
+
+/** Saldo contrato − acuerdos al cierre de `corte` (misma idea que INFORME NOCHE). */
+async function saldosNetosAlCierre(
+  sb: Sb,
+  contratoIds: string[],
+  corte: string,
+  cierres: CierreMesCartera[],
+): Promise<Map<string, number>> {
+  const saldoMap = new Map<string, number>();
+  const acuerdoMap = new Map<string, number>();
+  for (let i = 0; i < contratoIds.length; i += 80) {
+    const lote = contratoIds.slice(i, i + 80);
+    const [saldos, acuerdos] = await Promise.all([
+      sb.from("vw_saldo_contrato").select("contrato_id, saldo_actual").in("contrato_id", lote),
+      sb.from("acuerdos").select("contrato_id, saldo").eq("activo", true).in("contrato_id", lote),
+    ]);
+    for (const s of (saldos.data ?? []) as { contrato_id: string; saldo_actual: number }[]) {
+      saldoMap.set(s.contrato_id, Number(s.saldo_actual) || 0);
+    }
+    for (const a of (acuerdos.data ?? []) as { contrato_id: string; saldo: number }[]) {
+      acuerdoMap.set(
+        a.contrato_id,
+        r2((acuerdoMap.get(a.contrato_id) ?? 0) + (Number(a.saldo) || 0)),
+      );
+    }
+  }
+
+  const hoy = hoyPanama();
+  if (corte < hoy) {
+    const cargosDespues = new Map<string, number>();
+    const pagosDespues = new Map<string, number>();
+    for (let i = 0; i < contratoIds.length; i += 80) {
+      const lote = contratoIds.slice(i, i + 80);
+      const [cargosTail, pagosTail] = await Promise.all([
+        paginas<{ contrato_id: string; monto: number }>((a, b) =>
+          sb
+            .from("cargos")
+            .select("contrato_id, monto")
+            .in("contrato_id", lote)
+            .gt("fecha", corte)
+            .range(a, b),
+        ),
+        paginas<Record<string, unknown>>((a, b) =>
+          sb
+            .from("pagos")
+            .select(
+              "contrato_id, fecha, pagado_at, monto, contrato:contratos(empresa:empresas(codigo), vehiculo:vehiculos(empresa:empresas(codigo)))",
+            )
+            .in("contrato_id", lote)
+            .in("estado_conciliacion", ["conciliado", "manual"])
+            .gt("fecha", corte)
+            .range(a, b),
+        ),
+      ]);
+      for (const c of cargosTail) {
+        cargosDespues.set(
+          c.contrato_id,
+          r2((cargosDespues.get(c.contrato_id) ?? 0) + (Number(c.monto) || 0)),
+        );
+      }
+      for (const p of pagosTail) {
+        const emp = empresaDePagoRow(p);
+        const dia = fechaInformeCartera(
+          (p.pagado_at as string | null) ?? null,
+          String(p.fecha).slice(0, 10),
+          emp,
+          cierres,
+        );
+        if (dia <= corte) continue;
+        pagosDespues.set(
+          String(p.contrato_id),
+          r2((pagosDespues.get(String(p.contrato_id)) ?? 0) + (Number(p.monto) || 0)),
+        );
+      }
+    }
+    for (const id of contratoIds) {
+      saldoMap.set(
+        id,
+        r2((saldoMap.get(id) ?? 0) - (cargosDespues.get(id) ?? 0) + (pagosDespues.get(id) ?? 0)),
+      );
+    }
+  }
+
+  const out = new Map<string, number>();
+  for (const id of contratoIds) {
+    out.set(id, r2((saldoMap.get(id) ?? 0) - (acuerdoMap.get(id) ?? 0)));
+  }
+  return out;
+}
+
 /**
- * DETALLES AL DÍA / ADELANTADO / NO PAGO siguen el extracto (estado de cuenta),
- * no el saldo libro de la columna Cuota — ese libro se invierte en varios carros
- * (p. ej. 78/82/G16 vs 130/150/207). Cualquier abono del día deja detalle vacío.
- * Taller / improductivo no se tocan.
- *
- * El mapa de cuota viva del extracto ("empresa|carro" -> monto) solo se llena
- * cuando el informe incluye hoy (pestaña EXTRACTO_CARRO).
+ * DETALLES:
+ * - Día de hoy → extracto vivo (estado de cuenta / totalCobrarHoy).
+ * - Día ya cerrado → saldo al corte de esa fecha (NOCHE), NO el extracto de hoy.
+ *   Usar el de hoy en un informe del 14 dejaba NO PAGO a quien ese día estaba al día.
+ * Improductivo/taller (tramos) no se pisan.
  */
-async function alinearDetalleConExtracto(
+async function alinearDetallesInforme(
   filas: FilaInforme[],
+  carros: CarroInforme[],
   desde: string,
   hasta: string,
+  cierres: CierreMesCartera[],
 ): Promise<Map<string, number>> {
   const cuotaExtracto = new Map<string, number>();
   const hoy = hoyPanama();
-  const hayFilaAlinear = filas.some(
-    (f) =>
-      f.letra > 0.009 &&
-      (!f.detalle || f.detalle === "NO PAGO" || f.detalle === "AL DIA" || f.detalle === "ADELANTADO"),
-  );
-  if (!hayFilaAlinear) return cuotaExtracto;
+  const sb = createServerSupabase();
 
-  const panel = await estadosCuentaPanelVivo();
-  const estadoExtracto = new Map<
-    string,
-    "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO"
-  >();
-  for (const e of panel) {
-    const emp = empresaInforme(e.empresa);
-    const carro = String(e.vehiculoNumero ?? "").trim();
-    if (!emp || !carro) continue;
-    const key = `${emp}|${carro}`;
-    const det = detalleDesdeExtracto(e);
-    estadoExtracto.set(key, det);
-    if (hoy >= desde && hoy <= hasta) {
+  // —— Hoy: panel ——
+  const filasHoy = filas.filter((f) => f.fecha === hoy);
+  if (filasHoy.length && hoy >= desde && hoy <= hasta) {
+    const panel = await estadosCuentaPanelVivo();
+    const estadoHoy = new Map<
+      string,
+      "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO"
+    >();
+    for (const e of panel) {
+      const emp = empresaInforme(e.empresa);
+      const carro = String(e.vehiculoNumero ?? "").trim();
+      if (!emp || !carro) continue;
+      const key = claveCarro(emp, carro);
+      const det = detalleDesdeExtracto(e);
+      estadoHoy.set(key, det);
       if (det === "ADELANTADO" || det === "AL DIA" || det === "IMPRODUCTIVO") {
         cuotaExtracto.set(key, 0);
       } else {
@@ -498,9 +593,46 @@ async function alinearDetalleConExtracto(
         cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
       }
     }
+    aplicarDetalleExtracto(filasHoy, estadoHoy);
   }
 
-  aplicarDetalleExtracto(filas, estadoExtracto);
+  // —— Días cerrados: saldo al corte de cada fecha ——
+  const fechasCerradas = [...new Set(filas.map((f) => f.fecha).filter((f) => f < hoy))].sort();
+  if (!fechasCerradas.length) return cuotaExtracto;
+
+  const ids = [...new Set(carros.map((c) => c.id).filter(Boolean))];
+  if (!ids.length) return cuotaExtracto;
+
+  for (const corte of fechasCerradas) {
+    const netos = await saldosNetosAlCierre(sb, ids, corte, cierres);
+    const estadoCorte = new Map<
+      string,
+      "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO"
+    >();
+    for (const c of carros) {
+      const key = claveCarro(c.empresa, c.numero);
+      const filaDia = filas.find((f) => f.fecha === corte && claveCarro(f.empresa, f.carro) === key);
+      if (!filaDia || filaDia.letra <= 0.009) continue;
+      if (
+        filaDia.detalle &&
+        filaDia.detalle !== "NO PAGO" &&
+        filaDia.detalle !== "AL DIA" &&
+        filaDia.detalle !== "ADELANTADO"
+      ) {
+        continue;
+      }
+      const abono = filaDia.general + filaDia.efect > 0.009 || filaDia.pagos.Cuota > 0.009;
+      if (abono) {
+        filaDia.detalle = "";
+        continue;
+      }
+      const neto = netos.get(c.id) ?? 0;
+      estadoCorte.set(key, detalleDesdeSaldoCierre(neto, filaDia.letra));
+    }
+    const delDia = filas.filter((f) => f.fecha === corte);
+    aplicarDetalleExtracto(delDia, estadoCorte);
+  }
+
   return cuotaExtracto;
 }
 
