@@ -94,11 +94,29 @@ const ESTADOS_IMPRODUCTIVOS = [
 const SEL_CONTRATO =
   "id, estado, fecha_inicio, vehiculo_id, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)";
 
+/** Ids de vehículos en esos estados. Si el enum de prod no tiene un valor
+ * (p. ej. colision), lo saca y reintenta — igual que el panel operativo. */
+async function idsVehiculosPorEstado(sb: Sb, estados: readonly string[]): Promise<string[]> {
+  let pedidos = [...estados];
+  for (let intento = 0; intento < estados.length + 1; intento++) {
+    if (!pedidos.length) return [];
+    try {
+      const vehs = await paginas<{ id: string }>((a, b) =>
+        sb.from("vehiculos").select("id").in("estado", pedidos).range(a, b),
+      );
+      return vehs.map((v) => v.id);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const malo = msg.match(/invalid input value for enum[^:]*:\s*"([^"]+)"/i)?.[1];
+      if (!malo || !pedidos.includes(malo)) throw e instanceof Error ? e : new Error(msg);
+      pedidos = pedidos.filter((x) => x !== malo);
+    }
+  }
+  return [];
+}
+
 async function contratosImproductivos(sb: Sb): Promise<CarroInforme[]> {
-  const vehs = await paginas<{ id: string }>((a, b) =>
-    sb.from("vehiculos").select("id").in("estado", [...ESTADOS_IMPRODUCTIVOS]).range(a, b),
-  );
-  const ids = vehs.map((v) => v.id);
+  const ids = await idsVehiculosPorEstado(sb, ESTADOS_IMPRODUCTIVOS);
   if (!ids.length) return [];
 
   type Fila = Record<string, unknown> & { estado?: string; fecha_inicio?: string | null; vehiculo_id?: string };
