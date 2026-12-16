@@ -405,6 +405,15 @@ export function tramosDeEventos(
   if (estadoActual === "por_entregar") {
     tramos.push({ desde: "0001-01-01", hasta: null, etiqueta: "X ENTREGAR" });
   }
+  // Improductivo sin evento `inactivo:`: igual debe salir en DETALLES (109, G09, G24).
+  // Taller sigue saliendo solo de pausa-productiva (tiene fecha de inicio real).
+  const est = etiquetaEstado(estadoActual);
+  if (
+    (est === "IMPRODUCTIVO" || est === "ALISTAMIENTO" || est === "ALMACENAMIENTO") &&
+    !tramos.some((t) => (t.etiqueta === est || t.etiqueta === "OTROS") && !t.hasta)
+  ) {
+    tramos.push({ desde: "0001-01-01", hasta: null, etiqueta: est });
+  }
   return tramos;
 }
 
@@ -426,21 +435,39 @@ export function etiquetaDelDia(carro: CarroInforme, fecha: string): string | nul
 }
 
 /**
- * ¿La letra del extracto ya está cubierta? Misma regla que INFORME NOCHE.
- * Adelantado o sin línea "cuenta" por cobrar → cubierta. El saldo libro de
- * cuota no manda: puede ir atrasado respecto al extracto.
+ * ¿La letra del extracto ya está cubierta? Misma regla que el panel:
+ * adelantado, o nada a cobrar hoy (`totalCobrarHoy`), o sin línea cuenta.
  */
 export function letraCubiertaEnExtracto(e: {
   diasAdelantados?: number | null;
+  totalCobrarHoy?: number | null;
   cuenta?: number | null;
   lineasCobro?: { aviso?: boolean; etiqueta: string; monto: number }[] | null;
 }): boolean {
   if ((Number(e.diasAdelantados) || 0) >= 1) return true;
+  // Lo que ve el panel: si hay algo a cobrar hoy, no está cubierta.
+  if (e.totalCobrarHoy != null) return Number(e.totalCobrarHoy) <= 0.009;
   const deLinea = (e.lineasCobro ?? [])
     .filter((l) => !l.aviso && l.etiqueta === "cuenta")
     .reduce((s, l) => s + (Number(l.monto) || 0), 0);
   const cuenta = deLinea > 0.009 ? deLinea : Math.max(Number(e.cuenta) || 0, 0);
   return cuenta <= 0.009;
+}
+
+/** Categoría DETALLES según estado de cuenta (lo que ve cartera en el panel). */
+export function detalleDesdeExtracto(e: {
+  diasAdelantados?: number | null;
+  totalCobrarHoy?: number | null;
+  inactivo?: boolean | null;
+  enTaller?: boolean | null;
+  cuenta?: number | null;
+  lineasCobro?: { aviso?: boolean; etiqueta: string; monto: number }[] | null;
+}): "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO" {
+  if (e.inactivo) return "IMPRODUCTIVO";
+  if (e.enTaller) return "IMPRODUCTIVO";
+  if ((Number(e.diasAdelantados) || 0) >= 1) return "ADELANTADO";
+  if (letraCubiertaEnExtracto(e)) return "AL DIA";
+  return "NO PAGO";
 }
 
 /**
@@ -499,25 +526,32 @@ export function detalleInforme(
 
 /**
  * Pisa DETALLES con el extracto (estado de cuenta).
- * Abono del día → vacío. Taller/improductivo no se tocan.
+ * Abono del día → vacío. Taller/improductivo previos no se tocan, salvo
+ * IMPRODUCTIVO que venga del panel (`inactivo`).
  */
 export function aplicarDetalleExtracto(
   filas: FilaInforme[],
-  estadoExtracto: Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO">,
+  estadoExtracto: Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO">,
 ): void {
   for (const f of filas) {
-    if (f.detalle && f.detalle !== "NO PAGO" && f.detalle !== "AL DIA" && f.detalle !== "ADELANTADO") {
-      continue;
-    }
     const key = `${f.empresa}|${f.carro.trim()}`;
     const estado = estadoExtracto.get(key);
     if (!estado) continue;
+    if (
+      f.detalle &&
+      f.detalle !== "NO PAGO" &&
+      f.detalle !== "AL DIA" &&
+      f.detalle !== "ADELANTADO" &&
+      estado !== "IMPRODUCTIVO"
+    ) {
+      continue;
+    }
     const abono = f.general + f.efect > 0.009 || f.pagos.Cuota > 0.009;
-    if (abono) {
+    if (abono && estado !== "IMPRODUCTIVO") {
       f.detalle = "";
       continue;
     }
-    if (f.letra > 0.009) {
+    if (estado === "IMPRODUCTIVO" || f.letra > 0.009) {
       f.detalle = estado;
     }
   }
