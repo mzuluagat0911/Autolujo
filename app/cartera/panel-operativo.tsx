@@ -6,6 +6,7 @@ import { EmptyState, FilterChip, FiltersBar, Kpi, Money } from "@/components/kit
 import { siglaEmpresa } from "@/lib/cartera/empresa";
 import { fechaConDia, sumarDias } from "@/lib/cartera/fecha";
 import type { PanelOperativo } from "@/lib/cartera/panel-operativo";
+import { actualizarPanelCarteraAction } from "./actions";
 
 const ESTADO: Record<string, string> = {
   improductivo: "Improductivo",
@@ -107,7 +108,12 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
           <button
             type="button"
             disabled={pending}
-            onClick={() => start(() => router.refresh())}
+            onClick={() =>
+              start(async () => {
+                await actualizarPanelCarteraAction();
+                router.refresh();
+              })
+            }
             className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted ring-1 ring-line transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
           >
             {pending ? "Actualizando…" : "Actualizar ahora"}
