@@ -47,6 +47,27 @@ export async function agendarYNotificarAction(formData: FormData): Promise<Resul
   });
   if (!creada.ok) return { ok: false, msg: creada.msg };
 
+  // Improductivo / alistamiento / sin contrato activo: se cita el carro, no al cliente.
+  const { createServerSupabase } = await import("@/lib/supabase/server");
+  const sb = createServerSupabase();
+  const { data: contratoActivo } = await sb
+    .from("contratos")
+    .select("id")
+    .eq("vehiculo_id", vehiculoId)
+    .eq("estado", "activo")
+    .limit(1)
+    .maybeSingle();
+  if (!contratoActivo) {
+    revalidatePath("/operaciones/agenda");
+    revalidatePath("/operaciones/mantenimiento");
+    return {
+      ok: true,
+      whatsappEnviado: false,
+      fecha,
+      msg: `${creada.msg} Sin cliente activo: no se envió WhatsApp.`,
+    };
+  }
+
   const aviso = await notificarCitaAgendada({
     vehiculoId,
     tipo,
