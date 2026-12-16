@@ -194,21 +194,25 @@ const pagoAdelanto: PagoInforme = {
   asignaciones: [{ tipo: "cuenta_diaria", aplicado: 90 }],
 };
 const diasAdelanto = filasDelInforme([adelantado], letrasAdelanto, [pagoAdelanto], "2026-10-01", "2026-10-04");
-assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["", "ADELANTADO", "AL DIA", "NO PAGO"]);
+// Sin abono ese día → NO PAGO (el crédito de cuota ya no inventa ADELANTADO/AL DÍA).
+assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["", "NO PAGO", "NO PAGO", "NO PAGO"]);
 
-// Crédito parcial (< 1 letra): no es ADELANTADO. Cubrió el día → AL DIA; después NO PAGO.
+// Crédito parcial: día del abono vacío; resto sin pago → NO PAGO.
 const pagoParcial: PagoInforme = {
   ...pagoAdelanto,
   monto: 75,
   asignaciones: [{ tipo: "cuenta_diaria", aplicado: 75 }],
 };
 const diasParcial = filasDelInforme([adelantado], letrasAdelanto, [pagoParcial], "2026-10-01", "2026-10-04");
-assert.deepEqual(diasParcial.map((f) => f.detalle), ["", "AL DIA", "NO PAGO", "NO PAGO"]);
+assert.deepEqual(diasParcial.map((f) => f.detalle), ["", "NO PAGO", "NO PAGO", "NO PAGO"]);
 
-// Sin abono y con letra pendiente → NO PAGO (no inventar ADELANTADO por saldo -0.01).
-assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -0.01), "AL DIA");
-assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -30), "ADELANTADO");
+// Sin abono y con letra → NO PAGO (ni con saldo a favor).
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -0.01), "NO PAGO");
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -30), "NO PAGO");
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30), "NO PAGO");
+// Solo el extracto del panel puede marcar adelanto / al día sin abono.
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30, null, true), "ADELANTADO");
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30, true, null), "AL DIA");
 
 // Abono a mantenimiento ese día: no es NO PAGO (misma regla que noche).
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30, null, null, 20), "");
@@ -325,7 +329,7 @@ assert.equal(fechaInformeCartera("2026-12-01T23:03:00Z", "2026-12-01", "KOWUA", 
 assert.equal(fechaInformeCartera("2026-12-01T23:09:00Z", "2026-12-01", "AUTOLUJO", cierresNov), "2026-11-30");
 assert.equal(fechaInformeCartera("2026-12-01T23:10:00Z", "2026-12-01", "AUTOLUJO", cierresNov), "2026-12-01");
 
-// Extracto (estado de cuenta) manda sobre el libro de cuota invertido.
+// Sin abono ese día: panel ADELANTADO/AL DÍA → NO PAGO en el reporte (114/130/195).
 const baseFila = {
   fecha: "2026-12-14",
   horasPago: [] as string[],
@@ -338,18 +342,27 @@ const baseFila = {
   deudas: montosVacios(),
 };
 const filasExtracto: FilaInforme[] = [
-  { ...baseFila, carro: "78", empresa: "AUTOLUJO", detalle: "NO PAGO" },
+  { ...baseFila, carro: "114", empresa: "KW", detalle: "AL DIA" },
   { ...baseFila, carro: "130", empresa: "KW", detalle: "ADELANTADO" },
+  { ...baseFila, carro: "195", empresa: "KW", detalle: "ADELANTADO" },
 ];
 aplicarDetalleExtracto(
   filasExtracto,
   new Map([
-    ["AUTOLUJO|78", "ADELANTADO"],
-    ["KW|130", "NO PAGO"],
+    ["KW|114", "AL DIA"],
+    ["KW|130", "ADELANTADO"],
+    ["KW|195", "ADELANTADO"],
   ]),
 );
-assert.equal(filasExtracto[0].detalle, "ADELANTADO");
+assert.equal(filasExtracto[0].detalle, "NO PAGO");
 assert.equal(filasExtracto[1].detalle, "NO PAGO");
+assert.equal(filasExtracto[2].detalle, "NO PAGO");
+// Con abono ese día → detalle vacío (no es NO PAGO).
+const filasConAbono: FilaInforme[] = [
+  { ...baseFila, carro: "78", empresa: "AUTOLUJO", detalle: "NO PAGO", general: 30 },
+];
+aplicarDetalleExtracto(filasConAbono, new Map([["AUTOLUJO|78", "ADELANTADO"]]));
+assert.equal(filasConAbono[0].detalle, "");
 
 // Panel: totalCobrarHoy $0 = AL DIA aunque cuenta libro diga otra cosa.
 assert.equal(
@@ -366,11 +379,13 @@ assert.equal(
 );
 assert.equal(detalleDesdeExtracto({ inactivo: true, totalCobrarHoy: 30 }), "IMPRODUCTIVO");
 
-// Día cerrado: saldo al corte (no el extracto de hoy).
-assert.equal(detalleDesdeSaldoCierre(-60, 30), "ADELANTADO");
-assert.equal(detalleDesdeSaldoCierre(-5, 30), "AL DIA");
-assert.equal(detalleDesdeSaldoCierre(0, 30), "AL DIA");
-assert.equal(detalleDesdeSaldoCierre(30, 30), "NO PAGO");
+// Día cerrado sin abono: siempre NO PAGO (114/130/195 del 14, 163 del 15).
+assert.equal(detalleDesdeSaldoCierre(-60, 30, 0), "NO PAGO");
+assert.equal(detalleDesdeSaldoCierre(-5, 30, 0), "NO PAGO");
+assert.equal(detalleDesdeSaldoCierre(0, 30, 0), "NO PAGO");
+assert.equal(detalleDesdeSaldoCierre(30, 30, 0), "NO PAGO");
+assert.equal(detalleDesdeSaldoCierre(30, 30, 100), "NO PAGO");
+assert.equal(detalleDesdeSaldoCierre(60, 30, 20), "NO PAGO");
 
 // Improductivo sin evento de inactivo: igual sale IMPRODUCTIVO (no NO PAGO).
 const sinEventoImpro: CarroInforme = {
