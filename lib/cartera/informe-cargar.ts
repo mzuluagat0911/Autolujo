@@ -458,13 +458,13 @@ function claveCarro(empresa: string, numero: string): string {
   return `${empresa}|${numero.trim()}`;
 }
 
-/** Saldo contrato − acuerdos al cierre de `corte` (misma idea que INFORME NOCHE). */
-async function saldosNetosAlCierre(
+/** Saldo y acuerdos al cierre de `corte` (misma idea que INFORME NOCHE). */
+async function saldosAlCierre(
   sb: Sb,
   contratoIds: string[],
   corte: string,
   cierres: CierreMesCartera[],
-): Promise<Map<string, number>> {
+): Promise<Map<string, { saldo: number; acuerdos: number }>> {
   const saldoMap = new Map<string, number>();
   const acuerdoMap = new Map<string, number>();
   for (let i = 0; i < contratoIds.length; i += 80) {
@@ -540,9 +540,12 @@ async function saldosNetosAlCierre(
     }
   }
 
-  const out = new Map<string, number>();
+  const out = new Map<string, { saldo: number; acuerdos: number }>();
   for (const id of contratoIds) {
-    out.set(id, r2((saldoMap.get(id) ?? 0) - (acuerdoMap.get(id) ?? 0)));
+    out.set(id, {
+      saldo: saldoMap.get(id) ?? 0,
+      acuerdos: acuerdoMap.get(id) ?? 0,
+    });
   }
   return out;
 }
@@ -604,7 +607,7 @@ async function alinearDetallesInforme(
   if (!ids.length) return cuotaExtracto;
 
   for (const corte of fechasCerradas) {
-    const netos = await saldosNetosAlCierre(sb, ids, corte, cierres);
+    const libros = await saldosAlCierre(sb, ids, corte, cierres);
     const estadoCorte = new Map<
       string,
       "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO"
@@ -626,8 +629,11 @@ async function alinearDetallesInforme(
         filaDia.detalle = "";
         continue;
       }
-      const neto = netos.get(c.id) ?? 0;
-      estadoCorte.set(key, detalleDesdeSaldoCierre(neto, filaDia.letra));
+      const libro = libros.get(c.id) ?? { saldo: 0, acuerdos: 0 };
+      estadoCorte.set(
+        key,
+        detalleDesdeSaldoCierre(libro.saldo, filaDia.letra, libro.acuerdos),
+      );
     }
     const delDia = filas.filter((f) => f.fecha === corte);
     aplicarDetalleExtracto(delDia, estadoCorte);

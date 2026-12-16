@@ -367,10 +367,14 @@ assert.equal(
 assert.equal(detalleDesdeExtracto({ inactivo: true, totalCobrarHoy: 30 }), "IMPRODUCTIVO");
 
 // Día cerrado: saldo al corte (no el extracto de hoy).
-assert.equal(detalleDesdeSaldoCierre(-60, 30), "ADELANTADO");
-assert.equal(detalleDesdeSaldoCierre(-5, 30), "AL DIA");
-assert.equal(detalleDesdeSaldoCierre(0, 30), "AL DIA");
-assert.equal(detalleDesdeSaldoCierre(30, 30), "NO PAGO");
+assert.equal(detalleDesdeSaldoCierre(-60, 30, 0), "ADELANTADO");
+assert.equal(detalleDesdeSaldoCierre(-5, 30, 0), "AL DIA");
+assert.equal(detalleDesdeSaldoCierre(0, 30, 0), "AL DIA");
+assert.equal(detalleDesdeSaldoCierre(30, 30, 0), "NO PAGO");
+// Acuerdos > saldo no es adelanto (KW 163): letra cubierta → AL DIA.
+assert.equal(detalleDesdeSaldoCierre(30, 30, 100), "AL DIA");
+// Debe letra aunque tenga acuerdo chico.
+assert.equal(detalleDesdeSaldoCierre(60, 30, 20), "NO PAGO");
 
 // Improductivo sin evento de inactivo: igual sale IMPRODUCTIVO (no NO PAGO).
 const sinEventoImpro: CarroInforme = {

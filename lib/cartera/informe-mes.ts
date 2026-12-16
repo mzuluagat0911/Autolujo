@@ -471,19 +471,26 @@ export function detalleDesdeExtracto(e: {
 }
 
 /**
- * Día ya cerrado: saldo contrato − acuerdos al corte (como INFORME NOCHE).
- * Neto &lt; 0 con ≥1 letra a favor → ADELANTADO; neto ≤ 0 → AL DIA; si no → NO PAGO.
+ * Día ya cerrado (como INFORME NOCHE):
+ * - debeLetra = max(saldo − acuerdos, 0) → si &gt; 0 y no hubo abono = NO PAGO
+ * - ADELANTADO solo si el saldo libro es crédito real (≥1 letra), no porque
+ *   los acuerdos sean mayores que el saldo (eso inventaba adelanto, p. ej. KW 163)
+ * - si la letra está cubierta sin crédito real → AL DIA
  */
 export function detalleDesdeSaldoCierre(
-  saldoNeto: number,
+  saldo: number,
   letra: number,
+  acuerdos: number = 0,
 ): "ADELANTADO" | "AL DIA" | "NO PAGO" {
+  const saldoN = Number(saldo) || 0;
+  const acuerdosN = Math.max(Number(acuerdos) || 0, 0);
   const letraN = Number(letra) || 0;
-  if (letraN > 0.009 && saldoNeto < -0.009) {
-    if (Math.floor((-saldoNeto + 1e-9) / letraN) >= 1) return "ADELANTADO";
+  const debeLetra = Math.max(saldoN - acuerdosN, 0);
+  if (debeLetra > 0.009) return "NO PAGO";
+  if (letraN > 0.009 && saldoN < -0.009 && Math.floor((-saldoN + 1e-9) / letraN) >= 1) {
+    return "ADELANTADO";
   }
-  if (saldoNeto <= 0.009) return "AL DIA";
-  return "NO PAGO";
+  return "AL DIA";
 }
 
 /**
