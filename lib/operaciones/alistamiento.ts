@@ -17,6 +17,8 @@ export type CarroAlistamiento = {
   placa: string;
   modelo: string;
   conductor: string;
+  /** Sin contrato activo (improductivo, taller, etc.). */
+  sinCliente: boolean;
 };
 
 export type FilaAlistamiento = {
@@ -109,6 +111,7 @@ export async function carrosParaAlistamiento(): Promise<CarroAlistamiento[]> {
       placa: (veh.placa ?? "").trim(),
       modelo: (veh.modelo ?? "").trim(),
       conductor: cliente || marca || "",
+      sinCliente: !cliente,
     });
   }
   out.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es", { numeric: true }));

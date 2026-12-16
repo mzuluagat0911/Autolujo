@@ -16,6 +16,7 @@ import {
   guardarAlistamientoAction,
   subirFotoAlistamientoAction,
 } from "./actions";
+import { SelectCarroAlistamiento } from "./select-carro";
 
 export type InicialAlistamiento = {
   id: string;
@@ -449,19 +450,15 @@ export function FormAlistamiento({
       )}
 
       <section className="grid gap-4 rounded-xl bg-surface p-5 ring-1 ring-line sm:grid-cols-2">
-        <Select
-          label="Carro"
+        <SelectCarroAlistamiento
           name="vehiculo_id"
-          required
-          placeholder="Elegí el carro"
+          carros={carros}
           value={carroId}
-          onChange={(e) => {
-            const id = e.target.value;
+          required
+          onValue={(id, encontrado) => {
             setCarroId(id);
-            const encontrado = carros.find((c) => c.id === id);
             if (encontrado) setConductor(encontrado.conductor);
           }}
-          options={carros.map((c) => ({ value: c.id, label: c.etiqueta }))}
         />
         <div className="grid grid-cols-2 gap-4">
           <div>
