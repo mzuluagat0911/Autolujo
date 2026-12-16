@@ -611,6 +611,14 @@ export function aplicarDetalleExtracto(
 }
 
 /**
+ * ¿El panel lo muestra al día (o adelantado, o nada que cobrar)?
+ * Taller o inactivo de hoy no cuenta: con $0 a cobrar, igual está al día.
+ */
+export function alDiaEnExtracto(e: Parameters<typeof detalleDesdeExtracto>[0]): boolean {
+  return detalleDesdeExtracto({ ...e, inactivo: false, enTaller: false }) === "";
+}
+
+/**
  * El panel dice al día, adelantado o nada que cobrar.
  * Esos no llevan NO PAGO, aunque hayan abonado un día después.
  * Quien el panel no marca al día se queda NO PAGO.

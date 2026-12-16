@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import {
   aplicarDetalleExtracto,
+  alDiaEnExtracto,
   conceptoDeAsignacion,
   conceptoDeCargo,
   detalleDesdeExtracto,
@@ -438,6 +439,11 @@ assert.equal(alDiaCerrados[4].detalle, "");
 const yaAlDia = [filaNoPago("322", "2026-12-15", "NO PAGO")];
 sacarAlDiaDeNoPagos(yaAlDia, new Set(["AUTOLUJO|322"]));
 assert.equal(yaAlDia[0].detalle, "");
+// En taller hoy con $0 a cobrar: el chip dice al día, no entra a NO PAGOS.
+assert.equal(alDiaEnExtracto({ enTaller: true, totalCobrarHoy: 0, diasAdelantados: 0 }), true);
+assert.equal(alDiaEnExtracto({ inactivo: true, totalCobrarHoy: 0 }), true);
+assert.equal(alDiaEnExtracto({ enTaller: true, totalCobrarHoy: 30, diasAdelantados: 0 }), false);
+assert.equal(alDiaEnExtracto({ totalCobrarHoy: 30, diasAdelantados: 2 }), true);
 
 // Improductivo sin evento de inactivo: igual sale IMPRODUCTIVO (no NO PAGO).
 const sinEventoImpro: CarroInforme = {
