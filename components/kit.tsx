@@ -5,8 +5,20 @@ export function GoldRule({ className = "" }: { className?: string }) {
   return <span className={`block h-[2px] w-10 bg-ink ${className}`} aria-hidden="true" />;
 }
 
-export function Money({ amount, className = "" }: { amount: number; className?: string }) {
-  const n = new Intl.NumberFormat("es-PA", { maximumFractionDigits: 0 }).format(amount);
+export function Money({
+  amount,
+  className = "",
+  decimals = 0,
+}: {
+  amount: number;
+  className?: string;
+  /** Centavos del monto. Recaudo / extracto: 2. Contadores enteros: 0 (default). */
+  decimals?: 0 | 2;
+}) {
+  const n = new Intl.NumberFormat("es-PA", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(amount);
   return (
     <span className={`tabular-nums ${className}`}>
       <span className="mr-1 align-[0.45em] text-[0.42em] font-semibold tracking-[0.1em] text-muted">USD</span>

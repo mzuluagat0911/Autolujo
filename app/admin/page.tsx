@@ -180,7 +180,7 @@ export default async function ResumenPage() {
           <div className="hidden text-right sm:block">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">Hoy</p>
             <p className="mt-1 text-2xl font-bold tabular-nums text-ink">
-              <Money amount={r.cobradoHoy} />
+              <Money amount={r.cobradoHoy} decimals={2} />
             </p>
             <p className="mt-0.5 text-xs text-muted">Cobrado y conciliado</p>
           </div>
@@ -200,12 +200,16 @@ export default async function ResumenPage() {
               <Kpi
                 size="hero"
                 label="Saldo en cartera"
-                value={<Money amount={r.saldoTotal} />}
+                value={<Money amount={r.saldoTotal} decimals={2} />}
                 hint="Total por cobrar en toda la flota"
               />
             </div>
             <div className="grid grid-cols-2 gap-x-8 gap-y-8 bg-surface px-6 py-8 lg:col-span-7">
-              <Kpi label="Cobrado hoy" value={<Money amount={r.cobradoHoy} />} hint="Conciliado / oficina" />
+              <Kpi
+                label="Cobrado hoy"
+                value={<Money amount={r.cobradoHoy} decimals={2} />}
+                hint="Conciliado / oficina"
+              />
               <Kpi
                 label="Por conciliar"
                 value={r.pagosPend}
