@@ -207,19 +207,19 @@ async function BloqueExtracto({
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Kpi
             label="A cobrar hoy"
-            value={<Money amount={d.aCobrarHoy} />}
+            value={<Money amount={d.aCobrarHoy} decimals={2} />}
             hint="Suma del extracto (WhatsApp)"
             tone={d.aCobrarHoy > 0.009 ? "crit" : "good"}
           />
           <Kpi
             label="Cobrado hoy"
-            value={<Money amount={d.cobradoHoy} />}
+            value={<Money amount={d.cobradoHoy} decimals={2} />}
             hint="Conciliado / oficina"
             tone="good"
           />
           <Kpi
             label="Por conciliar"
-            value={<Money amount={d.porConciliarMonto} />}
+            value={<Money amount={d.porConciliarMonto} decimals={2} />}
             hint={
               d.porConciliarN > 0
                 ? `${d.porConciliarN} comprobante${d.porConciliarN === 1 ? "" : "s"} pendiente${d.porConciliarN === 1 ? "" : "s"}`
@@ -229,7 +229,7 @@ async function BloqueExtracto({
           />
           <Kpi
             label="Sin cubrir"
-            value={<Money amount={d.sinCubrirMonto} />}
+            value={<Money amount={d.sinCubrirMonto} decimals={2} />}
             hint={
               d.sinCubrirN > 0
                 ? `${d.sinCubrirN} carro${d.sinCubrirN === 1 ? "" : "s"} con extracto abierto`
@@ -248,7 +248,7 @@ async function BloqueExtracto({
         />
         <Kpi
           label="Saldo libro"
-          value={<Money amount={d.saldoLibro} />}
+          value={<Money amount={d.saldoLibro} decimals={2} />}
           hint="Deuda viva en cuenta (cargos − pagos)"
         />
         <Kpi

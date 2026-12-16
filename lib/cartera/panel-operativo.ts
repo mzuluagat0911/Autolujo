@@ -38,7 +38,7 @@ export type PanelOperativo = {
   porEntregar: HuecoEmpresa[];
 };
 
-/** Misma familia que el filtro de Carros: improductivo, taller, alistamiento y almacenamiento. */
+/** Flota que no produce letra hoy (taller / depósito / por asignar). */
 const SIN_PRODUCIR = [
   "improductivo",
   "chapisteria",
@@ -47,6 +47,7 @@ const SIN_PRODUCIR = [
   "colision",
   "alistamiento",
   "almacenamiento",
+  "por_entregar",
 ] as const;
 
 function uno<T>(valor: T | T[] | null | undefined): T | null {
@@ -184,18 +185,27 @@ async function leerImproductivos(hoy: string, empresaIds: string[] | null): Prom
   // Colisión (u otro valor) puede no estar en el enum. Se saca solo ese
   // valor y se vuelve a pedir: si no, el reintento se llevaba también
   // mecánica y almacenamiento, que sí existen.
-  let pedidos = [...SIN_PRODUCIR, "por_entregar"];
-  let data: unknown[] | null = null;
+  let pedidos = [...SIN_PRODUCIR];
+  const filas: unknown[] = [];
   let error: { message: string } | null = null;
-  for (let i = 0; i < pedidos.length; i++) {
-    let q = sb.from("vehiculos").select(sel).in("estado", pedidos);
-    if (empresaIds) q = q.in("empresa_id", empresaIds);
-    const res = await q;
-    data = res.data;
-    error = res.error;
+  for (let intento = 0; intento < pedidos.length; intento++) {
+    filas.length = 0;
+    error = null;
+    for (let from = 0; from < 20000; from += 1000) {
+      let q = sb.from("vehiculos").select(sel).in("estado", pedidos).range(from, from + 999);
+      if (empresaIds) q = q.in("empresa_id", empresaIds);
+      const res = await q;
+      if (res.error) {
+        error = res.error;
+        break;
+      }
+      const chunk = res.data ?? [];
+      filas.push(...chunk);
+      if (chunk.length < 1000) break;
+    }
     if (!error) break;
     const malo = error.message.match(/invalid input value for enum[^:]*:\s*"([^"]+)"/i)?.[1];
-    if (!malo || !pedidos.includes(malo)) break;
+    if (!malo || !(pedidos as string[]).includes(malo)) break;
     pedidos = pedidos.filter((e) => e !== malo);
     if (!pedidos.length) break;
   }
@@ -203,7 +213,7 @@ async function leerImproductivos(hoy: string, empresaIds: string[] | null): Prom
 
   const impro = new Map<string, ImproductivoEmpresa>();
   const espera = new Map<string, HuecoEmpresa>();
-  for (const row of (data ?? []) as unknown as {
+  for (const row of filas as {
     estado: string;
     empresa: { codigo: string } | { codigo: string }[] | null;
     contratos: {
@@ -216,23 +226,24 @@ async function leerImproductivos(hoy: string, empresaIds: string[] | null): Prom
   }[]) {
     const empresa = codigoEmpresa(row.empresa);
     if (row.estado === "por_entregar") {
-      const cur = espera.get(empresa) ?? { empresa, carros: 0, monto: 0 };
-      cur.carros += 1;
-      espera.set(empresa, cur);
-      continue;
+      const curEsp = espera.get(empresa) ?? { empresa, carros: 0, monto: 0 };
+      curEsp.carros += 1;
+      espera.set(empresa, curEsp);
     }
     const contrato = (row.contratos ?? []).find((c) => c.estado === "activo");
-    const letra = contrato
-      ? cuotaDeFecha(
-          {
-            letra_diaria: Number(contrato.letra_diaria) || 0,
-            descuento_puntual: Number(contrato.descuento_puntual) || 0,
-            cobra_domingo: Boolean(contrato.cobra_domingo),
-            cuota_domingo: Number(contrato.cuota_domingo) || 0,
-          },
-          hoy,
-        )
-      : 0;
+    // Por entregar / sin contrato activo: no corre letra.
+    const letra =
+      row.estado === "por_entregar" || !contrato
+        ? 0
+        : cuotaDeFecha(
+            {
+              letra_diaria: Number(contrato.letra_diaria) || 0,
+              descuento_puntual: Number(contrato.descuento_puntual) || 0,
+              cobra_domingo: Boolean(contrato.cobra_domingo),
+              cuota_domingo: Number(contrato.cuota_domingo) || 0,
+            },
+            hoy,
+          );
     const clave = `${row.estado}|${empresa}`;
     const cur = impro.get(clave) ?? { estado: row.estado, empresa, carros: 0, letra: 0 };
     cur.carros += 1;
@@ -280,12 +291,14 @@ async function leerBaseOperativa(hoy: string, empresasKey: string): Promise<Base
   };
 }
 
-const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v5"], {
-  revalidate: 60 * 10,
+const baseOperativa = unstable_cache(leerBaseOperativa, ["panel-operativo-v6"], {
+  // Corto: el panel debe reflejar pagos y cambios de estado al recargar.
+  // La tag extracto-dia invalida al instante cuando hay abono o cambio de carro.
+  revalidate: 30,
   tags: ["extracto-dia"],
 });
 
-/** Recaudo / improductivos / movimientos (cache 10 min). Sin “sin pagar”. */
+/** Recaudo / improductivos / movimientos (cache 30 s + tag). Sin “sin pagar”. */
 export async function leerPanelOperativoBase(opts: {
   hoy: string;
   empresaIds: string[] | null;

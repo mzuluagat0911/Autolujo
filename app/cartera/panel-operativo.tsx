@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { EmptyState, FilterChip, FiltersBar, Kpi, Money } from "@/components/kit";
 import { siglaEmpresa } from "@/lib/cartera/empresa";
 import { fechaConDia, sumarDias } from "@/lib/cartera/fecha";
@@ -14,6 +15,7 @@ const ESTADO: Record<string, string> = {
   colision: "Colisión",
   alistamiento: "Alistamiento",
   almacenamiento: "Almacenamiento",
+  por_entregar: "Por entregar",
 };
 
 function diasDelMes(desde: string, hasta: string): string[] {
@@ -31,11 +33,26 @@ function suma(nums: number[]): number {
 }
 
 export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
   const dias = useMemo(() => diasDelMes(datos.desde, datos.hasta), [datos.desde, datos.hasta]);
   const [empresa, setEmpresa] = useState("todas");
   const [elegidos, setElegidos] = useState<string[]>([datos.hasta]);
   const activos = elegidos.length > 0 ? elegidos : dias;
   const enEmpresa = (codigo: string) => empresa === "todas" || codigo === empresa;
+
+  // Si llega un mes nuevo desde el servidor, anclar el filtro a hoy.
+  useEffect(() => {
+    setElegidos([datos.hasta]);
+  }, [datos.hasta, datos.desde]);
+
+  // Refresco suave: pagos y estados de carro cambian seguido.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      start(() => router.refresh());
+    }, 45_000);
+    return () => window.clearInterval(id);
+  }, [router]);
 
   function alternarDia(dia: string) {
     setElegidos((prev) => {
@@ -74,16 +91,28 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
   const entregas = movimientos.filter((m) => m.tipo === "entrega");
   const devoluciones = movimientos.filter((m) => m.tipo === "devolucion");
 
-  const porEstado = [...new Set(impro.map((f) => f.estado))].map((estado) => ({
-    estado,
-    carros: impro.filter((f) => f.estado === estado).reduce((a, f) => a + f.carros, 0),
-    letra: suma(impro.filter((f) => f.estado === estado).map((f) => f.letra)),
-  }));
+  const porEstado = [...new Set(impro.map((f) => f.estado))]
+    .map((estado) => ({
+      estado,
+      carros: impro.filter((f) => f.estado === estado).reduce((a, f) => a + f.carros, 0),
+      letra: suma(impro.filter((f) => f.estado === estado).map((f) => f.letra)),
+    }))
+    .sort((a, b) => b.carros - a.carros || a.estado.localeCompare(b.estado));
 
   return (
     <div className="space-y-10">
       <section>
-        <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Recaudo</h2>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Recaudo</h2>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => start(() => router.refresh())}
+            className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted ring-1 ring-line transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
+          >
+            {pending ? "Actualizando…" : "Actualizar ahora"}
+          </button>
+        </div>
         <div className="mt-4 space-y-3">
           <FiltersBar
             variant="bare"
@@ -107,24 +136,28 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
               </FilterChip>
             ))}
           </div>
+          <p className="text-xs text-muted">
+            Empresa y días filtran el recaudo y las entregas/devoluciones. Sin pagar e improductivos son
+            el estado de <span className="font-medium text-ink">hoy</span> (también respetan la empresa).
+          </p>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Kpi
             label="Recaudo del filtro"
-            value={<Money amount={total} />}
-            hint={`${recaudo.reduce((a, r) => a + r.pagos, 0)} pagos · responde a los días elegidos arriba`}
+            value={<Money amount={total} decimals={2} />}
+            hint={`${recaudo.reduce((a, r) => a + r.pagos, 0)} pagos · responde a empresa y días`}
             tone="good"
           />
           <Kpi
             label="Carros sin pagar hoy"
             value={carrosNoPagos}
-            hint="Siempre el extracto de hoy (no cambia con el filtro de días)"
+            hint="Extracto de hoy · cambia con empresa, no con los días"
             tone={carrosNoPagos > 0 ? "crit" : "good"}
           />
           <Kpi
             label="Plata sin pagar hoy"
-            value={<Money amount={plataNoPagos} />}
+            value={<Money amount={plataNoPagos} decimals={2} />}
             hint="Total del extracto abierto de hoy"
             tone={plataNoPagos > 0.009 ? "crit" : "good"}
           />
@@ -165,22 +198,28 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
       <section>
         <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Improductivos</h2>
         <p className="mt-1 text-sm text-muted">
-          Misma lectura que en Carros: improductivo, mecánica, chapistería, alistamiento y almacenamiento.
+          Snapshot de hoy: improductivo, taller, alistamiento, almacenamiento y{" "}
+          <span className="font-medium text-ink">por entregar</span>. Responde al filtro de empresa.
         </p>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Kpi
-            label="Improductivos"
+            label="Fuera de producción"
             value={carrosImpro}
-            hint="Improductivo, taller, alistamiento y almacenamiento"
+            hint="Incluye por entregar"
             tone={carrosImpro > 0 ? "warn" : "default"}
           />
           <Kpi
             label="Letra que no corre"
-            value={<Money amount={letraImpro} />}
+            value={<Money amount={letraImpro} decimals={2} />}
             hint="Cuota de hoy que esos carros no generan"
             tone={letraImpro > 0.009 ? "warn" : "default"}
           />
-          <Kpi label="Por entregar" value={carrosEspera} hint="Todavía no salieron a la calle" />
+          <Kpi
+            label="Por entregar"
+            value={carrosEspera}
+            hint="Todavía no salieron a la calle"
+            tone={carrosEspera > 0 ? "warn" : "default"}
+          />
         </div>
         {porEstado.length > 0 ? (
           <div className="mt-4">
@@ -195,7 +234,7 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
           <div className="mt-4">
             <EmptyState
               title="No hay carros improductivos"
-              hint="Chapistería, mecánica, alistamiento, almacenamiento e improductivo aparecen aquí."
+              hint="Chapistería, mecánica, alistamiento, almacenamiento, improductivo y por entregar aparecen aquí."
             />
           </div>
         )}
@@ -203,6 +242,7 @@ export function PanelOperativoVista({ datos }: { datos: PanelOperativo }) {
 
       <section>
         <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Entregas y devoluciones</h2>
+        <p className="mt-1 text-xs text-muted">Responde a empresa y a los días del filtro de arriba.</p>
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <ListaMovimiento titulo="Entregas" filas={entregas} />
           <ListaMovimiento titulo="Devoluciones" filas={devoluciones} />
@@ -244,7 +284,7 @@ function Tabla({
               <tr key={i} className="border-t border-line">
                 {fila.map((celda, j) => (
                   <td key={j} className="px-4 py-3 last:text-right">
-                    {typeof celda === "number" ? <Money amount={celda} /> : celda}
+                    {typeof celda === "number" ? <Money amount={celda} decimals={2} /> : celda}
                   </td>
                 ))}
               </tr>
