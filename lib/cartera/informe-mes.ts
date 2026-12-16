@@ -455,9 +455,9 @@ export function letraCubiertaEnExtracto(e: {
 }
 
 /**
- * Categoría DETALLES según estado de cuenta del panel (día de hoy).
- * ADELANTADO / AL DÍA del panel solo aplican si ese día hubo abono en la fila
- * (`aplicarDetalleExtracto`); sin abono el informe pone NO PAGO.
+ * Categoría DETALLES según estado de cuenta (panel de hoy).
+ * Al día / adelantado → vacío (no se escribe la etiqueta).
+ * Solo NO PAGO si debía letra. Improductivo/taller → IMPRODUCTIVO.
  */
 export function detalleDesdeExtracto(e: {
   diasAdelantados?: number | null;
@@ -466,26 +466,29 @@ export function detalleDesdeExtracto(e: {
   enTaller?: boolean | null;
   cuenta?: number | null;
   lineasCobro?: { aviso?: boolean; etiqueta: string; monto: number }[] | null;
-}): "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO" {
+}): "" | "NO PAGO" | "IMPRODUCTIVO" {
   if (e.inactivo) return "IMPRODUCTIVO";
   if (e.enTaller) return "IMPRODUCTIVO";
-  if ((Number(e.diasAdelantados) || 0) >= 1) return "ADELANTADO";
-  if (letraCubiertaEnExtracto(e)) return "AL DIA";
+  if ((Number(e.diasAdelantados) || 0) >= 1) return "";
+  if (letraCubiertaEnExtracto(e)) return "";
   return "NO PAGO";
 }
 
 /**
- * Día ya cerrado, sin abono ese día y con letra: siempre NO PAGO.
- * No inventar AL DÍA / ADELANTADO por saldo ni por acuerdos (KW 114/130/195/163):
- * si ese día no pagó, en DETALLES es NO PAGO. El adelanto vivo solo lo marca
- * el extracto del día de hoy (`detalleDesdeExtracto`).
+ * Día ya cerrado, sin abono:
+ * - debe letra (saldo − acuerdos &gt; 0) → NO PAGO
+ * - al día o adelantado (letra cubierta / crédito) → vacío
  */
 export function detalleDesdeSaldoCierre(
-  _saldo?: number,
-  _letra?: number,
-  _acuerdos?: number,
-): "NO PAGO" {
-  return "NO PAGO";
+  saldo: number,
+  _letra: number = 0,
+  acuerdos: number = 0,
+): "" | "NO PAGO" {
+  const saldoN = Number(saldo) || 0;
+  const acuerdosN = Math.max(Number(acuerdos) || 0, 0);
+  const debeLetra = Math.max(saldoN - acuerdosN, 0);
+  if (debeLetra > 0.009) return "NO PAGO";
+  return "";
 }
 
 /**
@@ -499,11 +502,10 @@ export function diasCreditoTrasLetra(saldoCuota: number, letra: number): number 
 }
 
 /**
- * Detalle del día (fallback libro). En producción el alineado con extracto
- * pisa AL DÍA / ADELANTADO / NO PAGO el día de hoy.
- * - Si ese día hubo cualquier abono → vacío.
- * - Sin abono y con letra → NO PAGO (no inventar AL DÍA/ADELANTADO por saldo).
- * - `cubiertaExtracto` / `adelantadoExtracto` mandan si vienen del panel de hoy.
+ * Detalle del día (fallback libro).
+ * - Abono del día → vacío.
+ * - Al día / adelantado (letra cubierta o crédito) → vacío.
+ * - Debe letra y no pagó → NO PAGO.
  */
 export function detalleInforme(
   carro: CarroInforme,
@@ -524,11 +526,11 @@ export function detalleInforme(
   if (etiqueta && !(etiqueta === "X ENTREGAR" && hayLetra)) return etiqueta;
   if (abono) return "";
   if (hayLetra) {
-    if (adelantadoExtracto === true) return "ADELANTADO";
-    if (cubiertaExtracto === true) return "AL DIA";
+    if (adelantadoExtracto === true) return "";
+    if (cubiertaExtracto === true) return "";
     if (cubiertaExtracto === false) return "NO PAGO";
-    void saldoCuota;
-    return "NO PAGO";
+    if (diasCreditoTrasLetra(saldoCuota, letra) >= 1) return "";
+    return saldoCuota <= 0.009 ? "" : "NO PAGO";
   }
   if (!hayLetra && !abono) {
     const est = etiquetaEstado(carro.estadoVehiculo);
@@ -542,19 +544,17 @@ export function detalleInforme(
 }
 
 /**
- * Pisa DETALLES con el extracto (estado de cuenta).
- * Abono del día → vacío. Sin abono y con letra → NO PAGO (no AL DÍA/ADELANTADO
- * por saldo o panel: 114/130/195 del 14). Taller/improductivo previos no se
- * tocan, salvo IMPRODUCTIVO del panel.
+ * Pisa DETALLES con el estado de cuenta.
+ * Abono / al día / adelantado → vacío. Solo escribe NO PAGO o IMPRODUCTIVO.
  */
 export function aplicarDetalleExtracto(
   filas: FilaInforme[],
-  estadoExtracto: Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO">,
+  estadoExtracto: Map<string, "" | "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO">,
 ): void {
   for (const f of filas) {
     const key = `${f.empresa}|${f.carro.trim()}`;
     const estado = estadoExtracto.get(key);
-    if (!estado) continue;
+    if (estado === undefined) continue;
     if (
       f.detalle &&
       f.detalle !== "NO PAGO" &&
@@ -574,8 +574,8 @@ export function aplicarDetalleExtracto(
       continue;
     }
     if (f.letra > 0.009) {
-      // Sin pago ese día no es AL DÍA ni ADELANTADO en el reporte.
-      f.detalle = "NO PAGO";
+      // AL DÍA / ADELANTADO → vacío. Solo NO PAGO se escribe.
+      f.detalle = estado === "NO PAGO" ? "NO PAGO" : "";
     }
   }
 }
