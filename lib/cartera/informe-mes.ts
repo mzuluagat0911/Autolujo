@@ -471,6 +471,22 @@ export function detalleDesdeExtracto(e: {
 }
 
 /**
+ * Día ya cerrado: saldo contrato − acuerdos al corte (como INFORME NOCHE).
+ * Neto &lt; 0 con ≥1 letra a favor → ADELANTADO; neto ≤ 0 → AL DIA; si no → NO PAGO.
+ */
+export function detalleDesdeSaldoCierre(
+  saldoNeto: number,
+  letra: number,
+): "ADELANTADO" | "AL DIA" | "NO PAGO" {
+  const letraN = Number(letra) || 0;
+  if (letraN > 0.009 && saldoNeto < -0.009) {
+    if (Math.floor((-saldoNeto + 1e-9) / letraN) >= 1) return "ADELANTADO";
+  }
+  if (saldoNeto <= 0.009) return "AL DIA";
+  return "NO PAGO";
+}
+
+/**
  * ¿Queda ≥1 letra de crédito tras cubrir la del día? Misma idea que
  * `diasAdelantadosDe` / `esAdelantado` del extracto.
  */

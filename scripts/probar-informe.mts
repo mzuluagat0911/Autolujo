@@ -5,6 +5,7 @@ import {
   conceptoDeAsignacion,
   conceptoDeCargo,
   detalleDesdeExtracto,
+  detalleDesdeSaldoCierre,
   detalleInforme,
   deudaDeCarro,
   fechaInformeCartera,
@@ -364,6 +365,12 @@ assert.equal(
   "NO PAGO",
 );
 assert.equal(detalleDesdeExtracto({ inactivo: true, totalCobrarHoy: 30 }), "IMPRODUCTIVO");
+
+// Día cerrado: saldo al corte (no el extracto de hoy).
+assert.equal(detalleDesdeSaldoCierre(-60, 30), "ADELANTADO");
+assert.equal(detalleDesdeSaldoCierre(-5, 30), "AL DIA");
+assert.equal(detalleDesdeSaldoCierre(0, 30), "AL DIA");
+assert.equal(detalleDesdeSaldoCierre(30, 30), "NO PAGO");
 
 // Improductivo sin evento de inactivo: igual sale IMPRODUCTIVO (no NO PAGO).
 const sinEventoImpro: CarroInforme = {
