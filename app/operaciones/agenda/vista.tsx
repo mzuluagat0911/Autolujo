@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { Band, EmptyState, FilterChip, FiltersBar, StatusChip } from "@/components/kit";
 import { Field, Select, Textarea } from "@/components/form";
 import {
@@ -30,6 +37,7 @@ import {
   notaCitaAction,
 } from "./actions";
 import { agendarYNotificarAction } from "@/app/operaciones/mantenimiento/actions";
+import { SelectCarroAgenda } from "./select-carro";
 
 type PeriodoAgenda = "esta_semana" | "siguiente_semana" | "este_mes" | "fecha";
 
@@ -118,6 +126,8 @@ export function AgendaVista({
 }) {
   const [citas, setCitas] = useState(iniciales);
   const [q, setQ] = useState("");
+  const [carroKey, setCarroKey] = useState(0);
+  const formNuevaRef = useRef<HTMLFormElement>(null);
   const [filtroSede, setFiltroSede] = useState<"todas" | "juan_diaz" | "chorrera">("todas");
   const [periodo, setPeriodo] = useState<PeriodoAgenda>("esta_semana");
   const [fechaPuntual, setFechaPuntual] = useState(fechaHoy);
@@ -218,6 +228,7 @@ export function AgendaVista({
         return;
       }
       form.reset();
+      setCarroKey((k) => k + 1);
       setAviso(null);
       setCitaGuardada({
         carro,
@@ -325,36 +336,27 @@ export function AgendaVista({
 
       <Band title="Nueva cita">
         <form
+          ref={formNuevaRef}
           onSubmit={crear}
           className="grid grid-cols-1 gap-4 rounded-xl bg-surface p-5 ring-1 ring-line sm:grid-cols-2 lg:grid-cols-3"
         >
           <label className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
             <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Carro</span>
-            <select
+            <SelectCarroAgenda
+              key={carroKey}
               name="vehiculo_id"
+              carros={carros}
               required
-              defaultValue=""
-              onChange={(e) => {
-                const sede = sedeDefault(e.target.value);
-                const selSede = e.currentTarget.form?.elements.namedItem(
+              onValue={(vehiculoId, carro) => {
+                const sede = carro?.sede ?? sedeDefault(vehiculoId);
+                const selSede = formNuevaRef.current?.elements.namedItem(
                   "sucursal",
                 ) as HTMLSelectElement | null;
                 if (selSede && sede) selSede.value = sede;
               }}
-              className={INPUT}
-            >
-              <option value="" disabled>
-                Elegí el carro
-              </option>
-              {carros.map((c) => (
-                <option key={c.vehiculoId} value={c.vehiculoId}>
-                  {c.label}
-                  {c.sede ? ` · ${c.sede === "chorrera" ? "Chorrera" : "Juan Díaz"}` : " · sin sede"}
-                </option>
-              ))}
-            </select>
+            />
             <span className="text-xs text-muted">
-              Incluye improductivos y sin cliente (se cita el carro; no se manda WhatsApp).
+              Escribí el número (G27), el nombre o la sede. Improductivos y sin cliente también salen; ahí no se manda WhatsApp.
             </span>
           </label>
           <Select
