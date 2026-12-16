@@ -11,6 +11,7 @@ import {
   filasDePagosExClientes,
   aplicarDetalleExtracto,
   detalleDesdeExtracto,
+  sacarAlDiaDeNoPagos,
   filasDelInforme,
   metaDelInforme,
   tramosDeEventos,
@@ -479,8 +480,9 @@ function claveCarro(empresa: string, numero: string): string {
  * - NO PAGO = sin ningún abono en la ventana 12:00→11:59 del día y no al día.
  * - AL DÍA (adelantado / cubierto / nada cobrar) → celda vacía.
  * - IMPRODUCTIVO = mecánica, chapistería, por entregar, etc. (tramos).
- * Hoy: extracto vivo (si falla, queda el libro). Día cerrado: abono de la
- * fila + detalleInforme (sin N consultas de saldo que tumbaron la descarga).
+ * Hoy y días cerrados: el extracto manda. Al día / adelantado sale de NO PAGOS.
+ * Si ese día debían y abonaron después, el NO PAGO se queda. Si el extracto
+ * falla, queda el libro (la descarga no se cae).
  */
 async function alinearDetallesInforme(
   filas: FilaInforme[],
@@ -492,12 +494,15 @@ async function alinearDetallesInforme(
   const cuotaExtracto = new Map<string, number>();
   const hoy = hoyPanama();
 
-  // —— Hoy: panel ——
+  // —— Extracto: al día / adelantado no es NO PAGO (hoy y días cerrados) ——
   const filasHoy = filas.filter((f) => f.fecha === hoy);
-  if (filasHoy.length && hoy >= desde && hoy <= hasta) {
+  const hayCerrado = filas.some((f) => f.fecha < hoy && f.fecha >= desde && f.fecha <= hasta);
+  if ((filasHoy.length && hoy >= desde && hoy <= hasta) || hayCerrado) {
     try {
       const panel = await estadosCuentaPanelVivo();
       const estadoHoy = new Map<string, "" | "NO PAGO" | "IMPRODUCTIVO">();
+      const alDia = new Set<string>();
+      const pagaronHoy = new Set<string>();
       for (const e of panel) {
         const emp = empresaInforme(e.empresa);
         const carro = String(e.vehiculoNumero ?? "").trim();
@@ -505,6 +510,8 @@ async function alinearDetallesInforme(
         const key = claveCarro(emp, carro);
         const det = detalleDesdeExtracto(e);
         estadoHoy.set(key, det);
+        if (det === "") alDia.add(key);
+        if (e.pagoHoy || (Number(e.pagadoHoy) || 0) > 0.009) pagaronHoy.add(key);
         if (det === "" || det === "IMPRODUCTIVO") {
           cuotaExtracto.set(key, 0);
         } else {
@@ -518,7 +525,13 @@ async function alinearDetallesInforme(
           cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
         }
       }
-      aplicarDetalleExtracto(filasHoy, estadoHoy);
+      if (filasHoy.length && hoy >= desde && hoy <= hasta) aplicarDetalleExtracto(filasHoy, estadoHoy);
+      sacarAlDiaDeNoPagos(
+        filas.filter((f) => f.fecha < hoy),
+        alDia,
+        pagaronHoy,
+        hoy,
+      );
     } catch (e) {
       console.error("[informe] extracto de hoy; sigo con el libro", e);
     }

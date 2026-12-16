@@ -6,6 +6,7 @@
 // cuota se suma además la letra del rango.
 
 import { etiquetaCargo } from "./extracto-desglose";
+import { esAlDiaHoy } from "./estado-cuenta";
 import { esExtension, motivoDeExtension } from "./extension";
 import { diasHabilesEnRango, finMes, horaPanama, inicioMes, partesPagoPanama, sumarDias } from "./fecha";
 import type { CierreMesCartera } from "./cierres-mes";
@@ -475,11 +476,30 @@ export function detalleDesdeExtracto(e: {
   enTaller?: boolean | null;
   cuenta?: number | null;
   lineasCobro?: { aviso?: boolean; etiqueta: string; monto: number }[] | null;
+  pagoPuntual?: boolean;
+  totalHoy?: number | null;
+  acuerdoHoy?: number | null;
+  faltaAcuerdo?: number | null;
+  pendienteAnterior?: number | null;
+  pagadoHoy?: number | null;
 }): "" | "NO PAGO" | "IMPRODUCTIVO" {
   if (e.inactivo) return "IMPRODUCTIVO";
   if (e.enTaller) return "IMPRODUCTIVO";
-  // Al día / adelantado / nada que cobrar hoy → no es NO PAGO.
+  // Adelantado, al día (la letra cubierta; el acuerdo no lo vuelve NO PAGO)
+  // o nada que cobrar hoy → celda vacía.
   if ((Number(e.diasAdelantados) || 0) >= 1) return "";
+  if (typeof e.pagoPuntual === "boolean" && e.totalHoy != null) {
+    const situacion = {
+      diasAdelantados: Number(e.diasAdelantados) || 0,
+      pagoPuntual: e.pagoPuntual,
+      totalHoy: Number(e.totalHoy) || 0,
+      acuerdoHoy: Number(e.acuerdoHoy) || 0,
+      pendienteAnterior: Number(e.pendienteAnterior) || 0,
+      pagadoHoy: Number(e.pagadoHoy) || 0,
+      faltaAcuerdo: Number(e.faltaAcuerdo) || 0,
+    };
+    if (esAlDiaHoy(situacion as Parameters<typeof esAlDiaHoy>[0])) return "";
+  }
   if (letraCubiertaEnExtracto(e)) return "";
   return "NO PAGO";
 }
@@ -587,6 +607,36 @@ export function aplicarDetalleExtracto(
       // AL DÍA / ADELANTADO → vacío. Solo NO PAGO se escribe.
       f.detalle = estado === "NO PAGO" ? "NO PAGO" : "";
     }
+  }
+}
+
+/**
+ * El extracto dice que el carro está al día o adelantado.
+ * Esos no van en NO PAGOS.
+ * Si después de ese día abonaron (o pagaron hoy y ese pago no está en la hoja),
+ * ese día sí debían: el NO PAGO se queda.
+ */
+export function sacarAlDiaDeNoPagos(
+  filas: FilaInforme[],
+  alDia: ReadonlySet<string>,
+  pagaronHoy: ReadonlySet<string> = new Set(),
+  hoy: string | null = null,
+): void {
+  const abonos = new Map<string, string[]>();
+  for (const f of filas) {
+    if (f.general + f.efect <= 0.009 && f.pagos.Cuota <= 0.009) continue;
+    const key = `${f.empresa}|${f.carro.trim()}`;
+    const lista = abonos.get(key) ?? [];
+    lista.push(f.fecha);
+    abonos.set(key, lista);
+  }
+  for (const f of filas) {
+    if (f.detalle !== "NO PAGO") continue;
+    const key = `${f.empresa}|${f.carro.trim()}`;
+    if (!alDia.has(key)) continue;
+    if ((abonos.get(key) ?? []).some((d) => d > f.fecha)) continue;
+    if (hoy && f.fecha < hoy && pagaronHoy.has(key)) continue;
+    f.detalle = "";
   }
 }
 
