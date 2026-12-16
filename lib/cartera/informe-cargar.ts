@@ -552,9 +552,9 @@ async function saldosAlCierre(
 
 /**
  * DETALLES:
- * - Día de hoy → extracto vivo (estado de cuenta / totalCobrarHoy).
- * - Día ya cerrado → saldo al corte de esa fecha (NOCHE), NO el extracto de hoy.
- *   Usar el de hoy en un informe del 14 dejaba NO PAGO a quien ese día estaba al día.
+ * - Día de hoy → extracto vivo.
+ * - Día cerrado → saldo al corte.
+ * - Al día / adelantado → vacío. Solo NO PAGO si debía y no abonó.
  * Improductivo/taller (tramos) no se pisan.
  */
 async function alinearDetallesInforme(
@@ -572,10 +572,7 @@ async function alinearDetallesInforme(
   const filasHoy = filas.filter((f) => f.fecha === hoy);
   if (filasHoy.length && hoy >= desde && hoy <= hasta) {
     const panel = await estadosCuentaPanelVivo();
-    const estadoHoy = new Map<
-      string,
-      "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO"
-    >();
+    const estadoHoy = new Map<string, "" | "NO PAGO" | "IMPRODUCTIVO">();
     for (const e of panel) {
       const emp = empresaInforme(e.empresa);
       const carro = String(e.vehiculoNumero ?? "").trim();
@@ -583,7 +580,7 @@ async function alinearDetallesInforme(
       const key = claveCarro(emp, carro);
       const det = detalleDesdeExtracto(e);
       estadoHoy.set(key, det);
-      if (det === "ADELANTADO" || det === "AL DIA" || det === "IMPRODUCTIVO") {
+      if (det === "" || det === "IMPRODUCTIVO") {
         cuotaExtracto.set(key, 0);
       } else {
         const deLinea = (e.lineasCobro ?? [])
@@ -599,7 +596,7 @@ async function alinearDetallesInforme(
     aplicarDetalleExtracto(filasHoy, estadoHoy);
   }
 
-  // —— Días cerrados: saldo al corte de cada fecha ——
+  // —— Días cerrados: saldo al corte ——
   const fechasCerradas = [...new Set(filas.map((f) => f.fecha).filter((f) => f < hoy))].sort();
   if (!fechasCerradas.length) return cuotaExtracto;
 
@@ -608,10 +605,7 @@ async function alinearDetallesInforme(
 
   for (const corte of fechasCerradas) {
     const libros = await saldosAlCierre(sb, ids, corte, cierres);
-    const estadoCorte = new Map<
-      string,
-      "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO"
-    >();
+    const estadoCorte = new Map<string, "" | "NO PAGO" | "IMPRODUCTIVO">();
     for (const c of carros) {
       const key = claveCarro(c.empresa, c.numero);
       const filaDia = filas.find((f) => f.fecha === corte && claveCarro(f.empresa, f.carro) === key);
