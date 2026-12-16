@@ -226,12 +226,13 @@ function condicionDe(etiqueta: string | null | undefined, estado: string | null 
   if (e === "MECANICA" || e === "COLISION" || e === "GRUA") return "MECANICA";
   if (e === "X ENTREGAR") return "X ENTREGAR";
   if (e === "ALISTAMIENTO") return "ALISTAMIENTO";
-  if (e === "ALMACENAMIENTO" || e === "OTROS") return "ALMACENAMIENTO";
+  if (e === "ALMACENAMIENTO" || e === "OTROS" || e === "IMPRODUCTIVO") return "ALMACENAMIENTO";
   const est = (estado ?? "").toLowerCase();
   if (est === "chapisteria") return "CHAPISTERIA";
   if (est === "mantenimiento" || est === "mecanica" || est === "colision" || est === "grua") return "MECANICA";
   if (est === "por_entregar") return "X ENTREGAR";
-  if (est === "improductivo") return "ALMACENAMIENTO";
+  if (est === "improductivo" || est === "almacenamiento") return "ALMACENAMIENTO";
+  if (est === "alistamiento") return "ALISTAMIENTO";
   return null;
 }
 

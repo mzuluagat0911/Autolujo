@@ -494,8 +494,9 @@ async function alinearDetalleHoyConExtracto(
     const key = `${f.empresa}|${f.carro.trim()}`;
     const estado = estadoHoy.get(key);
     if (!estado) continue;
-    const pagoLetra = f.pagos.Cuota > 0.009;
-    if (pagoLetra) {
+    // Cualquier abono del día (como INFORME NOCHE) saca de NO PAGO / ADELANTADO.
+    const abono = f.general + f.efect > 0.009 || f.pagos.Cuota > 0.009;
+    if (abono) {
       f.detalle = "";
       continue;
     }

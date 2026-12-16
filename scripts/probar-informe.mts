@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import {
   conceptoDeAsignacion,
   conceptoDeCargo,
+  detalleInforme,
   deudaDeCarro,
   fechaInformeCartera,
   filasDelInforme,
@@ -190,6 +191,23 @@ const pagoAdelanto: PagoInforme = {
 const diasAdelanto = filasDelInforme([adelantado], letrasAdelanto, [pagoAdelanto], "2026-10-01", "2026-10-04");
 assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["", "ADELANTADO", "AL DIA", "NO PAGO"]);
 
+// Crédito parcial (< 1 letra): no es ADELANTADO. Cubrió el día → AL DIA; después NO PAGO.
+const pagoParcial: PagoInforme = {
+  ...pagoAdelanto,
+  monto: 75,
+  asignaciones: [{ tipo: "cuenta_diaria", aplicado: 75 }],
+};
+const diasParcial = filasDelInforme([adelantado], letrasAdelanto, [pagoParcial], "2026-10-01", "2026-10-04");
+assert.deepEqual(diasParcial.map((f) => f.detalle), ["", "AL DIA", "NO PAGO", "NO PAGO"]);
+
+// Sin abono y con letra pendiente → NO PAGO (no inventar ADELANTADO por saldo -0.01).
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -0.01), "AL DIA");
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -30), "ADELANTADO");
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30), "NO PAGO");
+
+// Abono a mantenimiento ese día: no es NO PAGO (misma regla que noche).
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30, null, null, 20), "");
+
 const enTaller: CarroInforme = {
   ...adelantado,
   id: "c3",
@@ -208,6 +226,25 @@ const diasTaller = filasDelInforme(
   "2026-10-04",
 );
 assert.deepEqual(diasTaller.map((f) => f.detalle), ["", "CHAPISTERIA", "CHAPISTERIA", "CHAPISTERIA"]);
+
+const improductivo: CarroInforme = {
+  ...adelantado,
+  id: "c3b",
+  estadoVehiculo: "improductivo",
+  tramos: tramosDeEventos(
+    [{ fecha: "2026-10-02", detalle: "inactivo:2026-10-02", created_at: "2026-10-02T12:00:00Z" }],
+    "improductivo",
+    "c3b",
+  ),
+};
+const diasImpro = filasDelInforme(
+  [improductivo],
+  letrasAdelanto.map((c) => ({ ...c, contratoId: "c3b" })),
+  [],
+  "2026-10-01",
+  "2026-10-04",
+);
+assert.deepEqual(diasImpro.map((f) => f.detalle), ["NO PAGO", "IMPRODUCTIVO", "IMPRODUCTIVO", "IMPRODUCTIVO"]);
 
 const porEntregar: CarroInforme = {
   id: "c4",
