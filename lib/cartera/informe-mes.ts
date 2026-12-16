@@ -611,31 +611,15 @@ export function aplicarDetalleExtracto(
 }
 
 /**
- * El extracto dice que el carro está al día o adelantado.
- * Esos no van en NO PAGOS.
- * Si después de ese día abonaron (o pagaron hoy y ese pago no está en la hoja),
- * ese día sí debían: el NO PAGO se queda.
+ * El panel dice al día, adelantado o nada que cobrar.
+ * Esos no llevan NO PAGO, aunque hayan abonado un día después.
+ * Quien el panel no marca al día se queda NO PAGO.
  */
-export function sacarAlDiaDeNoPagos(
-  filas: FilaInforme[],
-  alDia: ReadonlySet<string>,
-  pagaronHoy: ReadonlySet<string> = new Set(),
-  hoy: string | null = null,
-): void {
-  const abonos = new Map<string, string[]>();
-  for (const f of filas) {
-    if (f.general + f.efect <= 0.009 && f.pagos.Cuota <= 0.009) continue;
-    const key = `${f.empresa}|${f.carro.trim()}`;
-    const lista = abonos.get(key) ?? [];
-    lista.push(f.fecha);
-    abonos.set(key, lista);
-  }
+export function sacarAlDiaDeNoPagos(filas: FilaInforme[], alDia: ReadonlySet<string>): void {
   for (const f of filas) {
     if (f.detalle !== "NO PAGO") continue;
     const key = `${f.empresa}|${f.carro.trim()}`;
     if (!alDia.has(key)) continue;
-    if ((abonos.get(key) ?? []).some((d) => d > f.fecha)) continue;
-    if (hoy && f.fecha < hoy && pagaronHoy.has(key)) continue;
     f.detalle = "";
   }
 }
