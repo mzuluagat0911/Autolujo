@@ -4,6 +4,7 @@ import {
   aplicarDetalleExtracto,
   conceptoDeAsignacion,
   conceptoDeCargo,
+  detalleDesdeExtracto,
   detalleInforme,
   deudaDeCarro,
   fechaInformeCartera,
@@ -342,11 +343,41 @@ const filasExtracto: FilaInforme[] = [
 aplicarDetalleExtracto(
   filasExtracto,
   new Map([
-    ["AUTOLUJO|78", "AL DIA"],
+    ["AUTOLUJO|78", "ADELANTADO"],
     ["KW|130", "NO PAGO"],
   ]),
 );
-assert.equal(filasExtracto[0].detalle, "AL DIA");
+assert.equal(filasExtracto[0].detalle, "ADELANTADO");
 assert.equal(filasExtracto[1].detalle, "NO PAGO");
+
+// Panel: totalCobrarHoy $0 = AL DIA aunque cuenta libro diga otra cosa.
+assert.equal(
+  detalleDesdeExtracto({ diasAdelantados: 0, totalCobrarHoy: 0, cuenta: 90 }),
+  "AL DIA",
+);
+assert.equal(
+  detalleDesdeExtracto({ diasAdelantados: 2, totalCobrarHoy: 0 }),
+  "ADELANTADO",
+);
+assert.equal(
+  detalleDesdeExtracto({ diasAdelantados: 0, totalCobrarHoy: 30 }),
+  "NO PAGO",
+);
+assert.equal(detalleDesdeExtracto({ inactivo: true, totalCobrarHoy: 30 }), "IMPRODUCTIVO");
+
+// Improductivo sin evento de inactivo: igual sale IMPRODUCTIVO (no NO PAGO).
+const sinEventoImpro: CarroInforme = {
+  id: "c109",
+  numero: "109",
+  empresa: "KW",
+  conductor: "R",
+  desdeContrato: "2026-01-01",
+  estadoVehiculo: "improductivo",
+  tramos: tramosDeEventos([], "improductivo", "c109"),
+};
+assert.equal(
+  detalleInforme(sinEventoImpro, "2026-12-14", 27, 0, 27),
+  "IMPRODUCTIVO",
+);
 
 console.log("Informe mensual: pestañas, pago, deuda y detalle OK");

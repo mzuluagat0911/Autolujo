@@ -10,8 +10,8 @@ import {
   filasDeIngresos,
   filasDePagosExClientes,
   aplicarDetalleExtracto,
+  detalleDesdeExtracto,
   filasDelInforme,
-  letraCubiertaEnExtracto,
   metaDelInforme,
   tramosDeEventos,
   unirIngresos,
@@ -473,25 +473,28 @@ async function alinearDetalleConExtracto(
   if (!hayFilaAlinear) return cuotaExtracto;
 
   const panel = await estadosCuentaPanelVivo();
-  const estadoExtracto = new Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO">();
+  const estadoExtracto = new Map<
+    string,
+    "ADELANTADO" | "AL DIA" | "NO PAGO" | "IMPRODUCTIVO"
+  >();
   for (const e of panel) {
     const emp = empresaInforme(e.empresa);
     const carro = String(e.vehiculoNumero ?? "").trim();
     if (!emp || !carro) continue;
     const key = `${emp}|${carro}`;
-    const adelantado = (Number(e.diasAdelantados) || 0) >= 1;
-    estadoExtracto.set(
-      key,
-      adelantado ? "ADELANTADO" : letraCubiertaEnExtracto(e) ? "AL DIA" : "NO PAGO",
-    );
+    const det = detalleDesdeExtracto(e);
+    estadoExtracto.set(key, det);
     if (hoy >= desde && hoy <= hasta) {
-      if (adelantado) {
+      if (det === "ADELANTADO" || det === "AL DIA" || det === "IMPRODUCTIVO") {
         cuotaExtracto.set(key, 0);
       } else {
         const deLinea = (e.lineasCobro ?? [])
           .filter((l) => !l.aviso && l.etiqueta === "cuenta")
           .reduce((s, l) => s + (Number(l.monto) || 0), 0);
-        const cuenta = deLinea > 0.009 ? deLinea : Math.max(Number(e.cuenta) || 0, 0);
+        const cuenta =
+          deLinea > 0.009
+            ? deLinea
+            : Math.max(Number(e.totalCobrarHoy) || Number(e.cuenta) || 0, 0);
         cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
       }
     }
