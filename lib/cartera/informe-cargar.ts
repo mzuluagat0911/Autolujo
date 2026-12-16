@@ -9,6 +9,7 @@ import {
   fechaInformeCartera,
   filasDeIngresos,
   filasDePagosExClientes,
+  aplicarDetalleExtracto,
   filasDelInforme,
   letraCubiertaEnExtracto,
   metaDelInforme,
@@ -437,7 +438,7 @@ export async function datosInforme(
     desde,
     hasta,
   );
-  const cuotaExtracto = await alinearDetalleHoyConExtracto(filas, desde, hasta);
+  const cuotaExtracto = await alinearDetalleConExtracto(filas, desde, hasta);
   const ingresos = await ingresosEmpresa(desde, hasta);
   const conIngreso = unirIngresos(filas, [...filasExClientes, ...filasDeIngresos(ingresos.filas)]);
   const flota = new Set(conIngreso.filter((f) => f.carro.trim()).map((f) => `${f.empresa}|${f.carro}`)).size;
@@ -449,61 +450,54 @@ export async function datosInforme(
 }
 
 /**
- * Hoy: AL DÍA / NO PAGO siguen el extracto (adelantado o sin cuenta por cobrar),
- * no el saldo libro de cuota. Así no marcan NO PAGO a quien ya está al día.
- * También devuelve el mapa de cuota viva del extracto ("empresa|carro" -> monto)
- * para la pestaña EXTRACTO_CARRO cuando el informe llega hasta hoy.
+ * DETALLES AL DÍA / ADELANTADO / NO PAGO siguen el extracto (estado de cuenta),
+ * no el saldo libro de la columna Cuota — ese libro se invierte en varios carros
+ * (p. ej. 78/82/G16 vs 130/150/207). Cualquier abono del día deja detalle vacío.
+ * Taller / improductivo no se tocan.
+ *
+ * El mapa de cuota viva del extracto ("empresa|carro" -> monto) solo se llena
+ * cuando el informe incluye hoy (pestaña EXTRACTO_CARRO).
  */
-async function alinearDetalleHoyConExtracto(
+async function alinearDetalleConExtracto(
   filas: FilaInforme[],
   desde: string,
   hasta: string,
 ): Promise<Map<string, number>> {
   const cuotaExtracto = new Map<string, number>();
   const hoy = hoyPanama();
-  if (hoy < desde || hoy > hasta) return cuotaExtracto;
-  if (!filas.some((f) => f.fecha === hoy)) return cuotaExtracto;
+  const hayFilaAlinear = filas.some(
+    (f) =>
+      f.letra > 0.009 &&
+      (!f.detalle || f.detalle === "NO PAGO" || f.detalle === "AL DIA" || f.detalle === "ADELANTADO"),
+  );
+  if (!hayFilaAlinear) return cuotaExtracto;
 
   const panel = await estadosCuentaPanelVivo();
-
-  const estadoHoy = new Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO">();
+  const estadoExtracto = new Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO">();
   for (const e of panel) {
     const emp = empresaInforme(e.empresa);
     const carro = String(e.vehiculoNumero ?? "").trim();
     if (!emp || !carro) continue;
     const key = `${emp}|${carro}`;
     const adelantado = (Number(e.diasAdelantados) || 0) >= 1;
-    estadoHoy.set(
+    estadoExtracto.set(
       key,
       adelantado ? "ADELANTADO" : letraCubiertaEnExtracto(e) ? "AL DIA" : "NO PAGO",
     );
-    if (adelantado) {
-      cuotaExtracto.set(key, 0);
-    } else {
-      const deLinea = (e.lineasCobro ?? [])
-        .filter((l) => !l.aviso && l.etiqueta === "cuenta")
-        .reduce((s, l) => s + (Number(l.monto) || 0), 0);
-      const cuenta = deLinea > 0.009 ? deLinea : Math.max(Number(e.cuenta) || 0, 0);
-      cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
+    if (hoy >= desde && hoy <= hasta) {
+      if (adelantado) {
+        cuotaExtracto.set(key, 0);
+      } else {
+        const deLinea = (e.lineasCobro ?? [])
+          .filter((l) => !l.aviso && l.etiqueta === "cuenta")
+          .reduce((s, l) => s + (Number(l.monto) || 0), 0);
+        const cuenta = deLinea > 0.009 ? deLinea : Math.max(Number(e.cuenta) || 0, 0);
+        cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
+      }
     }
   }
 
-  for (const f of filas) {
-    if (f.fecha !== hoy) continue;
-    if (f.detalle && f.detalle !== "NO PAGO" && f.detalle !== "AL DIA" && f.detalle !== "ADELANTADO") continue;
-    const key = `${f.empresa}|${f.carro.trim()}`;
-    const estado = estadoHoy.get(key);
-    if (!estado) continue;
-    // Cualquier abono del día (como INFORME NOCHE) saca de NO PAGO / ADELANTADO.
-    const abono = f.general + f.efect > 0.009 || f.pagos.Cuota > 0.009;
-    if (abono) {
-      f.detalle = "";
-      continue;
-    }
-    if (f.letra > 0.009) {
-      f.detalle = estado;
-    }
-  }
+  aplicarDetalleExtracto(filas, estadoExtracto);
   return cuotaExtracto;
 }
 

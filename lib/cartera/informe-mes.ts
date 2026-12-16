@@ -454,13 +454,11 @@ export function diasCreditoTrasLetra(saldoCuota: number, letra: number): number 
 }
 
 /**
- * Detalle del día (informe diario), alineado al extracto / INFORME NOCHE:
- * - Día contable: 12:00 → 11:59 del día siguiente (fechaInformeCartera).
- * - Si ese día hubo cualquier abono (letra, domingo, acuerdo, etc.) no es NO PAGO.
- * - ADELANTADO: ≥1 cuota por delante tras la letra del día (como el extracto).
- * - AL DIA: letra cubierta sin día extra a favor.
- * - NO PAGO: debía letra y ese día no entró ningún abono.
- * - Para el día de hoy, `cubiertaExtracto` / `adelantadoExtracto` (panel) mandan.
+ * Detalle del día (fallback libro). En producción `alinearDetalleConExtracto`
+ * pisa AL DÍA / ADELANTADO / NO PAGO con el estado de cuenta.
+ * - Si ese día hubo cualquier abono → vacío.
+ * - ADELANTADO (libro): ≥1 letra de crédito tras la del día.
+ * - `cubiertaExtracto` / `adelantadoExtracto` mandan si vienen del panel.
  */
 export function detalleInforme(
   carro: CarroInforme,
@@ -497,6 +495,32 @@ export function detalleInforme(
     return est;
   }
   return "";
+}
+
+/**
+ * Pisa DETALLES con el extracto (estado de cuenta).
+ * Abono del día → vacío. Taller/improductivo no se tocan.
+ */
+export function aplicarDetalleExtracto(
+  filas: FilaInforme[],
+  estadoExtracto: Map<string, "ADELANTADO" | "AL DIA" | "NO PAGO">,
+): void {
+  for (const f of filas) {
+    if (f.detalle && f.detalle !== "NO PAGO" && f.detalle !== "AL DIA" && f.detalle !== "ADELANTADO") {
+      continue;
+    }
+    const key = `${f.empresa}|${f.carro.trim()}`;
+    const estado = estadoExtracto.get(key);
+    if (!estado) continue;
+    const abono = f.general + f.efect > 0.009 || f.pagos.Cuota > 0.009;
+    if (abono) {
+      f.detalle = "";
+      continue;
+    }
+    if (f.letra > 0.009) {
+      f.detalle = estado;
+    }
+  }
 }
 
 function cmpCarro(a: FilaInforme, b: FilaInforme): number {

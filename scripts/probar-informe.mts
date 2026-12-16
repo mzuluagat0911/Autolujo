@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import {
+  aplicarDetalleExtracto,
   conceptoDeAsignacion,
   conceptoDeCargo,
   detalleInforme,
@@ -8,6 +9,7 @@ import {
   fechaInformeCartera,
   filasDelInforme,
   metaDelInforme,
+  montosVacios,
   pagoDe,
   partirPago,
   totalDeudaDe,
@@ -16,6 +18,7 @@ import {
   filasDeIngresos,
   type CargoInforme,
   type CarroInforme,
+  type FilaInforme,
   type PagoInforme,
 } from "../lib/cartera/informe-mes.ts";
 import { libroInforme } from "../lib/cartera/informe-xlsx.ts";
@@ -319,5 +322,31 @@ assert.equal(fechaInformeCartera("2026-12-01T23:02:00Z", "2026-12-01", "KOWUA", 
 assert.equal(fechaInformeCartera("2026-12-01T23:03:00Z", "2026-12-01", "KOWUA", cierresNov), "2026-12-01");
 assert.equal(fechaInformeCartera("2026-12-01T23:09:00Z", "2026-12-01", "AUTOLUJO", cierresNov), "2026-11-30");
 assert.equal(fechaInformeCartera("2026-12-01T23:10:00Z", "2026-12-01", "AUTOLUJO", cierresNov), "2026-12-01");
+
+// Extracto (estado de cuenta) manda sobre el libro de cuota invertido.
+const baseFila = {
+  fecha: "2026-12-14",
+  horasPago: [] as string[],
+  fechasReales: [] as string[],
+  conductor: "X",
+  letra: 30,
+  general: 0,
+  efect: 0,
+  pagos: montosVacios(),
+  deudas: montosVacios(),
+};
+const filasExtracto: FilaInforme[] = [
+  { ...baseFila, carro: "78", empresa: "AUTOLUJO", detalle: "NO PAGO" },
+  { ...baseFila, carro: "130", empresa: "KW", detalle: "ADELANTADO" },
+];
+aplicarDetalleExtracto(
+  filasExtracto,
+  new Map([
+    ["AUTOLUJO|78", "AL DIA"],
+    ["KW|130", "NO PAGO"],
+  ]),
+);
+assert.equal(filasExtracto[0].detalle, "AL DIA");
+assert.equal(filasExtracto[1].detalle, "NO PAGO");
 
 console.log("Informe mensual: pestañas, pago, deuda y detalle OK");
