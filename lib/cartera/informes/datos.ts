@@ -817,12 +817,13 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   const meta100 = metaRow?.meta100 ?? null;
 
   // —— Informe noche (corte = hasta) ——
-  // Misma regla que NO PAGOS:
-  // AL DÍA = abonó algo en esa fecha (letra, domingo, acuerdo o lo que sea,
-  //   aunque fuera antes de las 12:00 y aunque siga debiendo),
-  //   o al cierre de ese día la letra ya estaba en $0 / adelantada.
+  // Misma regla que NO PAGOS del diario:
+  // Ventana 12:00 del día anterior → 11:59 del día del corte.
+  // AL DÍA = abonó algo en esa ventana (cualquier concepto), o al cierre
+  //   la letra ya estaba en $0 / adelantada (“nada que cobrar”).
   //   Si el corte es hoy, manda el extracto.
-  // NO PAGO = al cierre debía y ese día no entró ningún abono.
+  // NO PAGO = no abonó nada en la ventana y al cierre debía.
+  // IMPRODUCTIVOS = mecánica, chapistería, por entregar, etc.
   const nocheEmp: ("AL" | "KW" | "GOLD")[] = ["AL", "KW", "GOLD"];
   const noPagoN: Record<string, BloqueNoche> = Object.fromEntries(
     nocheEmp.map((e) => [e, { empresa: e, cantidad: 0, valor: 0 }]),
