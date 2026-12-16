@@ -600,15 +600,39 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   }
 
   // —— No pagos (corte = hasta) ——
+  // Misma regla que INFORME NOCHE / manual: solo letra descubierta y sin abono
+  // ese día. Acuerdos o multas viejas no meten al carro si la letra ya estaba en $0.
+  // Taller / improductivo del día del corte (tramos) tampoco entra.
+  const fueraProdEnCorte = new Set<string>();
+  for (const v of vehs) {
+    const contratos = v.contratos ?? [];
+    const activoImpro = contratos.find((c) => c.estado === "activo");
+    const elegidoImpro =
+      activoImpro ??
+      [...contratos].sort((a, b) =>
+        String(b.fecha_inicio ?? "").localeCompare(String(a.fecha_inicio ?? "")),
+      )[0];
+    if (!elegidoImpro) continue;
+    const tramos = tramosDeEventos(porVeh.get(v.id) ?? [], v.estado, elegidoImpro.id);
+    const tramo = tramos.find((t) => t.desde <= hasta && (!t.hasta || t.hasta > hasta));
+    const cond = tramo
+      ? condicionDe(tramo.etiqueta, null)
+      : condicionDe(null, v.estado);
+    if (cond) fueraProdEnCorte.add(v.id);
+  }
+
   const activos = await paginas<{
     id: string;
     letra_diaria: number | null;
     cliente: { nombre: string } | { nombre: string }[] | null;
-    vehiculo: { numero: string; estado: string } | { numero: string; estado: string }[] | null;
+    vehiculo:
+      | { id: string; numero: string; estado: string }
+      | { id: string; numero: string; estado: string }[]
+      | null;
   }>((a, b) =>
     sb
       .from("contratos")
-      .select("id, letra_diaria, cliente:clientes(nombre), vehiculo:vehiculos(numero, estado)")
+      .select("id, letra_diaria, cliente:clientes(nombre), vehiculo:vehiculos(id, numero, estado)")
       .eq("estado", "activo")
       .range(a, b),
   );
@@ -734,14 +758,22 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   for (const c of activos) {
     const veh = uno(c.vehiculo);
     if (!veh || veh.estado !== "activo") continue;
+    if (fueraProdEnCorte.has(veh.id)) continue;
+    if (condicionDe(null, veh.estado)) continue;
     if (pagoEnCorte.has(c.id)) continue;
     if (letraPorCobrarHoy.has(c.id) && letraPorCobrarHoy.get(c.id)! <= 0.009) continue;
     const saldo = saldoMap.get(c.id) ?? 0;
     const acuerdos = acuerdoMap.get(c.id) ?? 0;
     const otras = multaMap.get(c.id) ?? 0;
-    // Deuda de cuota al cierre de `hasta` (saldo de ese día menos acuerdos abiertos).
-    const deudaCuota = r2(Math.max(saldo - acuerdos, 0));
-    if (deudaCuota <= 0.009 && acuerdos <= 0.009 && otras <= 0.009) continue;
+    // Letra al cierre de `hasta` (saldo de ese día menos acuerdos abiertos).
+    // Si la letra ya estaba en $0 / adelantada, no es NO PAGO aunque haya acuerdo o multa.
+    let deudaCuota: number;
+    if (letraPorCobrarHoy.has(c.id)) {
+      deudaCuota = letraPorCobrarHoy.get(c.id)!;
+    } else {
+      deudaCuota = r2(Math.max(saldo - acuerdos, 0));
+    }
+    if (deudaCuota <= 0.009) continue;
     noPagos.push({
       carro: String(veh.numero ?? "").trim() || "—",
       cliente: String(uno(c.cliente)?.nombre ?? "").trim() || "—",
