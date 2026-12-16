@@ -353,6 +353,9 @@ export function AgendaVista({
                 </option>
               ))}
             </select>
+            <span className="text-xs text-muted">
+              Incluye improductivos y sin cliente (se cita el carro; no se manda WhatsApp).
+            </span>
           </label>
           <Select
             label="Tipo"

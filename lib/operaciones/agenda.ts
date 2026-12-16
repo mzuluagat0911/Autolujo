@@ -161,45 +161,96 @@ export async function notasDeCita(citaId: string): Promise<NotaCitaTaller[]> {
   });
 }
 
+/** Estados de flota que siguen yendo al taller aunque no tengan arrendatario. */
+const ETIQUETA_SIN_CLIENTE: Record<string, string> = {
+  improductivo: "improductivo",
+  alistamiento: "alistamiento",
+  almacenamiento: "almacenamiento",
+  chapisteria: "chapistería",
+  mantenimiento: "mantenimiento",
+  mecanica: "mecánica",
+  colision: "colisión",
+  grua: "grúa",
+  por_entregar: "por entregar",
+};
+
+/**
+ * Carros para Nueva cita: toda la flota útil (no entregado/pagado/PT/terminación).
+ * Con contrato activo → nombre del cliente. Sin cliente → marca el estado
+ * (improductivo, alistamiento, etc.) para que Néstor cite el carro sin WhatsApp.
+ */
 export async function carrosParaAgenda(): Promise<CarroAgenda[]> {
   const sb = createServerSupabase();
-  const { data } = await sb
-    .from("contratos")
-    .select("cliente_id, vehiculo_id, cliente:clientes(nombre), vehiculo:vehiculos(id, numero, empresa:empresas(codigo))")
-    .eq("estado", "activo")
-    .limit(500);
-  const rows = (data ?? []) as unknown as {
-    cliente_id: string;
-    vehiculo_id: string;
-    cliente: { nombre: string } | { nombre: string }[] | null;
-    vehiculo:
-      | {
-          id: string;
-          numero: string;
-          empresa: { codigo: string } | { codigo: string }[] | null;
-        }
-      | {
-          id: string;
-          numero: string;
-          empresa: { codigo: string } | { codigo: string }[] | null;
-        }[]
-      | null;
-  }[];
-  const ids = rows.map((r) => r.vehiculo_id).filter(Boolean);
+  const { fueraDeFlota } = await import("@/lib/cartera/pausa-productiva");
+
+  type VehRow = {
+    id: string;
+    numero: string;
+    estado: string;
+    empresa: { codigo: string } | { codigo: string }[] | null;
+  };
+  const vehiculos: VehRow[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const pagina = await sb
+      .from("vehiculos")
+      .select("id, numero, estado, empresa:empresas(codigo)")
+      .order("numero")
+      .range(from, from + 999);
+    if (pagina.error) break;
+    const chunk = (pagina.data ?? []) as unknown as VehRow[];
+    vehiculos.push(...chunk);
+    if (chunk.length < 1000) break;
+  }
+
+  const enFlota = vehiculos.filter((v) => !fueraDeFlota(v.estado));
+  const ids = enFlota.map((v) => v.id);
+  const porContrato = new Map<string, { clienteId: string; nombre: string | null }>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const lote = ids.slice(i, i + 200);
+    if (lote.length === 0) continue;
+    const { data } = await sb
+      .from("contratos")
+      .select("vehiculo_id, cliente_id, cliente:clientes(nombre)")
+      .in("vehiculo_id", lote)
+      .eq("estado", "activo");
+    for (const r of (data ?? []) as unknown as {
+      vehiculo_id: string;
+      cliente_id: string;
+      cliente: { nombre: string } | { nombre: string }[] | null;
+    }[]) {
+      if (porContrato.has(r.vehiculo_id)) continue;
+      const cli = uno(r.cliente);
+      porContrato.set(r.vehiculo_id, {
+        clienteId: r.cliente_id,
+        nombre: cli?.nombre ?? null,
+      });
+    }
+  }
+
   const { sedesEntregaDe } = await import("./sede-entrega");
   const sedes = await sedesEntregaDe(ids);
   const out: CarroAgenda[] = [];
-  for (const r of rows) {
-    const veh = uno(r.vehiculo);
-    if (!veh) continue;
+  for (const veh of enFlota) {
     const empRaw = veh.empresa;
     const emp = Array.isArray(empRaw) ? empRaw[0]?.codigo ?? null : empRaw?.codigo ?? null;
-    const cli = uno(r.cliente);
+    const carro = etiquetaCarroUi(emp, veh.numero);
+    const activo = porContrato.get(veh.id);
+    if (activo) {
+      out.push({
+        vehiculoId: veh.id,
+        label: `${carro}${activo.nombre ? ` · ${activo.nombre}` : ""}`,
+        clienteId: activo.clienteId,
+        clienteNombre: activo.nombre,
+        sede: sedes.get(veh.id) ?? null,
+      });
+      continue;
+    }
+    const marca = ETIQUETA_SIN_CLIENTE[veh.estado] ?? "sin cliente";
     out.push({
       vehiculoId: veh.id,
-      label: `${etiquetaCarroUi(emp, veh.numero)}${cli?.nombre ? ` · ${cli.nombre}` : ""}`,
-      clienteId: r.cliente_id ?? null,
-      clienteNombre: cli?.nombre ?? null,
+      label: `${carro} · ${marca}`,
+      clienteId: null,
+      clienteNombre: null,
       sede: sedes.get(veh.id) ?? null,
     });
   }
