@@ -35,37 +35,80 @@ function uno<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? v[0] ?? null : v;
 }
 
+/** Misma idea que la agenda: flota sin cliente sigue pudiendo alistarse. */
+const ETIQUETA_SIN_CLIENTE: Record<string, string> = {
+  improductivo: "improductivo",
+  alistamiento: "alistamiento",
+  almacenamiento: "almacenamiento",
+  chapisteria: "chapistería",
+  mantenimiento: "mantenimiento",
+  mecanica: "mecánica",
+  colision: "colisión",
+  grua: "grúa",
+  por_entregar: "por entregar",
+};
+
+/**
+ * Carros para Revisión y alistamiento: flota útil (no entregado/pagado/PT/terminación).
+ * Con contrato activo → conductor. Sin cliente (improductivo, taller, etc.) → marca del estado.
+ */
 export async function carrosParaAlistamiento(): Promise<CarroAlistamiento[]> {
   const sb = createServerSupabase();
-  const { data } = await sb
-    .from("contratos")
-    .select(
-      "cliente:clientes(nombre), vehiculo:vehiculos(id, numero, placa, modelo, empresa:empresas(codigo))",
-    )
-    .eq("estado", "activo")
-    .limit(500);
+  const { fueraDeFlota } = await import("@/lib/cartera/pausa-productiva");
+
+  type VehRow = {
+    id: string;
+    numero: string;
+    placa: string | null;
+    modelo: string | null;
+    estado: string;
+    empresa: { codigo: string } | { codigo: string }[] | null;
+  };
+  const vehiculos: VehRow[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const pagina = await sb
+      .from("vehiculos")
+      .select("id, numero, placa, modelo, estado, empresa:empresas(codigo)")
+      .order("numero")
+      .range(from, from + 999);
+    if (pagina.error) break;
+    const chunk = (pagina.data ?? []) as unknown as VehRow[];
+    vehiculos.push(...chunk);
+    if (chunk.length < 1000) break;
+  }
+
+  const enFlota = vehiculos.filter((v) => !fueraDeFlota(v.estado));
+  const ids = enFlota.map((v) => v.id);
+  const porContrato = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const lote = ids.slice(i, i + 200);
+    if (!lote.length) continue;
+    const { data } = await sb
+      .from("contratos")
+      .select("vehiculo_id, cliente:clientes(nombre)")
+      .in("vehiculo_id", lote)
+      .eq("estado", "activo");
+    for (const r of (data ?? []) as unknown as {
+      vehiculo_id: string;
+      cliente: { nombre: string } | { nombre: string }[] | null;
+    }[]) {
+      if (porContrato.has(r.vehiculo_id)) continue;
+      porContrato.set(r.vehiculo_id, (uno(r.cliente)?.nombre ?? "").trim());
+    }
+  }
+
   const out: CarroAlistamiento[] = [];
-  for (const row of (data ?? []) as unknown as {
-    cliente: { nombre: string } | { nombre: string }[] | null;
-    vehiculo:
-      | {
-          id: string;
-          numero: string;
-          placa: string | null;
-          modelo: string | null;
-          empresa: { codigo: string } | { codigo: string }[] | null;
-        }
-      | null;
-  }[]) {
-    const veh = uno(row.vehiculo);
-    if (!veh) continue;
+  for (const veh of enFlota) {
     const emp = uno(veh.empresa);
+    const carro = etiquetaCarroUi(emp?.codigo, veh.numero);
+    const cliente = porContrato.get(veh.id);
+    const marca = !cliente ? ETIQUETA_SIN_CLIENTE[veh.estado] ?? "sin cliente" : null;
     out.push({
       id: veh.id,
-      etiqueta: etiquetaCarroUi(emp?.codigo, veh.numero),
+      etiqueta: marca ? `${carro} · ${marca}` : carro,
       placa: (veh.placa ?? "").trim(),
       modelo: (veh.modelo ?? "").trim(),
-      conductor: (uno(row.cliente)?.nombre ?? "").trim(),
+      conductor: cliente || marca || "",
     });
   }
   out.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es", { numeric: true }));
