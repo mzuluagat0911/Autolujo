@@ -408,7 +408,7 @@ assert.equal(detalleDesdeSaldoCierre(30, 30, 0), "NO PAGO");
 assert.equal(detalleDesdeSaldoCierre(30, 30, 100), "");
 assert.equal(detalleDesdeSaldoCierre(60, 30, 20), "NO PAGO");
 
-// Al día en el extracto no se queda en NO PAGOS. Si pagó después, ese día sí debía.
+// Al día en el panel no se queda en NO PAGOS, aunque haya un abono al día siguiente.
 const filaNoPago = (
   carro: string,
   fecha: string,
@@ -429,17 +429,14 @@ const alDiaCerrados = [
   filaNoPago("62", "2026-12-15", "NO PAGO"),
   filaNoPago("62", "2026-12-16", "NO PAGO", 30),
 ];
-sacarAlDiaDeNoPagos(alDiaCerrados, new Set(["AUTOLUJO|20", "AUTOLUJO|62"]), new Set(), "2026-12-16");
+sacarAlDiaDeNoPagos(alDiaCerrados, new Set(["AUTOLUJO|20", "AUTOLUJO|62"]));
 assert.equal(alDiaCerrados[0].detalle, "");
 assert.equal(alDiaCerrados[1].detalle, "NO PAGO");
 assert.equal(alDiaCerrados[2].detalle, "");
-assert.equal(alDiaCerrados[3].detalle, "NO PAGO");
+assert.equal(alDiaCerrados[3].detalle, "");
 assert.equal(alDiaCerrados[4].detalle, "");
-const pagoHoyFuera = [filaNoPago("82", "2026-12-15", "NO PAGO")];
-sacarAlDiaDeNoPagos(pagoHoyFuera, new Set(["AUTOLUJO|82"]), new Set(["AUTOLUJO|82"]), "2026-12-16");
-assert.equal(pagoHoyFuera[0].detalle, "NO PAGO");
 const yaAlDia = [filaNoPago("322", "2026-12-15", "NO PAGO")];
-sacarAlDiaDeNoPagos(yaAlDia, new Set(["AUTOLUJO|322"]), new Set(), "2026-12-16");
+sacarAlDiaDeNoPagos(yaAlDia, new Set(["AUTOLUJO|322"]));
 assert.equal(yaAlDia[0].detalle, "");
 
 // Improductivo sin evento de inactivo: igual sale IMPRODUCTIVO (no NO PAGO).
