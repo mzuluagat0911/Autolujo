@@ -78,13 +78,16 @@ async function contratosActivos(sb: Sb): Promise<CarroInforme[]> {
   return filas.map(carroDe).filter((c): c is CarroInforme => Boolean(c));
 }
 
-// Improductivo, taller y por entregar. Si el contrato sigue activo ya entra
-// arriba. Si no, se toma el más reciente para que el saldo igual salga.
+// Improductivos del informe: mecánica, chapistería, por entregar,
+// almacenamiento, alistamiento, colisión (y grúa / improductivo genérico).
 const ESTADOS_IMPRODUCTIVOS = [
   "improductivo",
   "por_entregar",
   "chapisteria",
   "mantenimiento",
+  "mecanica",
+  "colision",
+  "grua",
   "alistamiento",
   "almacenamiento",
 ] as const;
@@ -551,11 +554,11 @@ async function saldosAlCierre(
 }
 
 /**
- * DETALLES:
- * - Día de hoy → extracto vivo.
- * - Día cerrado → saldo al corte.
- * - Al día / adelantado → vacío. Solo NO PAGO si debía y no abonó.
- * Improductivo/taller (tramos) no se pisan.
+ * DETALLES (regla de cartera):
+ * - NO PAGO = sin ningún abono en la ventana 12:00→11:59 del día y no al día.
+ * - AL DÍA (adelantado / cubierto / nada cobrar) → celda vacía.
+ * - IMPRODUCTIVO = mecánica, chapistería, por entregar, etc. (tramos).
+ * Hoy: extracto vivo. Día cerrado: saldo al corte + abono de la fila.
  */
 async function alinearDetallesInforme(
   filas: FilaInforme[],

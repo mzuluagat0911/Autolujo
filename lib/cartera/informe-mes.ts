@@ -455,9 +455,18 @@ export function letraCubiertaEnExtracto(e: {
 }
 
 /**
- * Categoría DETALLES según estado de cuenta (panel de hoy).
- * Al día / adelantado → vacío (no se escribe la etiqueta).
- * Solo NO PAGO si debía letra. Improductivo/taller → IMPRODUCTIVO.
+ * Regla de negocio del informe (DETALLES / NO PAGOS):
+ *
+ * 1) NO PAGOS — no abonó NADA (ningún concepto) en la ventana de corte:
+ *    12:00 del día anterior → 11:59 del día del informe
+ *    (misma lógica que `fechaInformeCartera`). Y no está al día.
+ *
+ * 2) AL DÍA — pagó por adelantado / el agente dice adelantado, cubierto
+ *    hasta una fecha, o “nada que cobrar hoy”. En DETALLES la celda queda
+ *    vacía (no se etiqueta NO PAGO).
+ *
+ * 3) IMPRODUCTIVOS — mecánica, chapistería, por entregar, almacenamiento,
+ *    alistamiento, colisión (y tramos de taller). Van con su observación.
  */
 export function detalleDesdeExtracto(e: {
   diasAdelantados?: number | null;
@@ -469,15 +478,16 @@ export function detalleDesdeExtracto(e: {
 }): "" | "NO PAGO" | "IMPRODUCTIVO" {
   if (e.inactivo) return "IMPRODUCTIVO";
   if (e.enTaller) return "IMPRODUCTIVO";
+  // Al día / adelantado / nada que cobrar hoy → no es NO PAGO.
   if ((Number(e.diasAdelantados) || 0) >= 1) return "";
   if (letraCubiertaEnExtracto(e)) return "";
   return "NO PAGO";
 }
 
 /**
- * Día ya cerrado, sin abono:
- * - debe letra (saldo − acuerdos &gt; 0) → NO PAGO
- * - al día o adelantado (letra cubierta / crédito) → vacío
+ * Día cerrado sin abono en la ventana de corte:
+ * - al día (letra cubierta / crédito / acuerdos cubren) → vacío
+ * - si debía → NO PAGO
  */
 export function detalleDesdeSaldoCierre(
   saldo: number,
@@ -503,9 +513,9 @@ export function diasCreditoTrasLetra(saldoCuota: number, letra: number): number 
 
 /**
  * Detalle del día (fallback libro).
- * - Abono del día → vacío.
- * - Al día / adelantado (letra cubierta o crédito) → vacío.
- * - Debe letra y no pagó → NO PAGO.
+ * - Cualquier abono en la ventana de corte (12:00→11:59) → vacío.
+ * - Al día / adelantado → vacío.
+ * - Sin abono y debía → NO PAGO.
  */
 export function detalleInforme(
   carro: CarroInforme,
