@@ -70,7 +70,7 @@ async function contratosActivos(sb: Sb): Promise<CarroInforme[]> {
     sb
       .from("contratos")
       .select(
-        "id, fecha_inicio, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)",
+        "id, fecha_inicio, saldo_inicial, cuota_domingo, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)",
       )
       .eq("estado", "activo")
       .order("id")
@@ -94,7 +94,7 @@ const ESTADOS_IMPRODUCTIVOS = [
 ] as const;
 
 const SEL_CONTRATO =
-  "id, estado, fecha_inicio, vehiculo_id, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)";
+  "id, estado, fecha_inicio, saldo_inicial, cuota_domingo, vehiculo_id, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)";
 
 /** Ids de vehículos en esos estados. Si el enum de prod no tiene un valor
  * (p. ej. colision), lo saca y reintenta — igual que el panel operativo. */
@@ -167,6 +167,8 @@ function carroDe(row: Record<string, unknown>): CarroInforme | null {
     desdeContrato: String(row.fecha_inicio ?? ""),
     vehiculoId: String(veh?.id ?? ""),
     estadoVehiculo: String(veh?.estado ?? ""),
+    saldoInicial: Number(row.saldo_inicial) || 0,
+    cuotaDomingo: Number(row.cuota_domingo) || 0,
   };
 }
 
@@ -176,7 +178,7 @@ async function contratosPorId(sb: Sb, ids: string[]): Promise<CarroInforme[]> {
     const lote = ids.slice(i, i + 80);
     const { data, error } = await sb
       .from("contratos")
-      .select("id, fecha_inicio, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)")
+      .select("id, fecha_inicio, saldo_inicial, cuota_domingo, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)")
       .in("id", lote);
     if (error) throw new Error(error.message);
     for (const row of data ?? []) {

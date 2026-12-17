@@ -308,7 +308,8 @@ assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 0, null, null, 30, 
 // Abono a mantenimiento ese día: debe y pagó, celda vacía.
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30, null, null, 20), "");
 
-// Domingo sin pagar: NO PAGO. Pagó la letra y el domingo sigue: vacío. Pagó todo: AL DIA.
+// Letra sin pagar: NO PAGO. Pagó la letra y el domingo de ese jueves es el próximo: AL DIA.
+// Pagó letra y domingo: AL DIA.
 const domingoCargo: CargoInforme = {
   contratoId: "c2",
   fecha: "2026-10-01",
@@ -337,7 +338,7 @@ const pagoYDomingo = filasDelInforme(
   "2026-10-01",
   "2026-10-01",
 );
-assert.equal(pagoYDomingo[0].detalle, "");
+assert.equal(pagoYDomingo[0].detalle, "AL DIA");
 const pagoTodo: PagoInforme = {
   ...pagoAdelanto,
   monto: 40,
@@ -354,6 +355,96 @@ const alDiaConDomingo = filasDelInforme(
   "2026-10-01",
 );
 assert.equal(alDiaConDomingo[0].detalle, "AL DIA");
+
+// Balde de 3 domingos. El del domingo ya se pagó: lo que queda es el próximo, no atraso.
+const conDomingos: CarroInforme = { ...adelantado, id: "cdom", cuotaDomingo: 30 };
+const baldeDomingos: CargoInforme = {
+  contratoId: "cdom",
+  fecha: "2026-12-01",
+  tipo: "otras",
+  concepto: "Domingos (3 × $30)",
+  codigo: "DOMINGOS",
+  monto: 90,
+};
+const pagoTajada: PagoInforme = {
+  contratoId: "cdom",
+  fecha: "2026-12-13",
+  pagadoAt: "2026-12-13T22:32:00.000Z",
+  monto: 30,
+  metodo: "transferencia",
+  notas: null,
+  rubro: null,
+  asignaciones: [{ tipo: "domingo", aplicado: 30 }],
+};
+const proximo = filasDelInforme([conDomingos], [baldeDomingos], [pagoTajada], "2026-12-15", "2026-12-15");
+assert.equal(proximo[0].detalle, "AL DIA");
+
+// La tajada del domingo pasado sigue abierta: eso sí es atraso.
+const domingoVencido = filasDelInforme(
+  [conDomingos],
+  [{ ...baldeDomingos, monto: 30, fecha: "2026-12-13" }],
+  [],
+  "2026-12-15",
+  "2026-12-15",
+);
+assert.equal(domingoVencido[0].detalle, "NO PAGO");
+
+// El saldo inicial a favor no se pierde. 97 de letra contra 326 a favor es adelantado.
+const conInicial: CarroInforme = { ...adelantado, id: "cini", saldoInicial: -326 };
+const letras93: CargoInforme[] = [1, 2, 3].map((d) => ({
+  contratoId: "cini",
+  fecha: `2026-12-1${d}`,
+  tipo: "renta",
+  concepto: "Cuota diaria",
+  codigo: null,
+  monto: 33,
+}));
+const adelantadoReal = filasDelInforme([conInicial], letras93, [], "2026-12-15", "2026-12-15");
+assert.equal(adelantadoReal[0].detalle, "ADELANTADO");
+
+// Crédito de letra que deja la cuenta en cero tapa el ajuste. El mantenimiento no.
+const cubierto: CarroInforme = { ...adelantado, id: "ccub", saldoInicial: -20 };
+const ajuste: CargoInforme = {
+  contratoId: "ccub",
+  fecha: "2026-11-17",
+  tipo: "acuerdo",
+  concepto: "Ajuste cuenta 17 nov",
+  codigo: null,
+  monto: 20,
+};
+const letraCubierta: CargoInforme = {
+  contratoId: "ccub",
+  fecha: "2026-12-15",
+  tipo: "renta",
+  concepto: "Cuota diaria",
+  codigo: null,
+  monto: 30,
+};
+const pagoLetraCubierta: PagoInforme = {
+  contratoId: "ccub",
+  fecha: "2026-12-15",
+  pagadoAt: "2026-12-15T18:00:00.000Z",
+  monto: 30,
+  metodo: "transferencia",
+  notas: null,
+  rubro: null,
+  asignaciones: [{ tipo: "cuenta_diaria", aplicado: 30 }],
+};
+assert.equal(
+  filasDelInforme([cubierto], [ajuste, letraCubierta], [pagoLetraCubierta], "2026-12-15", "2026-12-15")[0].detalle,
+  "AL DIA",
+);
+
+const conMant: CarroInforme = { ...adelantado, id: "cmant", saldoInicial: -133 };
+const mant: CargoInforme = {
+  contratoId: "cmant",
+  fecha: "2026-11-13",
+  tipo: "otras",
+  concepto: "Mantenimiento",
+  codigo: "124",
+  monto: 41.88,
+};
+assert.equal(filasDelInforme([conMant], [mant], [], "2026-12-15", "2026-12-15")[0].detalle, "NO PAGO");
 
 const enTaller: CarroInforme = {
   ...adelantado,
