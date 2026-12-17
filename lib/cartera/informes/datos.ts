@@ -21,6 +21,7 @@ import {
 import { listarCierresMes } from "../cierres-mes";
 import { estadosCuentaPanelVivo } from "../estado-cuenta-cache";
 import { metaCobranzaDeMes } from "../metas-cobranza";
+import { eventosDeMarca } from "../eventos-marca";
 import { fueraDeFlota } from "../pausa-productiva";
 import { etiquetaSucursal } from "../sucursal";
 
@@ -446,19 +447,9 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
       .range(a, b),
   );
 
-  const eventos = await paginas<{
-    vehiculo_id: string;
-    fecha: string;
-    detalle: string;
-    created_at: string;
-  }>((a, b) =>
-    sb
-      .from("vehiculo_eventos")
-      .select("vehiculo_id, fecha, detalle, created_at")
-      .or(
-        "detalle.like.pausa-productiva:%,detalle.like.inactivo:%,detalle.like.caso-archivado:%,detalle.eq.retorno-productivo,detalle.eq.inactivo-anulado",
-      )
-      .range(a, b),
+  const eventos = await eventosDeMarca(
+    vehs.map((v) => v.id),
+    "detalle.like.pausa-productiva:%,detalle.like.inactivo:%,detalle.like.caso-archivado:%,detalle.eq.retorno-productivo,detalle.eq.inactivo-anulado",
   );
   const porVeh = new Map<string, { fecha: string; detalle: string; created_at?: string }[]>();
   for (const ev of eventos) {

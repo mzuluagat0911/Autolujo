@@ -5,6 +5,7 @@
 // Al volver a productivo (cualquier otro estado) la letra del día vuelve.
 
 import { cupoAlQuedarActivo } from "./cliente-telefono";
+import { eventosDeMarca, vehiculosEstado } from "./eventos-marca";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { esDomingo, hoyPanama, sumarDias } from "./fecha";
 import { correLetraNueva, cuotaDeFecha, type TerminosCuota } from "./cuota";
@@ -175,21 +176,33 @@ export function ajustarCobroPausa<T extends {
 
 /** Pausas abiertas. Si la activación ya llegó, el carro pasa a activo en esta lectura. */
 export async function pausasAbiertas(): Promise<Map<string, PausaAbierta>> {
-  const sb = createServerSupabase();
   const hoy = hoyPanama();
-  const { data, error } = await sb
-    .from("vehiculo_eventos")
-    .select("vehiculo_id, fecha, detalle, created_at")
-    .or(`detalle.eq.${DETALLE_RETORNO},detalle.like.pausa-productiva:*`)
-    .order("created_at", { ascending: false });
   const out = new Map<string, PausaAbierta>();
-  if (error || !data) {
-    if (error) console.error("[pausa-productiva] eventos", error.message);
+  let estadoDe: Map<string, string>;
+  try {
+    estadoDe = new Map(
+      (await vehiculosEstado())
+        .filter((v) => v.estado !== "activo" && v.estado !== "entregado" && v.estado !== "por_entregar")
+        .map((v) => [v.id, v.estado]),
+    );
+  } catch (e) {
+    console.error("[pausa-productiva] vehiculos", e instanceof Error ? e.message : e);
+    return out;
+  }
+  if (estadoDe.size === 0) return out;
+  let data;
+  try {
+    data = await eventosDeMarca(
+      [...estadoDe.keys()],
+      `detalle.eq.${DETALLE_RETORNO},detalle.like.pausa-productiva:*`,
+    );
+  } catch (e) {
+    console.error("[pausa-productiva] eventos", e instanceof Error ? e.message : e);
     return out;
   }
 
   const ultimo = new Map<string, { fecha: string; detalle: string }>();
-  for (const row of data as { vehiculo_id: string; fecha: string; detalle: string }[]) {
+  for (const row of data) {
     if (!row.vehiculo_id || ultimo.has(row.vehiculo_id)) continue;
     ultimo.set(row.vehiculo_id, { fecha: row.fecha, detalle: row.detalle });
   }
@@ -198,14 +211,6 @@ export async function pausasAbiertas(): Promise<Map<string, PausaAbierta>> {
     return partes ? [[id, { fecha: ev.fecha, ...partes }] as const] : [];
   });
   if (candidatos.length === 0) return out;
-
-  const { data: vehs } = await sb
-    .from("vehiculos")
-    .select("id, estado")
-    .in("id", candidatos.map(([id]) => id));
-  const estadoDe = new Map(
-    ((vehs ?? []) as { id: string; estado: string }[]).map((v) => [v.id, v.estado]),
-  );
 
   for (const [id, ev] of candidatos) {
     const est = estadoDe.get(id) ?? "";
@@ -339,29 +344,31 @@ async function cerrarPausa(
 
 /** Tramos sin letra por carro, también los que ya volvieron a activo. */
 export async function ventanasSinLetraPorVehiculo(): Promise<Map<string, VentanaSinLetra[]>> {
-  const sb = createServerSupabase();
-  const { data, error } = await sb
-    .from("vehiculo_eventos")
-    .select("vehiculo_id, fecha, detalle, created_at")
-    .or("detalle.eq.retorno-productivo,detalle.like.pausa-productiva:*,detalle.like.inactivo:%,detalle.eq.inactivo-anulado");
   const out = new Map<string, VentanaSinLetra[]>();
-  if (error || !data) {
-    if (error) console.error("[pausa-productiva] ventanas", error.message);
+  let estadoDe: Map<string, string>;
+  try {
+    estadoDe = new Map((await vehiculosEstado()).map((v) => [v.id, v.estado]));
+  } catch (e) {
+    console.error("[pausa-productiva] estados", e instanceof Error ? e.message : e);
+    return out;
+  }
+  if (estadoDe.size === 0) return out;
+  let data;
+  try {
+    data = await eventosDeMarca(
+      [...estadoDe.keys()],
+      "detalle.eq.retorno-productivo,detalle.like.pausa-productiva:*,detalle.like.inactivo:%,detalle.eq.inactivo-anulado",
+    );
+  } catch (e) {
+    console.error("[pausa-productiva] ventanas", e instanceof Error ? e.message : e);
     return out;
   }
   const porCarro = new Map<string, EventoVentana[]>();
-  for (const row of data as { vehiculo_id: string; fecha: string; detalle: string; created_at: string }[]) {
+  for (const row of data) {
     if (!row.vehiculo_id) continue;
     const lista = porCarro.get(row.vehiculo_id) ?? [];
     lista.push({ fecha: row.fecha, detalle: row.detalle, created_at: row.created_at });
     porCarro.set(row.vehiculo_id, lista);
-  }
-  const ids = [...porCarro.keys()];
-  const estadoDe = new Map<string, string>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data: vehs, error: vErr } = await sb.from("vehiculos").select("id, estado").in("id", ids.slice(i, i + 200));
-    if (vErr) console.error("[pausa-productiva] estados", vErr.message);
-    for (const v of (vehs ?? []) as { id: string; estado: string }[]) estadoDe.set(v.id, v.estado);
   }
   for (const [id, eventos] of porCarro) {
     const estado = estadoDe.get(id) ?? "activo";

@@ -3,6 +3,7 @@
 // La fecha vive en un evento; no hace falta columna nueva.
 
 import { createServerSupabase } from "@/lib/supabase/server";
+import { eventosDeMarca, vehiculosEstado } from "./eventos-marca";
 import { nombreSucursal } from "./sucursal";
 import { hoyPanama, sumarDias } from "./fecha";
 import { correLetraNueva, type TerminosCuota } from "./cuota";
@@ -44,20 +45,25 @@ function partes(detalle: string): string | null {
 
 /** Devoluciones abiertas: el carro sigue en Entregado y el último evento trae fecha. */
 export async function devolucionesAbiertas(): Promise<Map<string, Devolucion>> {
-  const sb = createServerSupabase();
-  const { data, error } = await sb
-    .from("vehiculo_eventos")
-    .select("vehiculo_id, detalle, created_at")
-    .or(`detalle.like.devolucion:%,detalle.eq.${DETALLE_ANULADA}`)
-    .order("created_at", { ascending: false });
   const out = new Map<string, Devolucion>();
-  if (error || !data) {
-    if (error) console.error("[devolucion] eventos", error.message);
+  let entregado: Set<string>;
+  try {
+    entregado = new Set((await vehiculosEstado()).filter((v) => v.estado === "entregado").map((v) => v.id));
+  } catch (e) {
+    console.error("[devolucion] vehiculos", e instanceof Error ? e.message : e);
+    return out;
+  }
+  if (entregado.size === 0) return out;
+  let data;
+  try {
+    data = await eventosDeMarca([...entregado], `detalle.like.devolucion:%,detalle.eq.${DETALLE_ANULADA}`);
+  } catch (e) {
+    console.error("[devolucion] eventos", e instanceof Error ? e.message : e);
     return out;
   }
 
   const ultimo = new Map<string, string>();
-  for (const row of data as { vehiculo_id: string; detalle: string }[]) {
+  for (const row of data) {
     if (!row.vehiculo_id || ultimo.has(row.vehiculo_id)) continue;
     ultimo.set(row.vehiculo_id, row.detalle);
   }
@@ -66,16 +72,6 @@ export async function devolucionesAbiertas(): Promise<Map<string, Devolucion>> {
     return desde ? [[id, desde] as const] : [];
   });
   if (candidatos.length === 0) return out;
-
-  const { data: vehs } = await sb
-    .from("vehiculos")
-    .select("id, estado")
-    .in("id", candidatos.map(([id]) => id));
-  const entregado = new Set(
-    ((vehs ?? []) as { id: string; estado: string }[])
-      .filter((v) => v.estado === "entregado")
-      .map((v) => v.id),
-  );
   for (const [id, desde] of candidatos) {
     if (!entregado.has(id)) continue;
     out.set(id, { vehiculoId: id, desde });
