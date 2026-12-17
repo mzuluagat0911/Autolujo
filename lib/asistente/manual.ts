@@ -208,7 +208,7 @@ export function manualDe(
     "- Mantenimiento, kit de tiempos, licencias y revisado: usa alertas_operaciones.",
     "- Chasis, motor, color, tipo, placa: ficha_carro. No lo armes con consultar.",
     "- Cuotas del plan, cuántas faltan, quién está por terminar: plan_cuotas. No es cobro_hoy ni el saldo de libro.",
-    "- Si preguntan cómo se hace o dónde está, di la pantalla y el enlace. Si además piden una cifra (cuántas, cuánto, quién, faltan), esa cifra sale de la consulta oficial o de su herramienta. No la inventes y no digas que no sabes.",
+    "- Si hay consulta oficial, esa es la respuesta. Si también preguntan dónde, agrega la pantalla y el enlace. Cómo se hace, qué es o para qué sirve, sin pedir un dato, se responde con la pantalla y no con una cifra.",
     "",
     "QUÉ HERRAMIENTA USAR",
     "- Cobro de un carro / mensaje de hoy / total a pagar → cobro_hoy. Ese total no se parte ni se le suma otra cuota.",
