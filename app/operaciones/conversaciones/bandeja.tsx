@@ -13,6 +13,15 @@ import {
 
 const POLL_MS = 12_000;
 
+function acuse(entrega: string | null | undefined): { texto: string; tono: string } | null {
+  if (entrega === "aceptado") return { texto: "WhatsApp lo aceptó", tono: "text-ambar" };
+  if (entrega === "enviado") return { texto: "Enviado", tono: "text-ambar" };
+  if (entrega === "entregado") return { texto: "Llegó al celular", tono: "text-verde" };
+  if (entrega === "leido") return { texto: "Leído", tono: "text-verde" };
+  if (entrega === "fallido") return { texto: "No llegó al celular", tono: "text-rojo" };
+  return null;
+}
+
 function hora(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -63,7 +72,7 @@ function mismaLista(a: ChatMantenimiento[], b: ChatMantenimiento[]): boolean {
     const x = a[i];
     const y = b[i];
     if (!x || !y) return false;
-    if (x.id !== y.id || x.ultimoMensajeAt !== y.ultimoMensajeAt || x.ultimoTexto !== y.ultimoTexto || x.noLeidos !== y.noLeidos || x.respondio !== y.respondio) {
+    if (x.id !== y.id || x.ultimoMensajeAt !== y.ultimoMensajeAt || x.ultimoTexto !== y.ultimoTexto || x.noLeidos !== y.noLeidos || x.respondio !== y.respondio || x.ultimaEntrega !== y.ultimaEntrega) {
       return false;
     }
   }
@@ -137,6 +146,7 @@ export function BandejaMantenimiento({
   }, [chats, q, filtro, empresa]);
 
   const elegido = chats.find((c) => c.id === sel) ?? null;
+  const marcaElegido = acuse(elegido?.ultimaEntrega);
   const noLeidos = chats.reduce((n, c) => n + (c.noLeidos || 0), 0);
   const respondieron = chats.filter((c) => c.respondio).length;
 
@@ -218,7 +228,7 @@ export function BandejaMantenimiento({
     setMensajes((prev) => {
       const sin = prev.filter((m) => m.id !== tmpId);
       if (!texto) return sin;
-      return [...sin, { id: tmpId, direccion: "out", tipo: "text", texto, mediaUrl: null, createdAt: new Date().toISOString(), autorNombre: "Taller" }];
+      return [...sin, { id: tmpId, direccion: "out", tipo: "text", texto, mediaUrl: null, createdAt: new Date().toISOString(), autorNombre: "Taller", entrega: null, entregaError: null }];
     });
   }
 
@@ -284,7 +294,9 @@ export function BandejaMantenimiento({
                 />
               </div>
             ) : (
-              visibles.map((c) => (
+              visibles.map((c) => {
+                const marca = acuse(c.ultimaEntrega);
+                return (
                 <button
                   key={c.id}
                   type="button"
@@ -302,9 +314,18 @@ export function BandejaMantenimiento({
                     {[c.carro ? c.nombre : null, telefono(c.waNumero)].filter(Boolean).join(" · ")}
                   </p>
                   <p className="mt-1 truncate text-[12px] text-muted">{c.ultimoTexto || "Sin mensajes"}</p>
-                  <p className="mt-0.5 text-[10px] text-faint">{hora(c.ultimoMensajeAt)}</p>
+                  <p className="mt-0.5 text-[10px] text-faint">
+                    {hora(c.ultimoMensajeAt)}
+                    {marca ? (
+                      <>
+                        {" · "}
+                        <span className={marca.tono}>{marca.texto}</span>
+                      </>
+                    ) : null}
+                  </p>
                 </button>
-              ))
+                );
+              })
             )}
           </div>
         </aside>
@@ -324,8 +345,16 @@ export function BandejaMantenimiento({
                 <p className="mt-0.5 text-xs text-muted">
                   {[elegido.carro ? elegido.nombre : null, telefono(elegido.waNumero)].filter(Boolean).join(" · ")}
                 </p>
-                <p className={`mt-0.5 text-xs ${elegido.respondio ? "text-verde" : "text-ambar"}`}>
-                  {elegido.respondio ? "Respondió" : "Sin respuesta"}
+                <p className="mt-0.5 text-xs text-muted">
+                  <span className={elegido.respondio ? "text-verde" : "text-ambar"}>
+                    {elegido.respondio ? "El cliente respondió" : "El cliente no ha respondido"}
+                  </span>
+                  {marcaElegido ? (
+                    <>
+                      {" · "}
+                      <span className={marcaElegido.tono}>{marcaElegido.texto}</span>
+                    </>
+                  ) : null}
                 </p>
               </div>
               <Hilo
@@ -442,6 +471,7 @@ function Hilo({
           diaPrevio = dia;
           const out = m.direccion === "out";
           const audio = esNota(m);
+          const marca = out ? acuse(m.entrega) : null;
           return (
             <div key={m.id}>
               {separador && <p className="py-2 text-center text-[11px] capitalize text-muted">{separador}</p>}
@@ -453,6 +483,8 @@ function Hilo({
                   <p className={`mt-1 text-right text-[10px] tabular-nums ${out ? "text-white/55" : "text-muted"}`}>
                     {out ? `${m.autorNombre || "Taller"} · ` : "Cliente · "}
                     {hora(m.createdAt)}
+                    {marca ? ` · ${marca.texto}` : ""}
+                    {out && m.entrega === "fallido" && m.entregaError ? ` · ${m.entregaError}` : ""}
                   </p>
                 </div>
               </div>
