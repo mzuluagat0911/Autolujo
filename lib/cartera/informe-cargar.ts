@@ -11,9 +11,7 @@ import {
   filasDeIngresos,
   filasDePagosExClientes,
   aplicarDetalleExtracto,
-  alDiaEnExtracto,
   detalleDesdeExtracto,
-  sacarAlDiaDeNoPagos,
   filasDelInforme,
   metaDelInforme,
   tramosDeEventos,
@@ -432,7 +430,9 @@ export async function datosInforme(
   hasta: string,
 ): Promise<{ filas: FilaInforme[]; meta: MetaInforme; cuotaExtracto: Map<string, number> }> {
   const sb = createServerSupabase();
-  const panelListo = leerPanel();
+  const hoy = hoyPanama();
+  const consultaHoy = hoy >= desde && hoy <= hasta;
+  const panelListo = consultaHoy ? leerPanel() : Promise.resolve({ ok: true as const, filas: [] });
   const cierres = await listarCierresMes();
   const [activos, improductivos, delMesCargos, delMesPagos, filasExClientes, metaRow] = await Promise.all([
     contratosActivos(sb),
@@ -464,7 +464,12 @@ export async function datosInforme(
     desde,
     hasta,
   );
-  const cuotaExtracto = alinearDetallesInforme(filas, await panelDe(panelListo), desde, hasta);
+  const cuotaExtracto = alinearDetallesInforme(
+    filas,
+    consultaHoy ? await panelDe(panelListo) : [],
+    desde,
+    hasta,
+  );
   const ingresos = await ingresosEmpresa(desde, hasta);
   const conIngreso = unirIngresos(filas, [...filasExClientes, ...filasDeIngresos(ingresos.filas)]);
   const flota = new Set(conIngreso.filter((f) => f.carro.trim()).map((f) => `${f.empresa}|${f.carro}`)).size;
@@ -484,9 +489,10 @@ function claveCarro(empresa: string, numero: string): string {
  * - NO PAGO = sin ningún abono en la ventana 12:00→11:59 del día y no al día.
  * - AL DÍA (adelantado / cubierto / nada cobrar) → celda vacía.
  * - IMPRODUCTIVO = mecánica, chapistería, por entregar, etc. (tramos).
- * Hoy y días cerrados: el extracto manda. Si el panel dice al día (nada que
- * cobrar), adelantado o cubierto, DETALLES queda vacío. Sin extracto no hay
- * informe: el libro solo marcaría NO PAGO a carros que el panel ve al día.
+ * El día que se consulta se juzga con esa fecha.
+ * Un día cerrado no mira el estado de cuenta de hoy: abono de ese día
+ * (aunque haya sido antes de las 12:00) o letra en $0 al cierre → vacío.
+ * Si el rango incluye hoy, el extracto de hoy manda solo en la fila de hoy.
  */
 type PanelLeido = { ok: true; filas: EstadoCuentaFila[] } | { ok: false; error: unknown };
 
@@ -514,36 +520,33 @@ function alinearDetallesInforme(
   const cuotaExtracto = new Map<string, number>();
   const hoy = hoyPanama();
 
-  // —— Extracto: al día / adelantado no es NO PAGO (hoy y días cerrados) ——
+  // El extracto de hoy solo pisa la fila de hoy. Un día cerrado ya quedó
+  // juzgado con los pagos y el saldo de esa fecha.
   const filasHoy = filas.filter((f) => f.fecha === hoy);
-  const estadoHoy = new Map<string, "" | "NO PAGO" | "IMPRODUCTIVO">();
-  const alDia = new Set<string>();
-  for (const e of panel) {
-    const emp = empresaInforme(e.empresa);
-    const carro = String(e.vehiculoNumero ?? "").trim();
-    if (!emp || !carro) continue;
-    const key = claveCarro(emp, carro);
-    const det = detalleDesdeExtracto(e);
-    estadoHoy.set(key, det);
-    if (alDiaEnExtracto(e)) alDia.add(key);
-    if (det === "" || det === "IMPRODUCTIVO") {
-      cuotaExtracto.set(key, 0);
-    } else {
-      const deLinea = (e.lineasCobro ?? [])
-        .filter((l) => !l.aviso && l.etiqueta === "cuenta")
-        .reduce((s, l) => s + (Number(l.monto) || 0), 0);
-      const cuenta =
-        deLinea > 0.009
-          ? deLinea
-          : Math.max(Number(e.totalCobrarHoy) || Number(e.cuenta) || 0, 0);
-      cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
+  if (filasHoy.length && hoy >= desde && hoy <= hasta) {
+    const estadoHoy = new Map<string, "" | "NO PAGO" | "IMPRODUCTIVO">();
+    for (const e of panel) {
+      const emp = empresaInforme(e.empresa);
+      const carro = String(e.vehiculoNumero ?? "").trim();
+      if (!emp || !carro) continue;
+      const key = claveCarro(emp, carro);
+      const det = detalleDesdeExtracto(e);
+      estadoHoy.set(key, det);
+      if (det === "" || det === "IMPRODUCTIVO") {
+        cuotaExtracto.set(key, 0);
+      } else {
+        const deLinea = (e.lineasCobro ?? [])
+          .filter((l) => !l.aviso && l.etiqueta === "cuenta")
+          .reduce((s, l) => s + (Number(l.monto) || 0), 0);
+        const cuenta =
+          deLinea > 0.009
+            ? deLinea
+            : Math.max(Number(e.totalCobrarHoy) || Number(e.cuenta) || 0, 0);
+        cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
+      }
     }
+    aplicarDetalleExtracto(filasHoy, estadoHoy);
   }
-  if (filasHoy.length && hoy >= desde && hoy <= hasta) aplicarDetalleExtracto(filasHoy, estadoHoy);
-  sacarAlDiaDeNoPagos(
-    filas.filter((f) => f.fecha < hoy),
-    alDia,
-  );
 
   // —— Días cerrados: sin abono en la fila → respeta detalleInforme (NO PAGO / vacío) ——
   // No recalcular saldo libro por cada fecha: eso hacía N×flota queries y el
