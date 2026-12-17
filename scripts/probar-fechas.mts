@@ -11,6 +11,7 @@ import {
   diaSemana, sumarDias, diasEntre, esDomingo,
 } from "@/lib/cartera/fecha";
 import { cuotaDeFecha, omiteDomingoYaCerrado, tarifaPlena, penalidadDe, type TerminosCuota } from "@/lib/cartera/cuota";
+import { letrasCorridas, planDeCuotas, textoFaltanPlan } from "@/lib/cartera/plan-cuotas";
 import { calcularCifras, cubrioCuotaDelDia, type EntradaCifras } from "@/lib/cartera/cifras";
 import { inactivacionVigente } from "@/lib/cartera/inactivo";
 import { armarVentanasSinLetra, fechaCaeEnSinLetra, ventanasAplicables } from "@/lib/cartera/pausa-productiva";
@@ -436,6 +437,19 @@ check("chapistería cerrada: el día anterior al ingreso sí corre letra", fecha
 const abiertoEnActivo = ventanasAplicables([{ desde: "2026-09-30", hasta: null }], "activo");
 check("improductivo sin fecha y carro ya activo no apaga la letra", fechaCaeEnSinLetra(abiertoEnActivo, "2026-10-12"), false);
 check("la pausa con fecha de activación sí frena esos días", fechaCaeEnSinLetra(ventanasAplicables(g03, "activo"), "2026-10-12"), true);
+
+console.log("\n· Plan de cuotas");
+check("de lunes a jueves son 4 letras", letrasCorridas("2026-12-14", "2026-12-17"), 4);
+check("el domingo no cuenta", letrasCorridas("2026-12-13", "2026-12-13"), 0);
+check("una fecha futura todavía no corrió", letrasCorridas("2026-12-20", "2026-12-17"), 0);
+check(
+  "KW 146 al 17 dic 2026 cierra las 1275",
+  planDeCuotas({ total: 1275, inicio: "2022-11-22", hoy: "2026-12-17" }),
+  { total: 1275, corridas: 1275, faltan: 0 },
+);
+check("sin total no hay plan", planDeCuotas({ total: null, inicio: "2026-01-01", hoy: "2026-12-17" }), null);
+check("la última cuota se dice en claro", textoFaltanPlan(0), "Hoy es la última");
+check("una cuota se dice en singular", textoFaltanPlan(1), "Falta 1");
 
 console.log(fallos === 0 ? `\n✅ Todo en verde.` : `\n❌ ${fallos} casos fallaron.`);
 process.exit(fallos === 0 ? 0 : 1);
