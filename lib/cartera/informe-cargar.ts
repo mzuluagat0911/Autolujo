@@ -252,6 +252,7 @@ function pagoInformeDe(
   return {
     contratoId: String(p.contrato_id),
     fecha: fechaInformeCartera(pagadoAt, guardada, emp, cierres),
+    fechaCalendario: guardada,
     pagadoAt,
     monto: Number(p.monto) || 0,
     metodo: (p.metodo as string | null) ?? null,
