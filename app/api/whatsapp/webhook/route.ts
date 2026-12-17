@@ -604,7 +604,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     }
     let fallo = mensajeSiFallaLucia(texto);
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, fallo))) {
-      fallo = MENSAJE_ASESOR;
+      fallo = mensajeSiSeRepite();
       if (await salidaRecienteIgual(guardado.conversacionId, fallo)) return;
     }
     await entregarRespuestaComercial(from, guardado.conversacionId, fallo, decision.envia);

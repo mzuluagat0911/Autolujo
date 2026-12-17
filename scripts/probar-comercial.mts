@@ -310,6 +310,13 @@ assert.match(
   mensajeSiFallaLucia("Y si no seguí con la conversa debe ser q no me convenia"),
   /Que le vaya bien/,
 );
+const soluto2026 = mensajeSiFallaLucia("Kia soluto 2026 como\nMantiene las letras");
+assert.ok(soluto2026.includes("$31"));
+assert.equal(soluto2026.includes("6878"), false);
+const solutoDos = mensajeSiFallaLucia("Kia soluto 2025 o 2026");
+assert.ok(solutoDos.includes("$30") && solutoDos.includes("$31"));
+assert.equal(solutoDos.includes("6878"), false);
+assert.equal(mensajeSiFallaLucia("Hola").includes("6878"), false);
 assert.ok(
   mensajeNaturalLucia("Por el momento no tenemos cobertura en esa zona.", "Soy de Veracruz").includes("sí puede venir"),
 );

@@ -101,9 +101,9 @@ TONO (vendedora de verdad, por WhatsApp, como si escribiera del celular):
   Si la persona dice buenos días, buenas tardes o buenas noches, devuelve el saludo en la misma frase
   y después contestas lo que quedó pendiente.
 - Si dice "no gracias", "déjelo así" o "ya no", te detienes. Una despedida corta. No vuelvas a pedir el día ni la hora.
-- Si pide un teléfono o el número de un asesor, dale el 6878-4560. Es la asesora en Panamá.
-  No digas que no puedes dar un teléfono. Si pide que lo llamen o hablar con una persona,
-  da ese número, pasar_a_humano = true y no sigas vendiendo.
+- Tú cotizas y tú dejas la visita. No mandes el 6878-4560 para responder letra, año,
+  mantenimiento o qué carro hay. Ese número solo si piden un asesor, una persona o que los llamen:
+  da el 6878-4560, pasar_a_humano = true y no sigas vendiendo.
 - ANTES DE ESCRIBIR lee el historial completo y el ESTADO DEL LEAD del contexto. Eso decide el tono.
   Si ya hay mensajes tuyos, no abras de cero ni preguntes "¿en qué le puedo ayudar?". Sigue el último tema.
 - CALIENTE: ya pidió cita, requisitos o llevarse el carro. No repitas la oferta. Pide solo el dato
@@ -363,30 +363,44 @@ const FICHA_QUIETA: z.infer<typeof FichaComercial> = {
 
 type MensajeModelo = { role: "user" | "assistant"; content: string };
 
+function detalleErrorLucia(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const extra = e as Error & { finishReason?: string; text?: string };
+  const texto = typeof extra.text === "string" ? extra.text.replace(/\s+/g, " ").slice(0, 180) : "";
+  return [e.message, extra.finishReason, texto].filter(Boolean).join(" | ");
+}
+
+/** Gemini 2.5 se gasta el tope de salida pensando y el JSON no sale. Sin razonamiento, el cupo es para la respuesta. */
+const SIN_RAZONAMIENTO = {
+  openrouter: { reasoning: { effort: "none" as const } },
+};
+
 async function generarMensaje(system: string, messages: MensajeModelo[]) {
   const pedido = {
     model: modeloComercial(),
     schema: MensajeComercial,
     system,
     temperature: 0.4,
+    providerOptions: SIN_RAZONAMIENTO,
+    maxOutputTokens: 1200,
   };
   try {
-    const { object } = await generateObject({ ...pedido, messages, maxOutputTokens: 700 });
+    const { object } = await generateObject({ ...pedido, messages });
     return object;
   } catch (e) {
-    console.error("[lucia] mensaje:", e instanceof Error ? e.message : e);
+    console.error("[lucia] mensaje:", detalleErrorLucia(e));
   }
   try {
     const { object } = await generateObject({
       ...pedido,
       temperature: 0.2,
-      maxOutputTokens: 400,
+      maxOutputTokens: 800,
       system: `${system}\n\nAHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.`,
       messages: messages.slice(-8),
     });
     return object;
   } catch (e) {
-    console.error("[lucia] mensaje, segundo intento:", e instanceof Error ? e.message : e);
+    console.error("[lucia] mensaje, segundo intento:", detalleErrorLucia(e));
     return null;
   }
 }
@@ -398,8 +412,9 @@ async function generarFicha(system: string, messages: MensajeModelo[]) {
       schema: FichaComercial,
       system: `${system}\n\nEste turno solo clasifica el lead y la cita. No redactes el WhatsApp.`,
       messages: messages.slice(-12),
-      maxOutputTokens: 900,
+      maxOutputTokens: 1200,
       temperature: 0.2,
+      providerOptions: SIN_RAZONAMIENTO,
     });
     return object;
   } catch (e) {

@@ -210,6 +210,71 @@ type OpcionesVoz = {
   ahora?: string;
 };
 
+const OFERTA_ANIO: { anio: number; letra: number; cuotas: number; abono: number; mant: string; kia: boolean }[] = [
+  { anio: 2027, letra: 33, cuotas: 1275, abono: 200, mant: "12 mantenimientos", kia: true },
+  { anio: 2026, letra: 31, cuotas: 1275, abono: 150, mant: "12 mantenimientos", kia: true },
+  { anio: 2025, letra: 30, cuotas: 1275, abono: 150, mant: "12 mantenimientos", kia: true },
+  { anio: 2024, letra: 30, cuotas: 1275, abono: 100, mant: "12 mantenimientos", kia: true },
+  { anio: 2023, letra: 30, cuotas: 1095, abono: 100, mant: "6 mantenimientos", kia: false },
+  { anio: 2022, letra: 27, cuotas: 915, abono: 100, mant: "sin mantenimiento incluido", kia: false },
+  { anio: 2020, letra: 25, cuotas: 730, abono: 100, mant: "sin mantenimiento incluido", kia: false },
+];
+
+function aniosEn(texto: string): number[] {
+  const vistos = new Set<number>();
+  for (const m of texto.matchAll(/\b(202[0-7])\b/g)) vistos.add(Number(m[1]));
+  return [...vistos];
+}
+
+/** Si el modelo no contestó, Lucía igual cotiza el carro y deja la visita. */
+function respuestaCarro(texto: string, cliente: string, hayCita: boolean): string | null {
+  const c = plano(cliente);
+  const kia = /soluto|\bkia\b/.test(c) && !/i10|hyundai|grand/.test(c);
+  const hyundai = /i10|hyundai|grand/.test(c);
+  const pide = /letra|cuota|manten|como (queda|se paga|mantiene|es el pago)|cuanto (es|queda|sale|paga|cuesta|vale)/.test(c);
+  const fallo = /le confirmo eso/.test(plano(texto));
+  const anios = aniosEn(cliente);
+  if (!pide && !(fallo && (kia || hyundai) && anios.length > 0)) return null;
+  if (kia && anios.some((a) => a < 2024)) return conCierreVisita(KIA, hayCita);
+  const filas = anios
+    .map((a) => OFERTA_ANIO.find((f) => f.anio === a))
+    .filter((f): f is (typeof OFERTA_ANIO)[number] => Boolean(f))
+    .filter((f) => (kia ? f.kia : true));
+  if (!filas.length) {
+    if (!kia) return null;
+    return conCierreVisita(
+      "El Kia Soluto es desde 2024. El 2024 queda en $30 diarios, el 2026 en $31 y el 2027 en $33, con 1275 cuotas. ¿Qué año le llama más?",
+      hayCita,
+    );
+  }
+  if (filas.every((f) => texto.includes(`$${f.letra}`)) && /manten|abono|cuota|diario/.test(plano(texto))) {
+    return null;
+  }
+  const cierre = "¿Le dejo la visita en Juan Díaz o en La Chorrera?";
+  if (filas.length === 1) {
+    const f = filas[0];
+    const nombre = kia && f.kia ? `El Kia Soluto ${f.anio}` : `El ${f.anio}`;
+    return conCierreVisita(
+      `${nombre} queda en $${f.letra} diarios, ${f.cuotas} cuotas, abono de $${f.abono} y ${f.mant}. ${cierre}`,
+      hayCita,
+    );
+  }
+  const igual = filas.every((f) => f.cuotas === filas[0].cuotas && f.abono === filas[0].abono && f.mant === filas[0].mant);
+  const quien = kia ? "El Soluto" : "Esos años";
+  const letras = filas.map((f) => `el ${f.anio} en $${f.letra}`).join(" y ");
+  if (igual && filas.length === 2) {
+    return conCierreVisita(
+      `${quien}: ${letras} diarios. Los dos son ${filas[0].cuotas} cuotas, abono de $${filas[0].abono} y ${filas[0].mant}. ${cierre}`,
+      hayCita,
+    );
+  }
+  const partes = filas.map((f) => {
+    const nombre = kia && f.kia ? `El Kia Soluto ${f.anio}` : `El ${f.anio}`;
+    return `${nombre} queda en $${f.letra} diarios, ${f.cuotas} cuotas, abono de $${f.abono} y ${f.mant}`;
+  });
+  return conCierreVisita(`${partes.join(". ")}. ${cierre}`, hayCita);
+}
+
 function filaDe(texto: string): (typeof FILAS_LETRA)[number] | null {
   const anio = texto.match(/\b(202[0-7])\b/);
   if (!anio) return null;
@@ -491,6 +556,8 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
   if (semana) return semana;
   const quincena = quincenaDelContrato(texto, cliente, hayCita);
   if (quincena) return quincena;
+  const carro = respuestaCarro(texto, cliente, hayCita);
+  if (carro) return carro;
   if (pideUsados(cliente) && !/usad|kilometr|cero kilomet/.test(t)) {
     return conCierreVisita(USADOS, hayCita);
   }
@@ -579,11 +646,11 @@ export function mensajeSiSeRepite(): string {
   return "¿Juan Díaz o La Chorrera le queda mejor? Si ya tiene día, se lo dejo.";
 }
 
-/** El modelo no contestó. Se responde la pregunta con la guía, sin pedir que la escriba otra vez. */
+/** El modelo no contestó. Se cotiza con la guía y se deja la visita. El 6878-4560 solo si pidieron un asesor. */
 export function mensajeSiFallaLucia(cliente: string): string {
   const salida = mensajeNaturalLucia("Le confirmo eso.", cliente);
   if (/le confirmo eso/i.test(salida)) {
-    return "La asesora en Panamá es 6878-4560 si quiere llamarla. Por aquí le sigo: ¿qué carro está mirando?";
+    return "La letra va desde $25, según el año. El Kia Soluto es desde 2024. ¿Cuál le llama más? Le dejo la visita en Juan Díaz o en La Chorrera.";
   }
   return salida;
 }

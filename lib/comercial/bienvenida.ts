@@ -17,7 +17,7 @@ export const MENSAJE_BIENVENIDA = [
   "",
   "Con gusto le brindamos toda la información y le ayudamos con el proceso 🙌",
   "",
-  "¿Le dejo la visita en Juan Díaz o en La Chorrera? El equipo le cierra allá el carro.",
+  "¿Le dejo la visita en Juan Díaz o en La Chorrera?",
 ].join("\n");
 
 const SIGUE_SIN_BIENVENIDA =
