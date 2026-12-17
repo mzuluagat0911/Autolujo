@@ -62,6 +62,8 @@ const PLANTILLAS_MORA = [
   { id: "mora_pago_inmediato", label: "Pago inmediato" },
 ] as const;
 
+const PLANTILLA_PANAPASS = [{ id: "recarga_panapass", label: "Recarga Panapass" }] as const;
+
 /** Lista: cada 12s. Chat abierto: cada 6s. Pausa si la pestaña está oculta. */
 const POLL_LISTA_MS = 12_000;
 const POLL_CHAT_MS = 6_000;
@@ -1732,36 +1734,45 @@ function Composer({
       )}
       {esHumano && !ventanaAbierta && (
         <p className="mb-2 rounded-md bg-ambar-wash px-3 py-2 text-xs text-ambar ring-1 ring-ambar/25">
-          Ventana de 24h cerrada. El texto libre espera a que el cliente escriba. Las plantillas de mora sí se pueden enviar.
+          Ventana de 24h cerrada. El texto libre espera a que el cliente escriba. Las plantillas de mora y la de Panapass sí se pueden enviar.
         </p>
       )}
 
       {esHumano && (
-        <div className="mb-2">
-          <p className="mb-1 text-[10px] font-medium uppercase tracking-[0.12em] text-muted">Mora</p>
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
-            {PLANTILLAS_MORA.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                disabled={pending || demo || grabando}
-                onClick={() => {
-                  onError(null);
-                  startTransition(async () => {
-                    const r = await enviarPlantillaMora(conversacionId, p.id);
-                    if (!r.ok || !r.texto) {
-                      onError(r.error ?? "No se pudo enviar la plantilla.");
-                      return;
-                    }
-                    await onSent(r.texto);
-                  });
-                }}
-                className="shrink-0 rounded-md bg-paper px-2.5 py-1.5 text-[11px] text-ink ring-1 ring-line transition hover:bg-surface-2 disabled:opacity-40"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+        <div className="mb-2 space-y-2">
+          {(
+            [
+              ["Mora", PLANTILLAS_MORA],
+              ["Panapass", PLANTILLA_PANAPASS],
+            ] as const
+          ).map(([titulo, items]) => (
+            <div key={titulo}>
+              <p className="mb-1 text-[10px] font-medium uppercase tracking-[0.12em] text-muted">{titulo}</p>
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {items.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={pending || demo || grabando}
+                    onClick={() => {
+                      onError(null);
+                      startTransition(async () => {
+                        const r = await enviarPlantillaMora(conversacionId, p.id);
+                        if (!r.ok || !r.texto) {
+                          onError(r.error ?? "No se pudo enviar la plantilla.");
+                          return;
+                        }
+                        await onSent(r.texto);
+                      });
+                    }}
+                    className="shrink-0 rounded-md bg-paper px-2.5 py-1.5 text-[11px] text-ink ring-1 ring-line transition hover:bg-surface-2 disabled:opacity-40"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

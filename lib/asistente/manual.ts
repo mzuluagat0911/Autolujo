@@ -17,6 +17,7 @@ COBRO Y CARTERA
 - vw_saldo_contrato = libro (cargos − pagos). No es el monto del mensaje de cobro.
 - Chasis, motor, color y tipo de un carro: ficha_carro. Cuotas del plan y quién está por terminar: plan_cuotas. Esas dos no se arman con consultar.
 - Pantallas: [Panel de cartera](/cartera), [Estado de cuenta](/cartera/estados-cuenta), [Conversaciones](/cartera/conversaciones), [Comprobantes](/cartera/pagos), [Conciliación](/cartera/extractos), [Carros](/cartera/vehiculos), [Rastreo](/cartera/rastreo), [Clientes](/cartera/clientes), [Aprobaciones](/cartera/aprobaciones), [Ex clientes](/cartera/ex-clientes), [Tarifario](/cartera/tarifario), [Cobros de taller](/cartera/cobros-taller). El detalle de cada una está en CÓMO FUNCIONA.
+- En Conversaciones, con el chat tomado, el botón Recarga Panapass manda la plantilla recarga_panapass. Sale aunque la ventana de 24h esté cerrada.
 
 REPORTES DE CARTERA (Estado de cuenta → botones arriba)
 - Informe general: Excel de varias pestañas. Ruta /cartera/informes?desde=&hasta=. Botón "Informe general". En DEVOLUCIONES Y ENTREGAS, entrega = alta de contrato; devolución = archivar o estado Entregado, y hay que indicar la sucursal. INFORME NOCHE y NO PAGOS: ventana de las 12:00 del día anterior a las 11:59 del corte. AL DÍA si abonó algo en esa ventana o al cierre la letra ya estaba en $0 o adelantada. NO PAGO si no abonó nada y al cierre debía. El domingo que todavía no llega no es deuda. Taller e improductivo van a IMPRODUCTIVOS. Si el corte es hoy, manda el extracto. El saldo es el del cierre, no el de hoy.

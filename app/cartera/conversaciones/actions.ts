@@ -110,11 +110,18 @@ const PLANTILLAS_MORA = {
     "⚠️ Apreciado cliente: aún no hemos recibido su pago. Por favor, regularice su cuenta a la brevedad y evite recargos innecesarios.",
   mora_pago_inmediato:
     "🚨 Apreciado cliente: Solicitamos realizar el pago de inmediato para evitar la aplicación de recargos y las acciones correspondientes según su contrato.",
+  recarga_panapass: `Estimado cliente:
+
+Le solicitamos realizar con carácter de urgencia la recarga de su Panapass y mantenerlo siempre con saldo positivo.
+
+Recuerde que mantener un saldo negativo puede generar recargos adicionales a su cuenta, además de impedirnos realizar trámites importantes ante las entidades competentes.
+
+Agradecemos atender esta solicitud de manera inmediata para evitar inconvenientes y cargos adicionales.`,
 } as const;
 
 export type PlantillaMora = keyof typeof PLANTILLAS_MORA;
 
-/** Plantilla de mora. Sale aunque la ventana de 24h esté cerrada. */
+/** Plantilla de mora o de Panapass. Sale aunque la ventana de 24h esté cerrada. */
 export async function enviarPlantillaMora(
   conversacionId: string,
   nombre: string,
