@@ -19,7 +19,7 @@ import { fichasPara, rutaAsistenteOk } from "./router";
 import { pagosChoque, resumenSeguros } from "./seguros";
 import { cifrasSinFuente } from "./verificar";
 import { fichaDeCarro, planCuotasDe } from "./datos";
-import { elegirConsulta } from "./elegir";
+import { elegirConsulta, esPreguntaDeUso } from "./elegir";
 import { buscarPantallas } from "./plataforma";
 import {
   acuerdosDeCarro,
@@ -271,16 +271,19 @@ export async function responderAsistente(opts: {
   const pregunta = [...opts.historial].reverse().find((m) => m.rol === "user")?.texto ?? "";
   const ruta = rutaAsistenteOk(opts.ruta);
   const { fichas, pantalla } = fichasPara(pregunta, ruta);
-  const eleccion = elegirConsulta(pregunta);
+  const deUso = esPreguntaDeUso(pregunta);
+  const eleccion = deUso ? null : elegirConsulta(pregunta);
   let oficial: unknown = null;
   if (eleccion?.lista) {
     oficial = await correrReceta(eleccion);
   }
   const guia = oficial
     ? `\nCONSULTA OFICIAL ya corrida (${eleccion?.receta}). Redacta solo estos datos. No los recalcules y no uses consultar para esta cifra.\n${JSON.stringify(oficial).slice(0, 7000)}`
-    : eleccion
-      ? `\nPara esta pregunta usa la herramienta ${eleccion.receta}. No uses consultar ni resumir.`
-      : "";
+    : deUso
+      ? "\nEsta pregunta es de cómo se hace, dónde está o qué es. Responde con las fichas de CÓMO FUNCIONA. Si la pantalla no está, usa como_funciona. No des cifras y no uses consultar."
+      : eleccion
+        ? `\nPara esta pregunta usa la herramienta ${eleccion.receta}. No uses consultar ni resumir.`
+        : "";
   const system = `${manualDe(modulos, {
     hoy: hoyPanama(),
     empresas: await empresas(),
@@ -362,6 +365,7 @@ export async function responderAsistente(opts: {
   }
   const soloBusqueda =
     !oficial &&
+    !deUso &&
     consultas.length > 0 &&
     consultas.every((c) => c.herramienta === "consultar" || c.herramienta === "resumir" || c.herramienta === "columnas");
   if (soloBusqueda && !/búsqueda en la base/i.test(texto)) {

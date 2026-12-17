@@ -62,6 +62,9 @@ const elecciones: [string, string | null, boolean][] = [
   ["choque del AL 53", "choque_carro", true],
   ["¿Quién está por terminar?", "plan_cuotas", true],
   ["¿Dónde veo el estado de cuenta?", null, false],
+  ["¿Cómo se aprueba una solicitud?", null, false],
+  ["¿Cómo se hace el inventario?", null, false],
+  ["¿Cómo funciona la agenda?", null, false],
 ];
 for (const [pregunta, receta, lista] of elecciones) {
   const e = elegirConsulta(pregunta);

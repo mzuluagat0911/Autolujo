@@ -62,10 +62,18 @@ function nombreEx(texto: string): string | undefined {
   return m?.[1];
 }
 
+const USO =
+  /\b(d[oó]nde|c[oó]mo funciona|c[oó]mo se hace|c[oó]mo hago|c[oó]mo (?:se|lo) (?:usa|registra|aprueba|crea|cita|ancla|carga|concilia|imprime|guarda|cierra|calcula)|qu[eé] es|para qu[eé] sirve|pasos para)\b/i;
+
+/** Cómo se hace, dónde está, qué es. No es una cifra. */
+export function esPreguntaDeUso(pregunta: string): boolean {
+  return USO.test(pregunta.trim());
+}
+
 /** null = no hay consulta oficial; el modelo puede buscar, y la respuesta lo dice. */
 export function elegirConsulta(pregunta: string): Eleccion | null {
   const t = pregunta.trim();
-  if (!t || /\b(d[oó]nde|c[oó]mo funciona|qu[eé] es|para qu[eé] sirve)\b/i.test(t)) return null;
+  if (!t || esPreguntaDeUso(t)) return null;
 
   const carro = carroDe(t);
   const fecha = fechaDe(t);
