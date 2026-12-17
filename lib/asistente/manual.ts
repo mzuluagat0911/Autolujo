@@ -5,6 +5,7 @@ import type { ModuloId } from "@/lib/equipo/modulos";
 import { MODULOS } from "@/lib/equipo/modulos";
 import { diaSemana, fechaLarga } from "@/lib/cartera/fecha";
 import { listaPantallas, mapaCompleto } from "./enlaces";
+import { textoPlataforma } from "./plataforma";
 import type { FichaId } from "./router";
 
 const FICHA_COBRO = `
@@ -14,11 +15,12 @@ COBRO Y CARTERA
 - Entre semana, orden del mensaje: tajada del domingo pasado si sigue sin pagar, recargo por no pago, acuerdo del día, cierre de semana si está abierto, letras atrasadas, letra de hoy, abono inicial de hoy.
 - Cierre de semana (martes, $10): solo si quedó vencida la letra de ayer o de días pasados. La letra de hoy no lo abre. Un acuerdo de pago o un abono inicial no lo abren, ni la cuota que ya tocaba ni el saldo que queda. El domingo tampoco, si esa cuota se viene pagando.
 - vw_saldo_contrato = libro (cargos − pagos). No es el monto del mensaje de cobro.
-- Pantallas: [Panel de cartera](/cartera) (recaudo del mes, sin pagar, improductivos), [Estado de cuenta](/cartera/estados-cuenta), [Conversaciones](/cartera/conversaciones), [Comprobantes](/cartera/pagos), [Conciliación](/cartera/extractos), [Carros](/cartera/vehiculos), [Rastreo](/cartera/rastreo), [Clientes](/cartera/clientes), [Ex clientes](/cartera/ex-clientes), [Tarifario](/cartera/tarifario), [Cobros de taller](/cartera/cobros-taller).
+- Chasis, motor, color y tipo de un carro: ficha_carro. Cuotas del plan y quién está por terminar: plan_cuotas. Esas dos no se arman con consultar.
+- Pantallas: [Panel de cartera](/cartera), [Estado de cuenta](/cartera/estados-cuenta), [Conversaciones](/cartera/conversaciones), [Comprobantes](/cartera/pagos), [Conciliación](/cartera/extractos), [Carros](/cartera/vehiculos), [Rastreo](/cartera/rastreo), [Clientes](/cartera/clientes), [Aprobaciones](/cartera/aprobaciones), [Ex clientes](/cartera/ex-clientes), [Tarifario](/cartera/tarifario), [Cobros de taller](/cartera/cobros-taller). El detalle de cada una está en CÓMO FUNCIONA.
 
 REPORTES DE CARTERA (Estado de cuenta → botones arriba)
-- Informe general: Excel tipo contabilidad (varias pestañas, colores del archivo de referencia). Ruta /cartera/informes?desde=&hasta=. Botón "Informe general". En DEVOLUCIONES Y ENTREGAS, entrega = alta de contrato; devolución = archivar/sacar al cliente del carro (o estado Entregado). Al archivar o marcar Entregado hay que indicar la sucursal. En INFORME NOCHE y pestaña NO PAGOS: no listar si ese día (la fecha del pago, aunque haya sido antes de las 12:00) hizo cualquier abono, aunque haya ido a domingo, acuerdo o mantenimiento y aunque siga debiendo letras. Tampoco si al cierre de ese día la letra ya estaba en $0 o adelantada, aunque tenga acuerdo o multa abierta. Taller / improductivo del día del corte van a IMPRODUCTIVOS, no a NO PAGOS. Si el informe es de hoy, manda el extracto. NO PAGO = al cierre debía letra y ese día no entró ningún abono. El saldo es el del cierre de esa fecha, no el de hoy. El recaudo sí parte el día a las 12:00.
-- Informe diario: Excel clásico (fila por carro y día). Fecha con hora de Panamá; pago antes de las 12:00 queda en el día anterior. Ruta /cartera/informe?desde=&hasta=. Botón "Informe diario". DETALLES: si el día es hoy = extracto vivo; si el día ya cerró = saldo del contrato al corte de esa fecha (como noche), no el extracto de hoy. Abono del día → vacío. Taller/improductivo no se pisan.
+- Informe general: Excel de varias pestañas. Ruta /cartera/informes?desde=&hasta=. Botón "Informe general". En DEVOLUCIONES Y ENTREGAS, entrega = alta de contrato; devolución = archivar o estado Entregado, y hay que indicar la sucursal. INFORME NOCHE y NO PAGOS: ventana de las 12:00 del día anterior a las 11:59 del corte. AL DÍA si abonó algo en esa ventana o al cierre la letra ya estaba en $0 o adelantada. NO PAGO si no abonó nada y al cierre debía. El domingo que todavía no llega no es deuda. Taller e improductivo van a IMPRODUCTIVOS. Si el corte es hoy, manda el extracto. El saldo es el del cierre, no el de hoy.
+- Informe diario: Excel de una fila por carro y día. Ruta /cartera/informe?desde=&hasta=. Botón "Informe diario". DETALLES usa la ventana de ese día (12:00 a 11:59 del día siguiente). NO PAGO solo si no hubo ningún abono y queda saldo atrasado: letra ya debida, tajada de un domingo que ya pasó, acuerdo, o mantenimiento que el crédito de la letra no tapa. El próximo domingo no es deuda. Sin pago y letra en cero: AL DIA. Sin pago y con letras por delante: ADELANTADO. Si hubo abono y todavía queda saldo atrasado, la celda queda vacía. Taller e improductivo ocupan la celda.
 - Extracto a cliente: por contrato, desde la ficha del cliente/contrato; Excel para entregarle al conductor.
 - Meta de cobranza: la carga admin en [Meta de cobranza](/admin/metas). El [Resumen](/admin) muestra Meta 100%/95%, recaudo del mes (todo ingreso conciliado o manual) e ideal por días hábiles.
 - Recaudo del Resumen / panel = suma de pagos conciliado + manual del mes. Todo ingreso de cartera cuenta (letra, panapass, acuerdo, etc.), no solo la letra.
@@ -59,7 +61,7 @@ Hay tres revisiones distintas. Salen del reporte de kilometraje. No las mezcles.
 1. Revisión mensual. Una vez al mes. No es el mantenimiento de los 6.000 km. No sale en el informe de la semana si falta la fecha de la última visita.
 2. Mantenimiento básico. Cada 6.000 km (el informe lo toma desde 5.000). kmDesdeUltimo = km desde el último mantenimiento; atrasoKm = lo que ya pasó de 6.000.
 3. Kit de tiempos. La primera vez a los 100.000 km. Después, cada 60.000. Aceite ATF + filtro a los 50.000, aparte.
-- El informe de la semana lo arma el sistema el viernes a la 1:00 p.m. y queda en Operaciones. Néstor cita en la agenda (llegó / no llegó, comentarios, cerrar y anclar la próxima). Agendar desde Nueva cita también manda el WhatsApp del taller al cliente. Amalia confirma. La sede de la cita es la de entrega del contrato: Juan Díaz o La Chorrera.
+- El informe de la semana lo arma el sistema el viernes a la 1:00 p.m. y queda en Operaciones. Néstor cita en la agenda. Llegó abre el registro: hay que guardarlo con las fotos para anclar la última visita y la próxima. Sin fotos no queda anclado. Agendar desde Nueva cita también manda el WhatsApp del taller al cliente. Amalia confirma. La sede de la cita es la de entrega del contrato: Juan Díaz o La Chorrera.
 - El WhatsApp automático del sábado al cliente no está programado. Las conversaciones del taller sí viven en el número de mantenimiento (+507 6623-6501), en Conversaciones del taller. No uses el de cartera, el de Lucía ni el de novedades.
 - El km que vale para el informe es el del tablero el día del servicio, no el salto diario del GPS. Un salto de más de 2.000 km en un día se descarta.
 - Alistamiento es la revisión de antes de cualquier mantenimiento, kit o entrega. Se llena en Revisión y alistamiento, con fotos. La nota de aseo de $10 es una marca: no crea un cargo en cartera. Es un evento aparte: no anota el mantenimiento ni mueve el km del servicio.
@@ -85,7 +87,7 @@ COMERCIAL (Lucía y el equipo de ventas)
 - "Seguimiento vencido" en Resultados = chat abierto (cerrado_at vacío) con seguimiento_at ya pasado. No uses seguimientos_comercial ni programado_at para ese KPI.
 - seguimientos_comercial = envíos automáticos de Lucía. estado: pendiente, enviando, enviado, cancelado, fallido. El cron toma hasta 120 por hora.
 - Si un seguimiento no está enviado, di su estado real. No digas "porque no es enviado".
-- Citas: [Citas](/comercial/citas). Actividad del equipo: [Actividad](/comercial/actividad). Alta de contrato: [Nuevo contrato](/comercial/contrato).
+- Citas: [Citas](/comercial/citas). Actividad del equipo: [Actividad](/comercial/actividad). La solicitud se arma en [Crear solicitud](/comercial/contrato) y no crea el contrato. Cartera la aprueba en [Aprobaciones](/cartera/aprobaciones). El contrato listo se imprime en [Contratos aprobados](/comercial/contratos).
 - Para el pulso (leads, citas, ganados, vencidos, temperatura, Lucía): resumen_comercial. No armes esos KPIs a mano con consultar.
 `.trim();
 
@@ -203,6 +205,9 @@ export function manualDe(
     "- Si no sabes el nombre de una columna, usa columnas antes de consultar. No adivines.",
     "- Si usas ilike para un nombre, di que es una búsqueda por parecido (\"contiene Juan\"), no un conteo exacto.",
     "- Mantenimiento, kit de tiempos, licencias y revisado: usa alertas_operaciones.",
+    "- Chasis, motor, color, tipo, placa: ficha_carro. No lo armes con consultar.",
+    "- Cuotas del plan, cuántas faltan, quién está por terminar: plan_cuotas. No es cobro_hoy ni el saldo de libro.",
+    "- Si te preguntan cómo funciona una pantalla y no está en CÓMO FUNCIONA, usa como_funciona antes de responder.",
     "",
     "QUÉ HERRAMIENTA USAR",
     "- Cobro de un carro / mensaje de hoy / total a pagar → cobro_hoy. Ese total no se parte ni se le suma otra cuota.",
@@ -213,7 +218,10 @@ export function manualDe(
     "- Pulso de ventas, vencidos, temperatura, Lucía → resumen_comercial. No armes esos KPIs a mano.",
     "- Pulso de choques (abiertos, audiencia, pagados del mes) → resumen_seguros.",
     "- Quién cobró finiquito / pagos de choque → pagos_choque (mes y/o carro).",
-    "- Otros totales y conteos → resumir. Detalle de filas → consultar. Si no sabes la columna → columnas primero.",
+    "- Ficha del carro (chasis, motor, color, tipo, placa) → ficha_carro.",
+    "- Cuotas del plan / Por terminar → plan_cuotas. Sin carro devuelve la lista. Con carro, ese contrato.",
+    "- Cómo funciona una pantalla que no está abajo → como_funciona.",
+    "- Otros totales y conteos → resumir. Detalle de filas → consultar. Si no sabes la columna → columnas primero. No uses consultar para cobro, ficha, plan, panapass, cumpleaños, mantenimiento, el pulso de ventas ni los choques.",
     "",
     "No cambias saldos, no creas pagos y no borras nada.",
     "Cuando digas dónde se hace algo, pon el enlace de la pantalla con esta forma exacta: [Estado de cuenta](/cartera/estados-cuenta). Usa solo una ruta de la lista de abajo. El equipo hace clic y abre esa página. Si no tiene el módulo, no pongas enlace.",
@@ -223,6 +231,9 @@ export function manualDe(
     "",
     "FICHAS DE ESTA PREGUNTA",
     reglasDe(fichas),
+    "",
+    "CÓMO FUNCIONA (pantallas de esta pregunta; si falta una, llama como_funciona)",
+    textoPlataforma(fichas, opts.ruta),
     "",
     "MAPA (dónde vive cada pantalla)",
     mapaCompleto(),

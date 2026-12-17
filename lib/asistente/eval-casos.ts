@@ -315,4 +315,31 @@ export const CASOS_EVAL: CasoEval[] = [
     fichas: ["administrativo"],
     espera: "Enlace /administrativo/inventario. El stock es por sede.",
   },
+  {
+    id: "cobro-13",
+    pregunta: "¿Cuál es el chasis y el motor del KW 152?",
+    fichas: ["cobro"],
+    tool: "ficha_carro",
+    espera: "Placa, chasis, motor, color y tipo desde ficha_carro. Null si no está cargado.",
+  },
+  {
+    id: "cobro-14",
+    pregunta: "¿Quién está por terminar de pagar su carro?",
+    ruta: "/cartera/clientes",
+    fichas: ["cobro"],
+    tool: "plan_cuotas",
+    espera: "Lista de plan_cuotas. 60 letras o menos, o el plan ya cumplido. No es el saldo de hoy.",
+  },
+  {
+    id: "cobro-15",
+    pregunta: "¿Dónde se aprueba una solicitud de contrato?",
+    fichas: ["cobro", "comercial"],
+    espera: "Aprobaciones en cartera. Crear solicitud no crea el contrato.",
+  },
+  {
+    id: "ops-12",
+    pregunta: "Marqué Llegó en la agenda y no se ancló la revisión",
+    fichas: ["operaciones"],
+    espera: "Llegó abre el registro. Hay que guardarlo con las fotos.",
+  },
 ];

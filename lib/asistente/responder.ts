@@ -18,6 +18,8 @@ import { manualDe } from "./manual";
 import { fichasPara, rutaAsistenteOk } from "./router";
 import { pagosChoque, resumenSeguros } from "./seguros";
 import { cifrasSinFuente } from "./verificar";
+import { fichaDeCarro, planCuotasDe } from "./datos";
+import { buscarPantallas } from "./plataforma";
 
 export type TurnoAsistente = { rol: "user" | "assistant"; texto: string };
 
@@ -57,6 +59,30 @@ function herramientas(modulos: readonly ModuloId[]) {
         carro: z.string().optional(),
       }),
       execute: async (input) => alertasOperaciones(input.tipo, !input.todos, input.carro),
+    }),
+    ficha_carro: tool({
+      description:
+        "Ficha de Carros: placa, marca, modelo, año, color, tipo, chasis, motor, Panapass, km y estado. Acepta 92, AL10, KW130, G07, o un chasis o motor. Es la única fuente de chasis, motor, color y tipo.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => fichaDeCarro(input.carro),
+    }),
+    plan_cuotas: tool({
+      description:
+        "Cuotas del plan (lunes a sábado contra el total del contrato). Con carro: ese contrato. Sin carro: quién está Por terminar (60 o menos, o el plan ya cumplido). No es lo que deben hoy: eso es cobro_hoy.",
+      inputSchema: z.object({ carro: z.string().optional() }),
+      execute: async (input) => planCuotasDe({ carro: input.carro }),
+    }),
+    como_funciona: tool({
+      description:
+        "Cómo funciona una pantalla. Pasa el nombre (Carros, Clientes, Aprobaciones, Agenda, Meta de cobranza) o la ruta. Úsala antes de explicar una pantalla que no esté ya en las fichas de esta pregunta.",
+      inputSchema: z.object({ tema: z.string() }),
+      execute: async (input) => {
+        const halladas = buscarPantallas(input.tema);
+        if (halladas.length === 0) return { error: "No hay una pantalla con ese nombre." };
+        return {
+          pantallas: halladas.map((p) => ({ nombre: p.label, ruta: p.href, que: p.que })),
+        };
+      },
     }),
     panapass: tool({
       description:
@@ -190,8 +216,8 @@ export async function responderAsistente(opts: {
       messages: msgs,
       tools,
       stopWhen: ({ steps }) => steps.length >= 10,
-      temperature: 0.15,
-      maxOutputTokens: 1200,
+      temperature: 0.1,
+      maxOutputTokens: 1600,
     });
     for (const step of result.steps) {
       for (const r of step.toolResults) {

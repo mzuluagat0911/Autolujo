@@ -2,6 +2,7 @@
 //   npm run probar:asistente
 
 import { CASOS_EVAL } from "@/lib/asistente/eval-casos";
+import { buscarPantallas, textoPlataforma } from "@/lib/asistente/plataforma";
 import { fichasPara } from "@/lib/asistente/router";
 
 let ok = 0;
@@ -24,8 +25,29 @@ for (const c of CASOS_EVAL) {
   }
 }
 
+const conocimiento = textoPlataforma(["cobro", "operaciones", "comercial", "seguros", "administrativo"]);
+const debe = [
+  ["/cartera/vehiculos", "chasis"],
+  ["/cartera/clientes", "Por terminar"],
+  ["/cartera/aprobaciones", "aprueba"],
+  ["/operaciones/agenda", "Llegó abre el registro"],
+  ["/comercial/contrato", "no crea"],
+  ["/admin/metas", "Meta 100%"],
+];
+for (const [href, frase] of debe) {
+  const pantalla = buscarPantallas(href)[0];
+  const texto = conocimiento;
+  if (!pantalla || !texto.includes(href) || !texto.includes(frase)) {
+    fail += 1;
+    console.log(`FAIL pantalla ${href} · ${frase}`);
+  } else {
+    ok += 1;
+    console.log(`ok  pantalla ${pantalla.label}`);
+  }
+}
+
 console.log("");
-console.log(`${ok}/${CASOS_EVAL.length} router ok · ${fail} fallos`);
+console.log(`${ok}/${CASOS_EVAL.length + debe.length} router ok · ${fail} fallos`);
 console.log("Tools/tono: revisar a mano con el campo 'espera' de cada caso en lib/asistente/eval-casos.ts");
 
 if (fail > 0) process.exit(1);
