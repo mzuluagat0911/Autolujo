@@ -18,6 +18,23 @@ import { manualDe } from "./manual";
 import { fichasPara, rutaAsistenteOk } from "./router";
 import { pagosChoque, resumenSeguros } from "./seguros";
 import { cifrasSinFuente } from "./verificar";
+import { fichaDeCarro, planCuotasDe } from "./datos";
+import { elegirConsulta, esPreguntaDeUso } from "./elegir";
+import { buscarPantallas } from "./plataforma";
+import {
+  acuerdosDeCarro,
+  cargosDeCarro,
+  choqueDeCarro,
+  citasDeCarro,
+  exClienteDe,
+  hojaDeCarro,
+  inventarioDe,
+  metaDeMes,
+  pagosDeCarro,
+  polizaDeCarro,
+  correrReceta,
+  solicitudesDe,
+} from "./recetas";
 
 export type TurnoAsistente = { rol: "user" | "assistant"; texto: string };
 
@@ -57,6 +74,30 @@ function herramientas(modulos: readonly ModuloId[]) {
         carro: z.string().optional(),
       }),
       execute: async (input) => alertasOperaciones(input.tipo, !input.todos, input.carro),
+    }),
+    ficha_carro: tool({
+      description:
+        "Ficha de Carros: placa, marca, modelo, año, color, tipo, chasis, motor, Panapass, km y estado. Acepta 92, AL10, KW130, G07, o un chasis o motor. Es la única fuente de chasis, motor, color y tipo.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => fichaDeCarro(input.carro),
+    }),
+    plan_cuotas: tool({
+      description:
+        "Cuotas del plan (lunes a sábado contra el total del contrato). Con carro: ese contrato. Sin carro: quién está Por terminar (60 o menos, o el plan ya cumplido). No es lo que deben hoy: eso es cobro_hoy.",
+      inputSchema: z.object({ carro: z.string().optional() }),
+      execute: async (input) => planCuotasDe({ carro: input.carro }),
+    }),
+    como_funciona: tool({
+      description:
+        "Cómo funciona una pantalla. Pasa el nombre (Carros, Clientes, Aprobaciones, Agenda, Meta de cobranza) o la ruta. Úsala antes de explicar una pantalla que no esté ya en las fichas de esta pregunta.",
+      inputSchema: z.object({ tema: z.string() }),
+      execute: async (input) => {
+        const halladas = buscarPantallas(input.tema);
+        if (halladas.length === 0) return { error: "No hay una pantalla con ese nombre." };
+        return {
+          pantallas: halladas.map((p) => ({ nombre: p.label, ruta: p.href, que: p.que })),
+        };
+      },
     }),
     panapass: tool({
       description:
@@ -142,6 +183,66 @@ function herramientas(modulos: readonly ModuloId[]) {
       inputSchema: z.object({ mes: z.string().optional() }),
       execute: async (input) => resumenSeguros(input),
     }),
+    pagos_carro: tool({
+      description:
+        "Pagos conciliados o manuales de un carro. Con fecha YYYY-MM-DD usa la ventana de las 12:00 a las 11:59 del día siguiente. Un pendiente no cuenta. No uses consultar para esto.",
+      inputSchema: z.object({ carro: z.string(), fecha: z.string().optional() }),
+      execute: async (input) => pagosDeCarro(input.carro, input.fecha),
+    }),
+    cargos_carro: tool({
+      description:
+        "Cargos aparte de la letra de un carro. Si el mismo monto ya está enganchado a un pago, el espejo no entra. Lo de hoy sigue siendo cobro_hoy.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => cargosDeCarro(input.carro),
+    }),
+    acuerdos_carro: tool({
+      description: "Acuerdos activos de un carro: abono inicial o acuerdo de pago, con saldo y cuotas. No es lo que se cobra hoy.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => acuerdosDeCarro(input.carro),
+    }),
+    ex_cliente: tool({
+      description: "Saldo y estado de ex clientes. Con carro o nombre, filtra. Sin eso, el conteo por estado. No devuelve teléfono ni cédula.",
+      inputSchema: z.object({ carro: z.string().optional(), nombre: z.string().optional() }),
+      execute: async (input) => exClienteDe(input),
+    }),
+    solicitudes: tool({
+      description: "Solicitudes de contrato. pendiente = las que cartera no ha aprobado. aprobada = las ya aprobadas.",
+      inputSchema: z.object({ vista: z.enum(["pendiente", "aprobada"]).optional() }),
+      execute: async (input) => solicitudesDe(input.vista ?? "pendiente"),
+    }),
+    citas_carro: tool({
+      description: "Citas de la agenda de un carro: tipo, fecha, sede y estado.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => citasDeCarro(input.carro),
+    }),
+    hoja_carro: tool({
+      description: "Últimos eventos de la hoja de vida de un carro.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => hojaDeCarro(input.carro),
+    }),
+    inventario: tool({
+      description: "Existencia de una pieza por sede. codigo opcional. sede: juan_diaz o chorrera. Sin sede muestra las dos.",
+      inputSchema: z.object({
+        codigo: z.string().optional(),
+        sede: z.enum(["juan_diaz", "chorrera"]).optional(),
+      }),
+      execute: async (input) => inventarioDe(input),
+    }),
+    meta_mes: tool({
+      description: "Meta 100% del mes, la misma de Resumen. mes opcional YYYY-MM. No es el recaudo.",
+      inputSchema: z.object({ mes: z.string().optional() }),
+      execute: async (input) => metaDeMes(input.mes),
+    }),
+    poliza_carro: tool({
+      description: "Póliza de un carro, o las que vencen en 30 días si no pasas carro.",
+      inputSchema: z.object({ carro: z.string().optional() }),
+      execute: async (input) => polizaDeCarro(input.carro),
+    }),
+    choque_carro: tool({
+      description: "Choque de un carro: sección, vía, destino y finiquito. Para el pulso del mes usa resumen_seguros.",
+      inputSchema: z.object({ carro: z.string() }),
+      execute: async (input) => choqueDeCarro(input.carro),
+    }),
     pagos_choque: tool({
       description:
         "Lista quién cobró finiquito de choque. mes opcional YYYY-MM (por defecto este mes, por fechaPago). carro opcional (92, AL10, KW130).",
@@ -170,13 +271,26 @@ export async function responderAsistente(opts: {
   const pregunta = [...opts.historial].reverse().find((m) => m.rol === "user")?.texto ?? "";
   const ruta = rutaAsistenteOk(opts.ruta);
   const { fichas, pantalla } = fichasPara(pregunta, ruta);
+  const deUso = esPreguntaDeUso(pregunta);
+  const eleccion = deUso ? null : elegirConsulta(pregunta);
+  let oficial: unknown = null;
+  if (eleccion?.lista) {
+    oficial = await correrReceta(eleccion);
+  }
+  const guia = oficial
+    ? `\nCONSULTA OFICIAL ya corrida (${eleccion?.receta}). Redacta solo estos datos. No los recalcules y no uses consultar para esta cifra.\n${JSON.stringify(oficial).slice(0, 7000)}`
+    : deUso
+      ? "\nEsta pregunta es de cómo se hace, dónde está o qué es. Responde con las fichas de CÓMO FUNCIONA. Si la pantalla no está, usa como_funciona. No des cifras y no uses consultar."
+      : eleccion
+        ? `\nPara esta pregunta usa la herramienta ${eleccion.receta}. No uses consultar ni resumir.`
+        : "";
   const system = `${manualDe(modulos, {
     hoy: hoyPanama(),
     empresas: await empresas(),
     fichas,
     pantalla,
     ruta,
-  })}\n${textoCatalogo(modulos)}`;
+  })}\n${textoCatalogo(modulos)}${guia}`;
   const messages: ModelMessage[] = opts.historial.slice(-12).map((m) => ({
     role: m.rol,
     content: m.texto.slice(0, 4000),
@@ -190,8 +304,8 @@ export async function responderAsistente(opts: {
       messages: msgs,
       tools,
       stopWhen: ({ steps }) => steps.length >= 10,
-      temperature: 0.15,
-      maxOutputTokens: 1200,
+      temperature: 0.1,
+      maxOutputTokens: 1600,
     });
     for (const step of result.steps) {
       for (const r of step.toolResults) {
@@ -248,6 +362,14 @@ export async function responderAsistente(opts: {
   }
   if (sueltas.length > 0) {
     texto = `${texto}\n\nOjo: no pude confirmar ${sueltas.join(", ")} con la base. Tómalo como no validado.`;
+  }
+  const soloBusqueda =
+    !oficial &&
+    !deUso &&
+    consultas.length > 0 &&
+    consultas.every((c) => c.herramienta === "consultar" || c.herramienta === "resumir" || c.herramienta === "columnas");
+  if (soloBusqueda && !/búsqueda en la base/i.test(texto)) {
+    texto = `${texto}\n\nEsto salió de una búsqueda en la base, no de una consulta oficial de la pantalla.`;
   }
   return { texto, consultas, sinValidar: sueltas, reintento };
 }

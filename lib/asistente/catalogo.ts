@@ -12,8 +12,8 @@ export type TablaAsistente = {
 
 const TABLAS: readonly TablaAsistente[] = [
   { nombre: "empresas", modulos: ["resumen", "cartera", "operaciones", "comercial", "seguros", "configuracion"], uso: "Autolujo, Kowua y Gold. codigo, nombre." },
-  { nombre: "vehiculos", modulos: ["resumen", "cartera", "operaciones", "comercial", "seguros"], uso: "Carro: numero, placa, panapass (el número del tag: sí se dice), marca, modelo, anio, km_actual, estado, empresa_id." },
-  { nombre: "contratos", modulos: ["resumen", "cartera", "operaciones", "comercial", "seguros"], uso: "Contrato activo o no: letra_diaria, fecha_inicio, estado, saldo_inicial, vehiculo_id, cliente_id." },
+  { nombre: "vehiculos", modulos: ["resumen", "cartera", "operaciones", "comercial", "seguros"], uso: "Carro: numero, placa, panapass (el número del tag: sí se dice), marca, modelo, anio, color, tipo, chasis, numero_motor, km_actual, estado, empresa_id. Para la ficha usa ficha_carro, no esta tabla." },
+  { nombre: "contratos", modulos: ["resumen", "cartera", "operaciones", "comercial", "seguros"], uso: "Contrato: letra_diaria, fecha_inicio, fecha_inicio_letra, num_cuotas_total, estado, saldo_inicial, vehiculo_id, cliente_id. Las cuotas que faltan no se calculan aquí: usa plan_cuotas." },
   { nombre: "vw_saldo_contrato", modulos: ["resumen", "cartera"], uso: "Saldo del libro por contrato (contrato_id, saldo_actual). No es el 'a pagar hoy'." },
   { nombre: "metas_cobranza", modulos: ["resumen", "configuracion"], uso: "Meta de cobranza mensual (mes = día 1, meta_100). El Resumen la usa como Meta 100%." },
   { nombre: "clientes", modulos: ["cartera", "comercial"], uso: "Nombre, notas y fecha_nacimiento (cumpleaños). Cédula, teléfono y dirección no se devuelven." },
@@ -24,6 +24,7 @@ const TABLAS: readonly TablaAsistente[] = [
   { nombre: "conversaciones", modulos: ["cartera"], uso: "Chats de cobro: etiqueta, modo, estado." },
   { nombre: "mensajes", modulos: ["cartera"], uso: "Mensajes del chat de cobro. Pide pocos y recientes." },
   { nombre: "ex_clientes", modulos: ["cartera"], uso: "Ex clientes: nombre, carro, saldo, motivo, estado (cobro|acuerdo|pausado|cerrado|baja), origen (excel|manual|archivo), contrato_id." },
+  { nombre: "solicitudes_contrato", modulos: ["cartera", "comercial"], uso: "Solicitud de comercial que cartera aprueba. estado: pendiente, aprobada, rechazada, cancelada. carro_numero, empresa_codigo, letra_diaria, sucursal, fecha_inicio. Aprobar crea el cliente y el contrato. No leas teléfono ni WhatsApp." },
   { nombre: "recordatorios", modulos: ["cartera"], uso: "Recordatorios de cartera." },
   { nombre: "salidas_autorizadas", modulos: ["cartera", "operaciones"], uso: "Salidas al interior autorizadas." },
   { nombre: "salidas_alertas", modulos: ["cartera", "operaciones"], uso: "Alertas de salida." },
