@@ -3,7 +3,7 @@
 
 import { CASOS_EVAL } from "@/lib/asistente/eval-casos";
 import { elegirConsulta } from "@/lib/asistente/elegir";
-import { buscarPantallas, textoPlataforma } from "@/lib/asistente/plataforma";
+import { buscarPantallas, pantallasDeUso, textoPlataforma } from "@/lib/asistente/plataforma";
 import { fichasPara } from "@/lib/asistente/router";
 
 let ok = 0;
@@ -62,6 +62,8 @@ const elecciones: [string, string | null, boolean][] = [
   ["choque del AL 53", "choque_carro", true],
   ["¿Quién está por terminar?", "plan_cuotas", true],
   ["¿Dónde veo el estado de cuenta?", null, false],
+  ["¿Sabes dónde ver cuántas cuotas le faltan a un cliente?", "plan_cuotas", true],
+  ["¿Dónde veo cuántas cuotas le faltan al 92?", "plan_cuotas", true],
   ["¿Cómo se aprueba una solicitud?", null, false],
   ["¿Cómo se hace el inventario?", null, false],
   ["¿Cómo funciona la agenda?", null, false],
@@ -80,8 +82,42 @@ for (const [pregunta, receta, lista] of elecciones) {
   }
 }
 
+const conNombre = elegirConsulta("¿Cuántas cuotas le faltan a Roberto González?");
+if (conNombre?.receta !== "plan_cuotas" || conNombre.nombre !== "Roberto González" || conNombre.carro) {
+  fail += 1;
+  console.log(`FAIL nombre cuotas → ${JSON.stringify(conNombre)}`);
+} else {
+  ok += 1;
+  console.log("ok  cuotas por nombre");
+}
+const generico = elegirConsulta("¿Sabes dónde ver cuántas cuotas le faltan a un cliente?");
+if (generico?.receta !== "plan_cuotas" || generico.nombre || generico.carro) {
+  fail += 1;
+  console.log(`FAIL cuotas genérico no debe llevar nombre → ${JSON.stringify(generico)}`);
+} else {
+  ok += 1;
+  console.log("ok  cuotas genérico consulta la lista");
+}
+const al92 = elegirConsulta("¿Dónde veo cuántas cuotas le faltan al 92?");
+if (al92?.receta !== "plan_cuotas" || al92.carro !== "92") {
+  fail += 1;
+  console.log(`FAIL carro 92 → ${JSON.stringify(al92)}`);
+} else {
+  ok += 1;
+  console.log("ok  cuotas del 92");
+}
+
+const dondeCuotas = pantallasDeUso("¿Sabes dónde ver cuántas cuotas le faltan a un cliente?");
+if (dondeCuotas[0]?.href !== "/cartera/clientes") {
+  fail += 1;
+  console.log(`FAIL pantallas de uso cuotas → ${dondeCuotas.map((p) => p.href).join(",") || "ninguna"}`);
+} else {
+  ok += 1;
+  console.log("ok  dónde ver cuotas → Clientes");
+}
+
 console.log("");
-console.log(`${ok}/${CASOS_EVAL.length + debe.length + elecciones.length} router ok · ${fail} fallos`);
+console.log(`${ok}/${CASOS_EVAL.length + debe.length + elecciones.length + 4} router ok · ${fail} fallos`);
 console.log("Tools/tono: revisar a mano con el campo 'espera' de cada caso en lib/asistente/eval-casos.ts");
 
 if (fail > 0) process.exit(1);
