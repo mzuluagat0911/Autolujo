@@ -135,6 +135,68 @@ export async function createVehiculo(formData: FormData): Promise<void> {
 
 export type ResultadoFicha = { ok: boolean; msg: string };
 
+function textoFicha(v: string | null | undefined, max: number): string | null | { error: string } {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  if (s.length > max) return { error: "largo" };
+  return s;
+}
+
+function identificadorFicha(v: string | null | undefined, max: number): string | null | { error: string } {
+  const s = textoFicha(v, max);
+  if (s == null || typeof s !== "string") return s;
+  return s.replace(/\s+/g, "").toUpperCase();
+}
+
+/** Placa, chasis, motor y el resto de la ficha que imprime el contrato. */
+function patchFicha(input: {
+  placa?: string | null;
+  marca?: string | null;
+  modelo?: string | null;
+  anio?: string | null;
+  color?: string | null;
+  tipo?: string | null;
+  chasis?: string | null;
+  numero_motor?: string | null;
+  panapass?: string | null;
+}): { ok: true; patch: Record<string, string | number | null> } | { ok: false; msg: string } {
+  const patch: Record<string, string | number | null> = {};
+  const poner = (
+    clave: string,
+    raw: string | null | undefined,
+    max: number,
+    etiqueta: string,
+    id: boolean,
+  ): string | null => {
+    if (raw === undefined) return null;
+    const valor = id ? identificadorFicha(raw, max) : textoFicha(raw, max);
+    if (valor && typeof valor !== "string") return `${etiqueta} es demasiado largo.`;
+    patch[clave] = valor;
+    return null;
+  };
+  const error =
+    poner("placa", input.placa, 20, "La placa", true) ||
+    poner("marca", input.marca, 40, "La marca", false) ||
+    poner("modelo", input.modelo, 40, "El modelo", false) ||
+    poner("color", input.color, 40, "El color", false) ||
+    poner("tipo", input.tipo, 40, "El tipo", false) ||
+    poner("chasis", input.chasis, 40, "El chasis", true) ||
+    poner("numero_motor", input.numero_motor, 40, "El número de motor", true) ||
+    poner("panapass", input.panapass, 20, "El PanaPass", false);
+  if (error) return { ok: false, msg: error };
+  if (input.anio !== undefined) {
+    const anioRaw = String(input.anio ?? "").trim();
+    if (!anioRaw) patch.anio = null;
+    else if (!/^\d{4}$/.test(anioRaw)) return { ok: false, msg: "El año tiene que ser de 4 dígitos." };
+    else {
+      const anio = Number(anioRaw);
+      if (anio < 1980 || anio > 2035) return { ok: false, msg: "El año del carro no calza." };
+      patch.anio = anio;
+    }
+  }
+  return { ok: true, patch };
+}
+
 /**
  * Cambia el número del carro y, si tiene contrato activo, el nombre y el
  * celular del arrendatario. El siguiente extracto / recordatorio sale al
@@ -143,6 +205,15 @@ export type ResultadoFicha = { ok: boolean; msg: string };
 export async function guardarIdentidadCarro(input: {
   vehiculoId: string;
   numero: string;
+  placa?: string | null;
+  marca?: string | null;
+  modelo?: string | null;
+  anio?: string | null;
+  color?: string | null;
+  tipo?: string | null;
+  chasis?: string | null;
+  numero_motor?: string | null;
+  panapass?: string | null;
   clienteId: string | null;
   nombre: string | null;
   celular: string | null;
@@ -162,6 +233,8 @@ export async function guardarIdentidadCarro(input: {
   const celularRaw = input.celular == null ? null : String(input.celular).trim();
   if (!id) return { ok: false, msg: "Falta el carro." };
   if (!numero || numero.length > 20) return { ok: false, msg: "El número del carro es obligatorio." };
+  const ficha = patchFicha(input);
+  if (!ficha.ok) return ficha;
 
   try {
     const sb = createServerSupabase();
@@ -227,7 +300,10 @@ export async function guardarIdentidadCarro(input: {
       const letra = Number(input.letra);
       if (!genero) return { ok: false, msg: "Indicá el género (Sr. / Sra.) para enlazar el cliente." };
       if (!(letra > 0)) return { ok: false, msg: "La letra diaria es obligatoria para que el cobro funcione." };
-      const { error: vErrNuevo } = await sb.from("vehiculos").update({ numero }).eq("id", id);
+      const { error: vErrNuevo } = await sb
+        .from("vehiculos")
+        .update({ numero, ...ficha.patch })
+        .eq("id", id);
       if (vErrNuevo && /unique|duplicate|23505/i.test(vErrNuevo.message)) {
         return { ok: false, msg: "Ese número ya existe en esta empresa." };
       }
@@ -279,7 +355,7 @@ export async function guardarIdentidadCarro(input: {
       }
     }
 
-    const { error: vErr } = await sb.from("vehiculos").update({ numero }).eq("id", id);
+    const { error: vErr } = await sb.from("vehiculos").update({ numero, ...ficha.patch }).eq("id", id);
     if (vErr) {
       if (/unique|duplicate|23505/i.test(vErr.message)) {
         return { ok: false, msg: "Ese número ya existe en esta empresa." };
@@ -367,7 +443,7 @@ export async function guardarIdentidadCarro(input: {
     revalidatePath("/cartera");
     revalidatePath("/operaciones/hoja-vida");
     revalidatePath(`/operaciones/hoja-vida/${id}`);
-    return conEstado({ ok: true, msg: "Ficha actualizada. Los próximos envíos usan este nombre y celular." });
+    return conEstado({ ok: true, msg: "Ficha actualizada. El contrato y los próximos envíos usan estos datos." });
   } catch (e) {
     console.error("[guardarIdentidadCarro]", e);
     return { ok: false, msg: e instanceof Error ? e.message : "No pude guardar la ficha." };

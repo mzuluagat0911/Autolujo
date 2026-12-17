@@ -106,6 +106,10 @@ async function getData() {
       marca: string | null;
       modelo: string | null;
       anio: number | null;
+      chasis: string | null;
+      numero_motor: string | null;
+      tipo: string | null;
+      color: string | null;
       km_actual: number | null;
       gps_id: string | null;
       panapass: string | null;
@@ -114,20 +118,41 @@ async function getData() {
     };
 
     // PostgREST corta a 1000; sin paginar, carros nuevos dejan de verse.
-    async function todosLosVehiculos(conPanapass: boolean): Promise<{
+    async function todosLosVehiculos(
+      conPanapass: boolean,
+      conFicha: boolean,
+    ): Promise<{
       data: VehiculoRow[];
       error: { message: string } | null;
     }> {
-      const cols = conPanapass
-        ? "id, numero, placa, marca, modelo, anio, km_actual, gps_id, panapass, estado, empresa:empresas(codigo)"
-        : "id, numero, placa, marca, modelo, anio, km_actual, gps_id, estado, empresa:empresas(codigo)";
+      const extra = [
+        conPanapass ? "panapass" : null,
+        conFicha ? "chasis, numero_motor, tipo, color" : null,
+      ].filter(Boolean);
+      const cols = [
+        "id, numero, placa, marca, modelo, anio, km_actual, gps_id, estado, empresa:empresas(codigo)",
+        ...extra,
+      ].join(", ");
       const out: VehiculoRow[] = [];
       for (let from = 0; from < 20000; from += 1000) {
         const pagina = await sb.from("vehiculos").select(cols).order("numero").range(from, from + 999);
         if (pagina.error) return { data: [], error: pagina.error };
-        const chunk = ((pagina.data ?? []) as unknown as Omit<VehiculoRow, "panapass">[]).map((r) => ({
-          ...r,
-          panapass: conPanapass ? (r as VehiculoRow).panapass ?? null : null,
+        const chunk = ((pagina.data ?? []) as unknown as Partial<VehiculoRow>[]).map((r) => ({
+          id: String(r.id),
+          numero: String(r.numero ?? ""),
+          placa: r.placa ?? null,
+          marca: r.marca ?? null,
+          modelo: r.modelo ?? null,
+          anio: r.anio ?? null,
+          chasis: conFicha ? r.chasis ?? null : null,
+          numero_motor: conFicha ? r.numero_motor ?? null : null,
+          tipo: conFicha ? r.tipo ?? null : null,
+          color: conFicha ? r.color ?? null : null,
+          km_actual: r.km_actual ?? null,
+          gps_id: r.gps_id ?? null,
+          panapass: conPanapass ? r.panapass ?? null : null,
+          estado: String(r.estado ?? ""),
+          empresa: r.empresa ?? null,
         }));
         out.push(...chunk);
         if (chunk.length < 1000) break;
@@ -139,7 +164,7 @@ async function getData() {
     const [emp, vehRes, contratos, kmMesRes, kmHoyRes, salidas, diasHoy, pausas, devoluciones, inactivaciones] =
       await Promise.all([
       sb.from("empresas").select("id, codigo, nombre").order("codigo"),
-      todosLosVehiculos(true),
+      todosLosVehiculos(true, true),
       (async () => {
         const out: {
           id: string;
@@ -182,10 +207,20 @@ async function getData() {
 
     let vehiculos: VehiculoRow[];
     if (vehRes.error) {
-      if (!/panapass/i.test(vehRes.error.message)) throw vehRes.error;
-      const retry = await todosLosVehiculos(false);
-      if (retry.error) throw retry.error;
-      vehiculos = retry.data;
+      const msg = vehRes.error.message;
+      const sinFicha = /chasis|numero_motor|\btipo\b|color/i.test(msg);
+      const sinPana = /panapass/i.test(msg);
+      if (!sinFicha && !sinPana) throw vehRes.error;
+      const retry = await todosLosVehiculos(!sinPana, !sinFicha);
+      if (retry.error && sinFicha && sinPana && /panapass|chasis|numero_motor|\btipo\b|color/i.test(retry.error.message)) {
+        const plano = await todosLosVehiculos(false, false);
+        if (plano.error) throw plano.error;
+        vehiculos = plano.data;
+      } else if (retry.error) {
+        throw retry.error;
+      } else {
+        vehiculos = retry.data;
+      }
     } else {
       vehiculos = vehRes.data;
     }
@@ -276,6 +311,10 @@ async function getData() {
         marca: v.marca,
         modelo: v.modelo,
         anio: v.anio,
+        chasis: v.chasis,
+        numero_motor: v.numero_motor,
+        tipo: v.tipo,
+        color: v.color,
         km_actual: v.km_actual,
         gps_id: v.gps_id,
         panapass: v.panapass,
@@ -349,7 +388,7 @@ export default async function VehiculosPage({
       <PageHeader
         eyebrow="Cartera"
         title="Vehículos"
-        subtitle="Flota, km del día y del mes, zonas y ficha. El mapa en vivo está en Rastreo."
+        subtitle="Flota, km y ficha del carro. El número abre chasis, motor, color y tipo. El mapa en vivo está en Rastreo."
       />
 
       <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
