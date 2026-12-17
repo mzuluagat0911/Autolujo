@@ -24,6 +24,10 @@ export type FilaVehiculo = {
   marca: string | null;
   modelo: string | null;
   anio: number | null;
+  chasis: string | null;
+  numero_motor: string | null;
+  tipo: string | null;
+  color: string | null;
   km_actual: number | null;
   gps_id: string | null;
   panapass: string | null;
@@ -209,6 +213,10 @@ export function ListaVehiculos({
         v.modelo,
         v.empresa,
         v.cliente,
+        v.chasis,
+        v.numero_motor,
+        v.color,
+        v.tipo,
         v.gps_id,
         v.panapass,
         v.ultimoVistoZona,
@@ -352,7 +360,7 @@ export function ListaVehiculos({
     <div className="mt-8 space-y-4">
       <FiltersBar
         search={{ value: q, onChange: setQ }}
-        searchPlaceholder="Buscar carro, placa, cliente, zona…"
+        searchPlaceholder="Buscar carro, placa, chasis, motor, cliente…"
         chipGroups={[
           {
             chips: chips.map((c) => ({ id: c.id, label: c.label, count: c.n })),
@@ -383,7 +391,7 @@ export function ListaVehiculos({
                   onClick={entrarEdicion}
                   className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-surface hover:bg-black"
                 >
-                  Editar ficha
+                  Editar en tabla
                 </button>
                 {/* Desktop: todas las acciones secundarias visibles */}
                 <div className="hidden flex-wrap items-center gap-2 sm:flex">
@@ -511,7 +519,7 @@ export function ListaVehiculos({
                       type="button"
                       onClick={() => setElegido(v)}
                       className="text-left hover:underline"
-                      title="Editar ficha: número, nombre y celular"
+                      title="Ficha del carro: chasis, motor, color y arrendatario"
                     >
                       {v.empresa ? `${siglaEmpresa(v.empresa)} · ` : ""}
                       {v.numero}
@@ -568,6 +576,7 @@ export function ListaVehiculos({
                         {v.anio != null ? <span className="text-faint"> · {v.anio}</span> : null}
                       </>
                     )}
+                    <FichaCorta v={v} />
                   </td>
                   <td className="px-5 py-3">
                     {v.cliente ? (
@@ -688,7 +697,7 @@ export function ListaVehiculos({
         <Link href="/cartera/rastreo" className="underline-offset-2 hover:underline">
           Rastreo
         </Link>
-        . El número abre la ficha: número, arrendatario, el estado si entra a chapistería, mantenimiento o colisión, y la fecha si el carro se devolvió. La hoja de vida sigue en Operaciones.
+        . El número abre la ficha: chasis, motor, color, tipo, placa y el arrendatario. La hoja de vida sigue en Operaciones.
       </p>
     </div>
   );
@@ -704,6 +713,15 @@ function PanelEditarCarro({
   onSaved: (msg: string) => void;
 }) {
   const [numero, setNumero] = useState(carro.numero);
+  const [placa, setPlaca] = useState(carro.placa ?? "");
+  const [marca, setMarca] = useState(carro.marca ?? "");
+  const [modelo, setModelo] = useState(carro.modelo ?? "");
+  const [anio, setAnio] = useState(carro.anio != null ? String(carro.anio) : "");
+  const [color, setColor] = useState(carro.color ?? "");
+  const [tipo, setTipo] = useState(carro.tipo ?? "");
+  const [chasis, setChasis] = useState(carro.chasis ?? "");
+  const [motor, setMotor] = useState(carro.numero_motor ?? "");
+  const [panapass, setPanapass] = useState(carro.panapass ?? "");
   const [nombre, setNombre] = useState(carro.cliente ?? "");
   const [celular, setCelular] = useState(carro.celular ?? "");
   const [genero, setGenero] = useState("");
@@ -807,6 +825,15 @@ function PanelEditarCarro({
         const r = await guardarIdentidadCarro({
           vehiculoId: carro.id,
           numero,
+          placa,
+          marca,
+          modelo,
+          anio,
+          color,
+          tipo,
+          chasis,
+          numero_motor: motor,
+          panapass,
           clienteId: carro.clienteId,
           nombre: nombre.trim() || null,
           celular: celular.trim() || null,
@@ -841,26 +868,44 @@ function PanelEditarCarro({
       />
       <form
         onSubmit={guardar}
-        className="relative z-10 m-4 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-surface p-5 ring-1 ring-line"
+        className="relative z-10 m-4 max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-surface p-5 ring-1 ring-line"
       >
-        <h2 className="text-lg font-semibold tracking-tight">Editar {titulo}</h2>
+        <h2 className="text-lg font-semibold tracking-tight">Ficha {titulo}</h2>
         <p className="mt-1 text-sm text-muted">
           {carro.clienteId
-            ? "Corregí nombre o celular si hay error. Para pasar el carro a otra persona, archivá el caso: la deuda se queda y el agente se la sigue cobrando."
-            : "Si es cliente nuevo, dejanos nombre, género, WhatsApp y letra. Quedan el contrato y el chat enlazados."}
+            ? "Chasis, motor y color salen en el contrato. Corregí el nombre o el celular si hay un error. Para pasar el carro a otra persona, archivá el caso: la deuda se queda y el agente se la sigue cobrando."
+            : "Chasis, motor y color salen en el contrato. Si es cliente nuevo, dejanos nombre, género, WhatsApp y letra. Quedan el contrato y el chat enlazados."}
         </p>
-        <div className="mt-5 space-y-4">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
-              Número del carro *
-            </span>
-            <input
-              required
-              value={numero}
-              onChange={(e) => setNumero(e.target.value)}
-              className="rounded-lg bg-surface px-3 py-2.5 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-ink/20"
-            />
-          </label>
+        <div className="mt-5 grid gap-6 md:grid-cols-2">
+          <section className="space-y-4">
+            <h3 className="text-sm font-semibold text-ink">Datos del carro</h3>
+            <Campo label="Número del carro *" value={numero} onChange={setNumero} required />
+            <div className="grid grid-cols-2 gap-3">
+              <Campo label="Placa" value={placa} onChange={setPlaca} mono placeholder="AB1234" />
+              <Campo label="Año" value={anio} onChange={setAnio} placeholder="2024" inputMode="numeric" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Campo label="Marca" value={marca} onChange={setMarca} placeholder="Hyundai" />
+              <Campo label="Modelo" value={modelo} onChange={setModelo} placeholder="Grand i10" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Campo label="Color" value={color} onChange={setColor} placeholder="Plateado" />
+              <Campo label="Tipo" value={tipo} onChange={setTipo} placeholder="SEDAN" />
+            </div>
+            <Campo label="Nº de chasis" value={chasis} onChange={setChasis} mono placeholder="MALB241..." />
+            <Campo label="Nº de motor" value={motor} onChange={setMotor} mono placeholder="G4LA..." />
+            <Campo label="PanaPass" value={panapass} onChange={setPanapass} mono placeholder="Opcional" />
+            <p className="text-xs text-muted">
+              GPS {carro.gps_id ? <span className="font-mono text-ink">{carro.gps_id}</span> : "sin amarre"}
+              {" · "}
+              Km{" "}
+              <span className="tabular-nums text-ink">
+                {carro.km_actual != null ? carro.km_actual.toLocaleString("es-PA") : "—"}
+              </span>
+            </p>
+          </section>
+          <section className="space-y-4">
+            <h3 className="text-sm font-semibold text-ink">Arrendatario y estado</h3>
           <label className="flex flex-col gap-1.5">
             <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
               Estado del carro
@@ -1096,6 +1141,7 @@ function PanelEditarCarro({
               </span>
             </label>
           )}
+          </section>
         </div>
         <div className="mt-6 border-t border-line pt-5">
           <h3 className="text-sm font-semibold text-ink">Descuento de letra diaria</h3>
@@ -1310,6 +1356,61 @@ function PanelEditarCarro({
         )}
       </form>
     </div>
+  );
+}
+
+function FichaCorta({ v }: { v: FilaVehiculo }) {
+  if (!v.chasis && !v.numero_motor && !v.color) return null;
+  return (
+    <div className="mt-1 space-y-0.5">
+      {v.color ? <p className="text-xs text-muted">{v.color}</p> : null}
+      {v.chasis ? (
+        <p className="text-[11px] leading-4 text-muted">
+          <span className="uppercase tracking-wide">Chasis </span>
+          <span className="font-mono text-ink">{v.chasis}</span>
+        </p>
+      ) : null}
+      {v.numero_motor ? (
+        <p className="text-[11px] leading-4 text-muted">
+          <span className="uppercase tracking-wide">Motor </span>
+          <span className="font-mono text-ink">{v.numero_motor}</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Campo({
+  label,
+  value,
+  onChange,
+  mono,
+  placeholder,
+  inputMode,
+  required,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  mono?: boolean;
+  placeholder?: string;
+  inputMode?: "numeric" | "text";
+  required?: boolean;
+}) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">{label}</span>
+      <input
+        required={required}
+        value={value}
+        placeholder={placeholder}
+        inputMode={inputMode}
+        onChange={(e) => onChange(e.target.value)}
+        className={`rounded-lg bg-surface px-3 py-2.5 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-ink/20 ${
+          mono ? "font-mono" : ""
+        }`}
+      />
+    </label>
   );
 }
 
