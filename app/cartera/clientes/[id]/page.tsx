@@ -5,6 +5,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { etiquetaGenero } from "@/lib/cartera/tratamiento";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { hoyPanama } from "@/lib/cartera/fecha";
+import { planDeCuotas, textoFaltanPlan } from "@/lib/cartera/plan-cuotas";
 import { esEstadoPausa } from "@/lib/cartera/pausa-productiva";
 import { MOTIVOS_PRESTAMO, carrosParaPrestar, prestamosAbiertosDelCliente } from "@/lib/cartera/prestamo";
 import { PrestamoPanel } from "../prestamo-panel";
@@ -39,6 +40,10 @@ function notasDeAlta(notas: string | null): { referencias: string | null; licenc
 }
 type Contrato = {
   id: string; estado: string; letra_diaria: number; cobra_domingo: boolean | null;
+  cuota_domingo: number | null;
+  fecha_inicio: string | null;
+  fecha_inicio_letra: string | null;
+  num_cuotas_total: number | null;
   vehiculo: { id: string; numero: string; estado: string; empresa: { codigo: string; nombre: string } | null } | null;
 };
 type Pago = {
@@ -88,7 +93,7 @@ export default async function ClienteDetallePage({ params }: { params: Promise<{
   const [{ data: contratosData }, prestamos, carrosLibres] = await Promise.all([
     sb
       .from("contratos")
-      .select("id, estado, letra_diaria, cobra_domingo, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo, nombre))")
+      .select("id, estado, letra_diaria, cobra_domingo, cuota_domingo, fecha_inicio, fecha_inicio_letra, num_cuotas_total, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo, nombre))")
       .eq("cliente_id", id),
     prestamosAbiertosDelCliente(id),
     carrosParaPrestar(),
@@ -236,6 +241,30 @@ export default async function ClienteDetallePage({ params }: { params: Promise<{
             </div>
             <p className="mt-1 text-xs text-muted">{c.vehiculo?.empresa?.nombre ?? "—"} · letra <Money amount={Number(c.letra_diaria)} /></p>
             <p className="mt-2 text-sm">Saldo: <span className="font-semibold tabular-nums"><Money amount={saldoMap.get(c.id) ?? 0} /></span></p>
+            {c.estado === "activo" && (() => {
+              const plan = planDeCuotas({
+                total: c.num_cuotas_total,
+                inicio: c.fecha_inicio_letra || c.fecha_inicio,
+                hoy: hoyPanama(),
+                terminos: {
+                  letra_diaria: Number(c.letra_diaria) || 0,
+                  descuento_puntual: 0,
+                  cobra_domingo: c.cobra_domingo,
+                  cuota_domingo: c.cuota_domingo,
+                },
+              });
+              if (!plan) return null;
+              return (
+                <p className="mt-1 text-sm">
+                  <span className={plan.faltan <= 0 ? "font-medium text-verde" : "font-medium"}>
+                    {textoFaltanPlan(plan.faltan)}
+                  </span>
+                  <span className="text-muted">
+                    {" "}· {plan.corridas.toLocaleString("es-PA")} de {plan.total.toLocaleString("es-PA")} cuotas
+                  </span>
+                </p>
+              );
+            })()}
             <div className="mt-3 flex flex-wrap gap-2">
               <Link
                 href={`/cartera/clientes/${id}/contrato/${c.id}/ver`}

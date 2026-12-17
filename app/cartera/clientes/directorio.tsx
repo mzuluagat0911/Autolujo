@@ -11,8 +11,16 @@ import {
 } from "@/components/kit";
 import { Field, Select, FormCard, SubmitButton } from "@/components/form";
 import { etiquetaGenero } from "@/lib/cartera/tratamiento";
+import { textoFaltanPlan, UMBRAL_POR_TERMINAR } from "@/lib/cartera/plan-cuotas";
 import { AltaContratoForm } from "./alta-contrato";
 import type { CarroLibre } from "./actions";
+
+export type PlanCuotasFila = {
+  carro: string;
+  total: number;
+  corridas: number;
+  faltan: number;
+};
 
 export type ClienteFila = {
   id: string;
@@ -23,9 +31,10 @@ export type ClienteFila = {
   whatsapp: string | null;
   score_financiero: number;
   activo: boolean;
+  plan: PlanCuotasFila | null;
 };
 
-type Filtro = "todos" | "activos" | "inactivos";
+type Filtro = "todos" | "activos" | "inactivos" | "por_terminar";
 type PanelAlta = null | "contrato" | "solo";
 
 export function ClientesDirectorio({
@@ -52,25 +61,30 @@ export function ClientesDirectorio({
   const contadores = useMemo(() => {
     let activos = 0;
     let inactivos = 0;
+    let porTerminar = 0;
     for (const c of clientes) {
       if (c.activo) activos++;
       else inactivos++;
+      if (c.plan && c.plan.faltan <= UMBRAL_POR_TERMINAR) porTerminar++;
     }
-    return { activos, inactivos };
+    return { activos, inactivos, porTerminar };
   }, [clientes]);
 
   const visibles = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return clientes.filter((c) => {
+    const lista = clientes.filter((c) => {
       if (filtro === "activos" && !c.activo) return false;
       if (filtro === "inactivos" && c.activo) return false;
+      if (filtro === "por_terminar" && !(c.plan && c.plan.faltan <= UMBRAL_POR_TERMINAR)) return false;
       if (!needle) return true;
-      const blob = [c.nombre, c.cedula, c.telefono, c.whatsapp]
+      const blob = [c.nombre, c.cedula, c.telefono, c.whatsapp, c.plan?.carro]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
       return blob.includes(needle);
     });
+    if (filtro !== "por_terminar") return lista;
+    return [...lista].sort((a, b) => (a.plan?.faltan ?? 0) - (b.plan?.faltan ?? 0));
   }, [clientes, q, filtro]);
 
   return (
@@ -78,7 +92,7 @@ export function ClientesDirectorio({
       <PageHeader
         eyebrow="Directorio"
         title="Clientes"
-        subtitle={`${clientes.length} en el directorio · alta con género y, si aplica, contrato atado a un carro libre.`}
+        subtitle={`${clientes.length} en el directorio. Por terminar lista a quien le quedan ${UMBRAL_POR_TERMINAR} cuotas de letra o menos.`}
         action={
           <div className="flex flex-wrap gap-2">
             <button
@@ -182,15 +196,22 @@ export function ClientesDirectorio({
       <div className="mt-8 space-y-4">
         <FiltersBar
           search={{ value: q, onChange: setQ }}
-          searchPlaceholder="Buscar nombre, cédula o WhatsApp…"
+          searchPlaceholder="Buscar nombre, cédula, WhatsApp o carro…"
           chips={[
             { id: "todos", label: "Todos", count: clientes.length },
             { id: "activos", label: "Activos", count: contadores.activos },
+            { id: "por_terminar", label: "Por terminar", count: contadores.porTerminar },
             { id: "inactivos", label: "Inactivos", count: contadores.inactivos },
           ]}
           activeChip={filtro}
           onChip={(id) => setFiltro(id as Filtro)}
         />
+
+        {filtro === "por_terminar" && !error && (
+          <p className="text-sm text-muted">
+            Cuotas de lunes a sábado desde que empezó la letra. El que ya cumplió el número del contrato queda arriba. El saldo de hoy sigue en Estado de cuenta.
+          </p>
+        )}
 
         {error ? (
           <EmptyState title="No se pudo cargar" hint={error} />
@@ -200,7 +221,9 @@ export function ClientesDirectorio({
             hint={
               clientes.length === 0
                 ? "Creá el primero con «Cliente + contrato» o «Solo cliente»."
-                : "Probá otro filtro o búsqueda."
+                : filtro === "por_terminar"
+                  ? `Nadie tiene ${UMBRAL_POR_TERMINAR} cuotas o menos por delante.`
+                  : "Probá otro filtro o búsqueda."
             }
             action={
               clientes.length === 0 ? (
@@ -223,6 +246,7 @@ export function ClientesDirectorio({
                   <th className="px-5 py-3">Trato</th>
                   <th className="px-5 py-3">Cédula</th>
                   <th className="px-5 py-3">WhatsApp</th>
+                  <th className="px-5 py-3">Cuotas del plan</th>
                   <th className="px-5 py-3">Score</th>
                   <th className="px-5 py-3" />
                 </tr>
@@ -249,6 +273,25 @@ export function ClientesDirectorio({
                     </td>
                     <td className="px-5 py-3 text-muted">{c.cedula ?? "—"}</td>
                     <td className="px-5 py-3 font-mono text-muted">{c.whatsapp ?? "—"}</td>
+                    <td className="px-5 py-3">
+                      {c.plan ? (
+                        <div>
+                          <p
+                            className={`font-medium tabular-nums ${
+                              c.plan.faltan <= 0 ? "text-verde" : "text-ink"
+                            }`}
+                          >
+                            {textoFaltanPlan(c.plan.faltan)}
+                          </p>
+                          <p className="text-[11px] tabular-nums text-muted">
+                            {c.plan.carro} · {c.plan.corridas.toLocaleString("es-PA")} de{" "}
+                            {c.plan.total.toLocaleString("es-PA")}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-faint">—</span>
+                      )}
+                    </td>
                     <td className="px-5 py-3 tabular-nums">{c.score_financiero}</td>
                     <td className="px-5 py-3 text-right">
                       <Link
