@@ -2,12 +2,13 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { listarCierresMes, type CierreMesCartera } from "./cierres-mes";
 import type { EstadoCuentaFila } from "@/app/cartera/estados-cuenta/types";
 import { estadosCuentaPanel } from "./estado-cuenta-cache";
-import { hoyPanama, sumarDias } from "./fecha";
+import { hoyPanama, instantePanama } from "./fecha";
 import { metaCobranzaDeMes } from "./metas-cobranza";
 import {
   empresaInforme,
   exClienteIdDeNotas,
   fechaInformeCartera,
+  ventanaPagosInforme,
   filasDeIngresos,
   filasDePagosExClientes,
   detalleDesdeExtracto,
@@ -72,6 +73,7 @@ async function contratosActivos(sb: Sb): Promise<CarroInforme[]> {
         "id, fecha_inicio, vehiculo:vehiculos(id, numero, estado, empresa:empresas(codigo)), cliente:clientes(nombre)",
       )
       .eq("estado", "activo")
+      .order("id")
       .range(a, b),
   );
   return filas.map(carroDe).filter((c): c is CarroInforme => Boolean(c));
@@ -102,7 +104,7 @@ async function idsVehiculosPorEstado(sb: Sb, estados: readonly string[]): Promis
     if (!pedidos.length) return [];
     try {
       const vehs = await paginas<{ id: string }>((a, b) =>
-        sb.from("vehiculos").select("id").in("estado", pedidos).range(a, b),
+        sb.from("vehiculos").select("id").in("estado", pedidos).order("id").range(a, b),
       );
       return vehs.map((v) => v.id);
     } catch (e) {
@@ -221,7 +223,7 @@ async function cargosEntre(sb: Sb, desde: string | null, hasta: string | null): 
     let q = sb.from("cargos").select("contrato_id, fecha, tipo, concepto, concepto_codigo, monto, acuerdo_id");
     if (desde) q = q.gte("fecha", desde);
     if (hasta) q = q.lte("fecha", hasta);
-    return q.range(a, b);
+    return q.order("id").range(a, b);
   });
   return filas.map(cargoDe);
 }
@@ -258,28 +260,44 @@ function pagoInformeDe(
   };
 }
 
+const SEL_PAGO =
+  "id, contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones, estado_conciliacion, contrato:contratos(empresa:empresas(codigo), vehiculo:vehiculos(empresa:empresas(codigo)))";
+
 async function pagosEntre(
   sb: Sb,
   desde: string | null,
   hasta: string | null,
   cierres: CierreMesCartera[],
 ): Promise<PagoInforme[]> {
-  const tope = hasta ? sumarDias(hasta, 1) : null;
-  const filas = await paginas<Record<string, unknown>>((a, b) => {
-    let q = sb
-      .from("pagos")
-      .select(
-        "contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones, estado_conciliacion, contrato:contratos(empresa:empresas(codigo), vehiculo:vehiculos(empresa:empresas(codigo)))",
-      )
-      .in("estado_conciliacion", ["conciliado", "manual"]);
-    if (desde) q = q.gte("fecha", desde);
-    if (tope) q = q.lte("fecha", tope);
-    return q.range(a, b);
-  });
-  return filas
+  if (!desde || !hasta) return [];
+  const ventana = ventanaPagosInforme(desde, hasta);
+  const [conHora, sinHora] = await Promise.all([
+    paginas<Record<string, unknown>>((a, b) =>
+      sb
+        .from("pagos")
+        .select(SEL_PAGO)
+        .in("estado_conciliacion", ["conciliado", "manual"])
+        .gte("pagado_at", ventana.desde.toISOString())
+        .lt("pagado_at", ventana.hasta.toISOString())
+        .order("id")
+        .range(a, b),
+    ),
+    paginas<Record<string, unknown>>((a, b) =>
+      sb
+        .from("pagos")
+        .select(SEL_PAGO)
+        .in("estado_conciliacion", ["conciliado", "manual"])
+        .is("pagado_at", null)
+        .gte("fecha", desde)
+        .lte("fecha", hasta)
+        .order("id")
+        .range(a, b),
+    ),
+  ]);
+  return [...conHora, ...sinHora]
     .filter((p) => p.contrato_id)
     .map((p) => pagoInformeDe(p, undefined, cierres))
-    .filter((p) => (!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta));
+    .filter((p) => p.fecha >= desde && p.fecha <= hasta);
 }
 
 async function ponerTramos(sb: Sb, carros: CarroInforme[]): Promise<void> {
@@ -295,6 +313,7 @@ async function ponerTramos(sb: Sb, carros: CarroInforme[]): Promise<void> {
         .or(
           "detalle.like.pausa-productiva:%,detalle.like.inactivo:%,detalle.like.caso-archivado:%,detalle.eq.retorno-productivo,detalle.eq.inactivo-anulado",
         )
+        .order("id")
         .range(a, b),
     );
     for (const row of filas) {
@@ -326,27 +345,41 @@ async function antesDelMes(
   const pagos: PagoInforme[] = [];
   for (let i = 0; i < ids.length; i += 80) {
     const lote = ids.slice(i, i + 80);
-    const [c, p] = await Promise.all([
+    const corte = instantePanama(desde, 12, 0).toISOString();
+    const [c, p, sinHora] = await Promise.all([
       paginas<Record<string, unknown>>((a, b) =>
         sb
           .from("cargos")
-          .select("contrato_id, fecha, tipo, concepto, concepto_codigo, monto, acuerdo_id")
+          .select("id, contrato_id, fecha, tipo, concepto, concepto_codigo, monto, acuerdo_id")
           .in("contrato_id", lote)
           .lt("fecha", desde)
+          .order("id")
           .range(a, b),
       ),
       paginas<Record<string, unknown>>((a, b) =>
         sb
           .from("pagos")
-          .select("contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones")
+          .select("id, contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones")
           .in("contrato_id", lote)
           .in("estado_conciliacion", ["conciliado", "manual"])
-          .lte("fecha", desde)
+          .lt("pagado_at", corte)
+          .order("id")
+          .range(a, b),
+      ),
+      paginas<Record<string, unknown>>((a, b) =>
+        sb
+          .from("pagos")
+          .select("id, contrato_id, fecha, pagado_at, monto, metodo, notas, rubro, asignaciones")
+          .in("contrato_id", lote)
+          .in("estado_conciliacion", ["conciliado", "manual"])
+          .is("pagado_at", null)
+          .lt("fecha", desde)
+          .order("id")
           .range(a, b),
       ),
     ]);
     for (const row of c) cargos.push(cargoDe(row));
-    for (const row of p) {
+    for (const row of [...p, ...sinHora]) {
       const emp = empPorContrato.get(String(row.contrato_id)) ?? null;
       const pago = pagoInformeDe(row, emp, cierres);
       if (pago.fecha < desde) pagos.push(pago);
@@ -361,16 +394,17 @@ async function pagosExClientesEntre(
   hasta: string,
   cierres: CierreMesCartera[],
 ): Promise<FilaInforme[]> {
-  const tope = sumarDias(hasta, 1);
+  const ventana = ventanaPagosInforme(desde, hasta);
   const filas = await paginas<Record<string, unknown>>((a, b) =>
     sb
       .from("pagos")
-      .select("fecha, pagado_at, monto, metodo, notas")
+      .select("id, fecha, pagado_at, monto, metodo, notas")
       .is("contrato_id", null)
       .in("estado_conciliacion", ["conciliado", "manual"])
       .ilike("notas", "%EX_CLIENTE:%")
-      .gte("fecha", desde)
-      .lte("fecha", tope)
+      .gte("pagado_at", ventana.desde.toISOString())
+      .lt("pagado_at", ventana.hasta.toISOString())
+      .order("id")
       .range(a, b),
   );
   const conEx = filas
@@ -483,13 +517,10 @@ function claveCarro(empresa: string, numero: string): string {
 }
 
 /**
- * DETALLES DEL PAGO, en la fecha que se descarga:
- * - categoría del carro (chapistería, mecánica, improductivo, por entregar)
- * - NO PAGO = saldo, acuerdo, domingo u otro pendiente, y ese día no pagó
- * - ADELANTADO = al menos una letra por delante
- * - AL DIA = nada que cobrar
- * - debe y ese día pagó → celda vacía
- * Un pago de antes de las 12:00 es del día anterior.
+ * DETALLES DEL PAGO. El día del informe va de las 12:00 a las 11:59 del día siguiente.
+ * Quien no pagó en esa ventana y tiene saldo es NO PAGO.
+ * Quien no pagó y está en cero es AL DIA. Quien no pagó y va adelantado es ADELANTADO.
+ * Quien pagó y todavía tiene saldo queda en blanco.
  */
 type PanelLeido = { ok: true; filas: EstadoCuentaFila[] } | { ok: false; error: unknown };
 

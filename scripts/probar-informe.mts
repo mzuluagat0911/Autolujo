@@ -11,6 +11,7 @@ import {
   detalleInforme,
   deudaDeCarro,
   fechaInformeCartera,
+  ventanaPagosInforme,
   filasDelInforme,
   metaDelInforme,
   montosVacios,
@@ -153,6 +154,46 @@ assert.match(String(metaHoja.getCell("E2").formula), /SUMIFS/);
 
 assert.equal(fechaInformeCartera("2026-10-23T16:59:00.000Z", "2026-10-23"), "2026-10-22");
 assert.equal(fechaInformeCartera("2026-10-23T17:00:00.000Z", "2026-10-23"), "2026-10-23");
+
+// Informe del 15: pagos desde el 15 a las 12:00 hasta el 16 a las 11:59.
+const ventana15 = ventanaPagosInforme("2026-12-15", "2026-12-15");
+assert.equal(ventana15.desde.toISOString(), "2026-12-15T17:00:00.000Z");
+assert.equal(ventana15.hasta.toISOString(), "2026-12-16T17:00:00.000Z");
+const g20: CarroInforme = {
+  id: "g20",
+  numero: "G20",
+  empresa: "GOLD",
+  conductor: "ALI",
+  desdeContrato: "2026-12-01",
+};
+const pagoSeisQuince: PagoInforme = {
+  contratoId: "g20",
+  fecha: fechaInformeCartera("2026-12-15T23:15:03.575Z", "2026-12-15", "GOLD"),
+  pagadoAt: "2026-12-15T23:15:03.575Z",
+  monto: 33,
+  metodo: "transferencia",
+  notas: null,
+  rubro: null,
+  asignaciones: [{ tipo: "cuenta_diaria", aplicado: 33 }],
+};
+assert.equal(pagoSeisQuince.fecha, "2026-12-15");
+const filaG20 = filasDelInforme(
+  [g20],
+  [{ contratoId: "g20", fecha: "2026-12-15", tipo: "renta", concepto: "Cuota diaria", codigo: null, monto: 33 }],
+  [pagoSeisQuince],
+  "2026-12-15",
+  "2026-12-15",
+);
+assert.equal(filaG20[0].general, 33);
+assert.equal(filaG20[0].detalle, "AL DIA");
+const sinPago = filasDelInforme(
+  [g20],
+  [{ contratoId: "g20", fecha: "2026-12-15", tipo: "renta", concepto: "Cuota diaria", codigo: null, monto: 33 }],
+  [],
+  "2026-12-15",
+  "2026-12-15",
+);
+assert.equal(sinPago[0].detalle, "NO PAGO");
 assert.equal(fechaInformeCartera("2026-10-22T20:00:00.000Z", "2026-10-22"), "2026-10-22");
 assert.equal(fechaInformeCartera(null, "2026-10-23"), "2026-10-23");
 

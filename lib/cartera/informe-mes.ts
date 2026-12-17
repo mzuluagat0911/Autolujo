@@ -8,7 +8,7 @@
 import { etiquetaCargo } from "./extracto-desglose";
 import { esAlDiaHoy } from "./estado-cuenta";
 import { esExtension, motivoDeExtension } from "./extension";
-import { diasHabilesEnRango, finMes, horaPanama, inicioMes, partesPagoPanama, sumarDias } from "./fecha";
+import { diasHabilesEnRango, finMes, horaPanama, inicioMes, instantePanama, partesPagoPanama, sumarDias } from "./fecha";
 import type { CierreMesCartera } from "./cierres-mes";
 
 export const HOJA_BASE = "INFORME_2025";
@@ -132,6 +132,18 @@ export function fechaInformeCartera(
   }
   if (hora < 12) return sumarDias(fecha, -1);
   return fecha;
+}
+
+/**
+ * Pagos que entran en el informe de [desde, hasta].
+ * El día D va de las 12:00 de D a las 11:59 del día siguiente.
+ * El informe del 15: 15 12:00 → 16 11:59.
+ */
+export function ventanaPagosInforme(desde: string, hasta: string): { desde: Date; hasta: Date } {
+  return {
+    desde: instantePanama(desde, 12, 0),
+    hasta: instantePanama(sumarDias(hasta, 1), 12, 0),
+  };
 }
 
 /** Hora de Panamá del pago, para la columna Fecha del informe diario. */
@@ -525,14 +537,13 @@ export function diasCreditoTrasLetra(saldoCuota: number, letra: number): number 
 }
 
 /**
- * DETALLES DEL PAGO al corte de esa fecha.
- * Misma idea que la situación del estado de cuenta:
- * adelantado = al menos una letra por delante; al día = nada que cobrar.
- * - chapistería, mecánica u otra etiqueta del carro → esa categoría
- * - saldo, acuerdo, domingo u otro pendiente, y ese día no pagó → NO PAGO
- * - una o más letras por delante, sin otro pendiente → ADELANTADO
- * - nada pendiente → AL DIA
- * - debe y ese día sí pagó → celda vacía
+ * DETALLES DEL PAGO.
+ * Primero: ¿hubo pago en la ventana de ese día (12:00 → 11:59 del día siguiente)?
+ * Si no hubo pago y queda saldo de lo que sea → NO PAGO.
+ * Si no hubo pago y la letra está en cero → AL DIA.
+ * Si no hubo pago y hay letras por delante → ADELANTADO.
+ * Si hubo pago y todavía queda saldo → celda vacía.
+ * Chapistería, mecánica y el resto de categorías del carro ocupan la celda.
  */
 export function detalleInforme(
   carro: CarroInforme,
