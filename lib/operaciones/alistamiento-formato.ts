@@ -92,6 +92,20 @@ export function parseAlistamiento(detalle: string | null): Alistamiento | null {
   }
 }
 
+/** Una línea para el panel. El id interno y las rutas de las fotos no salen. */
+export function resumenAlistamiento(a: Alistamiento): string {
+  const novedades = a.items.filter((i) => !i.ok);
+  const bits = [
+    etiquetaConcepto(a.concepto),
+    a.conductor.trim(),
+    a.encargado.trim() ? `Encargado ${a.encargado.trim()}` : "",
+    novedades.length === 0
+      ? "Sin novedad"
+      : `${novedades.length} ${novedades.length === 1 ? "novedad" : "novedades"}`,
+  ].filter(Boolean);
+  return bits.join(" · ").slice(0, 160);
+}
+
 /** Texto para la hoja de vida. Las fotos se ven en el formato, no como rutas. */
 export function textoAlistamiento(a: Alistamiento): string {
   const novedades = a.items

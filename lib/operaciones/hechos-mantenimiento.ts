@@ -4,6 +4,8 @@
 import { createServerSupabase } from "@/lib/supabase/server";
 import { finMes, inicioMes, sumarDias } from "@/lib/cartera/fecha";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
+import { etiquetaPausa } from "@/lib/cartera/pausa-productiva";
+import { parseAlistamiento, resumenAlistamiento } from "@/lib/operaciones/alistamiento-formato";
 
 export type PeriodoHechos = "dia" | "semana" | "mes";
 export type ClaseHecho = "full" | "kit" | "atf" | "revision" | "alistamiento" | "otro";
@@ -55,9 +57,25 @@ export function claseDeMantenimiento(
   return null;
 }
 
-function resumenDe(titulo: string, detalle: string | null): string {
+/** Lo que se lee bajo el carro. Nunca el JSON del formato ni un código interno. */
+export function resumenHecho(titulo: string, detalle: string | null): string {
+  const ficha = parseAlistamiento(detalle);
+  if (ficha) return resumenAlistamiento(ficha);
   const limpio = (detalle ?? "").replace(/\s+/g, " ").trim();
-  if (!limpio) return "";
+  if (!limpio || limpio.startsWith("{") || limpio.startsWith("[")) return "";
+  const pausa = /^pausa-productiva:([a-z]+)(?::(\d{4}-\d{2}-\d{2}))?$/.exec(limpio);
+  if (pausa) {
+    const nombre = etiquetaPausa(pausa[1]);
+    return pausa[2] ? `${nombre} hasta ${pausa[2]}` : nombre;
+  }
+  if (
+    limpio.startsWith("inactivo:") ||
+    limpio === "inactivo-anulado" ||
+    limpio === "retorno-productivo" ||
+    limpio.startsWith("caso-archivado:")
+  ) {
+    return "";
+  }
   const sinTitulo = limpio.toLowerCase().startsWith(titulo.toLowerCase().slice(0, 16))
     ? limpio.slice(titulo.length).trim()
     : limpio;
@@ -116,7 +134,7 @@ export async function listarHechosMantenimiento(
       carro: etiquetaCarroUi(emp?.codigo, veh?.numero ?? ""),
       clase,
       titulo,
-      resumen: resumenDe(titulo, row.detalle),
+      resumen: resumenHecho(titulo, row.detalle),
       km: row.km != null ? Number(row.km) : null,
       lugar: row.lugar?.trim() || null,
     });
