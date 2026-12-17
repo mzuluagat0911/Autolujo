@@ -5,10 +5,11 @@
 // aparte. El extracto de cada concepto es lo cargado menos lo pagado. En la
 // cuota se suma además la letra del rango.
 
+import { tajadaDomingoQueFalta } from "./cifras";
 import { etiquetaCargo } from "./extracto-desglose";
 import { esAlDiaHoy } from "./estado-cuenta";
 import { esExtension, motivoDeExtension } from "./extension";
-import { diasHabilesEnRango, finMes, horaPanama, inicioMes, instantePanama, partesPagoPanama, sumarDias } from "./fecha";
+import { diasHabilesEnRango, domingoDelCiclo, finMes, horaPanama, inicioMes, instantePanama, partesPagoPanama, sumarDias } from "./fecha";
 import type { CierreMesCartera } from "./cierres-mes";
 
 export const HOJA_BASE = "INFORME_2025";
@@ -69,6 +70,10 @@ export type CarroInforme = {
   estadoVehiculo?: string;
   /** Chapistería, mecánica, ex cliente y el resto, por fechas. */
   tramos?: TramoInforme[];
+  /** Saldo con el que arranca el contrato, antes del primer cargo. */
+  saldoInicial?: number;
+  /** Tajada de un domingo. Lo que sobre del balde es el próximo, no atraso. */
+  cuotaDomingo?: number;
 };
 
 export type CargoInforme = {
@@ -537,12 +542,66 @@ export function diasCreditoTrasLetra(saldoCuota: number, letra: number): number 
 }
 
 /**
+ * Del balde de domingos, solo la tajada del domingo que ya pasó y sigue sin pagar.
+ * El resto es el próximo domingo: no es saldo atrasado.
+ */
+export function domingoAtrasadoAl(
+  cargos: CargoInforme[],
+  pagos: PagoInforme[],
+  dia: string,
+  cuotaDomingo: number,
+): number {
+  const corte = domingoDelCiclo(dia);
+  let alCorte = 0;
+  for (const c of cargos) {
+    if (c.fecha > dia) continue;
+    if (conceptoDeCargo(c.tipo, c.concepto, c.codigo) !== "Domingos") continue;
+    if (c.fecha <= corte) alCorte = r2(alCorte + c.monto);
+  }
+  let pagado = 0;
+  let pagadoCiclo = 0;
+  for (const p of pagos) {
+    if (p.fecha > dia) continue;
+    const abono = partirPago(p).pagos.Domingos;
+    if (abono <= 0.009) continue;
+    pagado = r2(pagado + abono);
+    if (p.fecha >= corte) pagadoCiclo = r2(pagadoCiclo + abono);
+  }
+  return tajadaDomingoQueFalta({
+    bucketNeto: r2(Math.max(alCorte - pagado, 0)),
+    pagadoHoy: pagadoCiclo,
+    cuota: cuotaDomingo,
+  });
+}
+
+/**
+ * Lo que sí está atrasado, aparte de la letra.
+ * El próximo domingo no entra. Un crédito de letra tapa acuerdo, abono y el
+ * resto, y no tapa el mantenimiento.
+ */
+export function otrosAtrasados(
+  saldoCuota: number,
+  saldoOtros: MontosInforme,
+  tajadaDomingo: number,
+): number {
+  const credito = Math.max(-saldoCuota, 0);
+  const mant = Math.max(saldoOtros.Mantenimiento, 0);
+  let absorbible = 0;
+  for (const c of CONCEPTOS) {
+    if (c === "Cuota" || c === "Domingos" || c === "Mantenimiento") continue;
+    absorbible = r2(absorbible + Math.max(saldoOtros[c], 0));
+  }
+  return r2(mant + Math.max(r2(absorbible - credito), 0) + tajadaDomingo);
+}
+
+/**
  * DETALLES DEL PAGO.
  * Primero: ¿hubo pago en la ventana de ese día (12:00 → 11:59 del día siguiente)?
- * Si no hubo pago y queda saldo de lo que sea → NO PAGO.
+ * Si no hubo pago y queda saldo atrasado → NO PAGO.
+ * El próximo domingo no es atraso.
  * Si no hubo pago y la letra está en cero → AL DIA.
  * Si no hubo pago y hay letras por delante → ADELANTADO.
- * Si hubo pago y todavía queda saldo → celda vacía.
+ * Si hubo pago y todavía queda saldo atrasado → celda vacía.
  * Chapistería, mecánica y el resto de categorías del carro ocupan la celda.
  */
 export function detalleInforme(
@@ -684,6 +743,7 @@ export function filasDelInforme(
     if (inicio > hasta) continue;
 
     const apertura = montosVacios();
+    apertura.Cuota = r2(Number(carro.saldoInicial) || 0);
     for (const c of cargosCarro) {
       if (c.fecha >= inicio) continue;
       const cual = conceptoDeCargo(c.tipo, c.concepto, c.codigo);
@@ -759,8 +819,10 @@ export function filasDelInforme(
         saldoOtros[concepto] = r2(saldoOtros[concepto] - pagosDia[concepto]);
       }
       if (letra > 0.009) letraRef = letra;
-      const otros = r2(
-        CONCEPTOS.reduce((s, c) => (c === "Cuota" ? s : s + Math.max(saldoOtros[c], 0)), 0),
+      const otros = otrosAtrasados(
+        saldoCuota,
+        saldoOtros,
+        domingoAtrasadoAl(cargosCarro, pagosCarro, dia, Number(carro.cuotaDomingo) || 0),
       );
       const detalle = detalleInforme(
         carro,
