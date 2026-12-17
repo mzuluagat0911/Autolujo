@@ -85,8 +85,6 @@ export type CargoInforme = {
 export type PagoInforme = {
   contratoId: string;
   fecha: string;
-  /** Día en que se registró el pago, antes del corte de las 12:00. */
-  fechaCalendario?: string | null;
   /** Instantáneo real del pago (para mostrar hora en el Excel). */
   pagadoAt: string | null;
   monto: number;
@@ -134,20 +132,6 @@ export function fechaInformeCartera(
   }
   if (hora < 12) return sumarDias(fecha, -1);
   return fecha;
-}
-
-/**
- * Día de calendario del pago (la fecha guardada, o la de Panamá).
- * Un pago de las 10:00 cuenta para NO PAGOS de ese día, aunque el corte
- * de las 12:00 deje el dinero en el día anterior.
- */
-export function diaCalendarioPago(p: PagoInforme): string | null {
-  const guardada = (p.fechaCalendario ?? "").slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(guardada)) return guardada;
-  if (!p.pagadoAt) return null;
-  const instante = new Date(p.pagadoAt);
-  if (Number.isNaN(instante.getTime())) return null;
-  return partesPagoPanama(instante).fecha;
 }
 
 /** Hora de Panamá del pago, para la columna Fecha del informe diario. */
@@ -753,7 +737,7 @@ export function filasDelInforme(
       horasPago.sort();
       fechasReales.sort();
       saldoCuota = r2(saldoCuota + letra - pagosDia.Cuota);
-      let detalle = detalleInforme(
+      const detalle = detalleInforme(
         carro,
         dia,
         letra,
@@ -763,11 +747,6 @@ export function filasDelInforme(
         undefined,
         r2(general + efect),
       );
-      // Pagó ese día de calendario (aunque haya sido antes de las 12:00).
-      // El dinero sigue en el día del corte; DETALLES no dice NO PAGO.
-      if (detalle === "NO PAGO" && pagosCarro.some((p) => diaCalendarioPago(p) === dia && p.monto > 0.009)) {
-        detalle = "";
-      }
       filas.push({
         fecha: dia,
         horasPago,

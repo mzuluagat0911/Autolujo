@@ -170,39 +170,50 @@ const corte = filasDelInforme([carro], [], [pagoManana], "2026-10-01", "2026-10-
 assert.deepEqual(corte.find((f) => f.fecha === "2026-10-01")?.fechasReales, ["2026-10-02 10:32"]);
 assert.deepEqual(corte.find((f) => f.fecha === "2026-10-02")?.fechasReales, []);
 
-// Pagó a las 10:01 del 15. El corte deja el dinero en el 14, pero ese día no es NO PAGO.
+// Pagó a las 6:59 del 15. El corte lo deja en el 14: el 15 no tiene pago y sigue NO PAGO.
 const pagoAntesMediodia: PagoInforme = {
-  contratoId: "c20",
+  contratoId: "c56",
   fecha: "2026-12-14",
-  fechaCalendario: "2026-12-15",
-  pagadoAt: "2026-12-15T15:01:00.000Z",
-  monto: 25,
+  pagadoAt: "2026-12-15T11:59:00.000Z",
+  monto: 30,
   metodo: "yappy",
   notas: null,
   rubro: null,
-  asignaciones: [{ tipo: "cuenta_diaria", aplicado: 25 }],
+  asignaciones: [{ tipo: "saldo_anterior", aplicado: 30 }],
 };
 const carroManana: CarroInforme = {
-  id: "c20",
-  numero: "20",
+  id: "c56",
+  numero: "56",
   empresa: "AUTOLUJO",
-  conductor: "OSCAR",
+  conductor: "ALEXIS",
   desdeContrato: "2026-12-01",
 };
+const deudaPrevia: CargoInforme = {
+  contratoId: "c56",
+  fecha: "2026-12-01",
+  tipo: "renta",
+  concepto: "Cuota diaria",
+  codigo: null,
+  monto: 30,
+};
 const letraQuince: CargoInforme = {
-  contratoId: "c20",
+  contratoId: "c56",
   fecha: "2026-12-15",
   tipo: "renta",
   concepto: "Cuota diaria",
   codigo: null,
-  monto: 25,
+  monto: 30,
 };
-const filaQuince = filasDelInforme([carroManana], [letraQuince], [pagoAntesMediodia], "2026-12-15", "2026-12-15");
+const filaQuince = filasDelInforme(
+  [carroManana],
+  [deudaPrevia, letraQuince],
+  [pagoAntesMediodia],
+  "2026-12-15",
+  "2026-12-15",
+);
 assert.equal(filaQuince.length, 1);
 assert.equal(filaQuince[0].general + filaQuince[0].efect, 0);
-assert.equal(filaQuince[0].detalle, "");
-const sinPago = filasDelInforme([carroManana], [letraQuince], [], "2026-12-15", "2026-12-15");
-assert.equal(sinPago[0].detalle, "NO PAGO");
+assert.equal(filaQuince[0].detalle, "NO PAGO");
 
 const adelantado: CarroInforme = {
   id: "c2",
