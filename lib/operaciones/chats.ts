@@ -4,6 +4,7 @@ import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { normalizarTelefono } from "@/lib/cartera/telefono";
 import { sendText } from "@/lib/whatsapp/client";
+import { entregaNueva } from "@/lib/comercial/entrega";
 import { phoneIdMantenimiento } from "./whatsapp";
 
 export type ChatMantenimiento = {
@@ -16,6 +17,8 @@ export type ChatMantenimiento = {
   ultimoEntranteAt: string | null;
   noLeidos: number;
   respondio: boolean;
+  /** aceptado, enviado, entregado, leido o fallido. */
+  ultimaEntrega: string | null;
 };
 
 export type MensajeMantenimiento = {
@@ -26,6 +29,8 @@ export type MensajeMantenimiento = {
   mediaUrl: string | null;
   createdAt: string;
   autorNombre: string | null;
+  entrega: string | null;
+  entregaError: string | null;
 };
 
 function uno<T>(v: T | T[] | null | undefined): T | null {
@@ -45,12 +50,24 @@ export async function listarChatsMantenimiento(): Promise<{
 }> {
   const sb = createServerSupabase();
   const filas: Record<string, unknown>[] = [];
+  let conEntrega = true;
   for (let desde = 0; ; desde += 1000) {
-    const { data, error } = await sb
-      .from("conversaciones_mantenimiento")
-      .select("id, wa_numero, nombre, ultimo_texto, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, vehiculo:vehiculos(numero, empresa:empresas(codigo))")
-      .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
-      .range(desde, desde + 999);
+    const { data, error } = conEntrega
+      ? await sb
+          .from("conversaciones_mantenimiento")
+          .select("id, wa_numero, nombre, ultimo_texto, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, ultima_entrega, vehiculo:vehiculos(numero, empresa:empresas(codigo))")
+          .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+          .range(desde, desde + 999)
+      : await sb
+          .from("conversaciones_mantenimiento")
+          .select("id, wa_numero, nombre, ultimo_texto, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, vehiculo:vehiculos(numero, empresa:empresas(codigo))")
+          .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+          .range(desde, desde + 999);
+    if (error && conEntrega && /ultima_entrega|schema cache/i.test(error.message)) {
+      conEntrega = false;
+      desde -= 1000;
+      continue;
+    }
     if (error) {
       if (tablaAusente(error.message)) {
         return { chats: [], error: "Falta aplicar la migración 0058 (chats de mantenimiento)." };
@@ -75,6 +92,7 @@ export async function listarChatsMantenimiento(): Promise<{
         ultimoEntranteAt: (r.ultimo_entrante_at as string | null) ?? null,
         noLeidos: Number(r.no_leidos) || 0,
         respondio: Boolean(r.ultimo_entrante_at),
+        ultimaEntrega: (r.ultima_entrega as string | null) ?? null,
       };
     }),
     error: null,
@@ -106,7 +124,7 @@ export async function hiloMantenimiento(
   if (!antesDe) {
     await sb.from("conversaciones_mantenimiento").update({ no_leidos: 0 }).eq("id", conversacionId);
   }
-  const campos = "id, direccion, texto, tipo, media_path, created_at, autor:equipo!mensajes_mantenimiento_autor_id_fkey(nombre)";
+  const campos = "id, direccion, texto, tipo, media_path, entrega, entrega_error, created_at, autor:equipo!mensajes_mantenimiento_autor_id_fkey(nombre)";
   const base = "id, direccion, texto, created_at, autor:equipo!mensajes_mantenimiento_autor_id_fkey(nombre)";
   let conMedia = true;
   let q = sb
@@ -160,6 +178,8 @@ export async function hiloMantenimiento(
         mediaUrl: path ? (firmas.get(path) ?? null) : null,
         createdAt: String(r.created_at ?? ""),
         autorNombre: autor?.nombre ?? null,
+        entrega: (r.entrega as string | null) ?? null,
+        entregaError: (r.entrega_error as string | null) ?? null,
       };
     }),
   };
@@ -247,6 +267,10 @@ export async function guardarMensajeMantenimiento(input: {
     await sb.from("conversaciones_mantenimiento").update(patch).eq("id", conversacionId);
   }
 
+  if (input.direccion === "out") {
+    await sb.from("conversaciones_mantenimiento").update({ ultima_entrega: "aceptado" }).eq("id", conversacionId);
+  }
+
   if (input.waMessageId) {
     const { data: dup } = await sb
       .from("mensajes_mantenimiento")
@@ -256,7 +280,7 @@ export async function guardarMensajeMantenimiento(input: {
     if (dup) return { conversacionId, mensajeId: String((dup as { id: string }).id) };
   }
 
-  const fila = {
+  const fila: Record<string, unknown> = {
     conversacion_id: conversacionId,
     direccion: input.direccion,
     texto: input.texto,
@@ -265,9 +289,20 @@ export async function guardarMensajeMantenimiento(input: {
     tipo: input.tipo ?? "text",
     media_path: input.mediaPath ?? null,
   };
+  if (input.direccion === "out") {
+    fila.entrega = "aceptado";
+    fila.entrega_at = ahora;
+  }
   let { data: creado, error: mErr } = await sb.from("mensajes_mantenimiento").insert(fila).select("id").single();
+  if (mErr && /entrega/i.test(mErr.message)) {
+    delete fila.entrega;
+    delete fila.entrega_at;
+    const segundo = await sb.from("mensajes_mantenimiento").insert(fila).select("id").single();
+    creado = segundo.data;
+    mErr = segundo.error;
+  }
   if (mErr && faltaColumnaMedia(mErr.message)) {
-    const { tipo: _t, media_path: _m, ...sinMedia } = fila;
+    const { tipo: _t, media_path: _m, entrega: _e, entrega_at: _a, ...sinMedia } = fila;
     const segundo = await sb.from("mensajes_mantenimiento").insert(sinMedia).select("id").single();
     creado = segundo.data;
     mErr = segundo.error;
@@ -315,8 +350,9 @@ export async function responderMantenimiento(input: {
   }
 
   const to = String(fila.wa_numero);
+  let enviado: unknown;
   try {
-    await sendText(to, texto, phoneId);
+    enviado = await sendText(to, texto, phoneId);
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "No se pudo enviar por WhatsApp." };
   }
@@ -326,6 +362,51 @@ export async function responderMantenimiento(input: {
     texto,
     direccion: "out",
     autorId: input.autorId ?? null,
+    waMessageId: idDeEnvio(enviado),
   });
   return { ok: true };
+}
+
+function idDeEnvio(json: unknown): string | null {
+  const id = (json as { messages?: { id?: string }[] } | null)?.messages?.[0]?.id;
+  return id?.trim() || null;
+}
+
+/** WhatsApp avisa sent, delivered, read o failed. Así se sabe si el celular lo recibió. */
+export async function registrarEntregasMantenimiento(
+  estados: { id?: string; status?: string; errors?: { title?: string; message?: string }[] }[],
+): Promise<void> {
+  const sb = createServerSupabase();
+  for (const estado of estados) {
+    if (!estado.id || !estado.status) continue;
+    const leer = () =>
+      sb
+        .from("mensajes_mantenimiento")
+        .select("id, entrega, conversacion_id")
+        .eq("wa_message_id", estado.id)
+        .maybeSingle();
+    let actual = await leer();
+    if (actual.error) return;
+    if (!actual.data) {
+      await new Promise((r) => setTimeout(r, 500));
+      actual = await leer();
+      if (actual.error) return;
+    }
+    const fila = actual.data as { id: string; entrega: string | null; conversacion_id: string } | null;
+    if (!fila) continue;
+    const siguiente = entregaNueva(fila.entrega, estado.status);
+    if (!siguiente) continue;
+    const errorMeta = estado.errors?.[0];
+    const detalle = (errorMeta?.title || errorMeta?.message || "").slice(0, 240) || null;
+    const patch = await sb
+      .from("mensajes_mantenimiento")
+      .update({
+        entrega: siguiente,
+        entrega_at: new Date().toISOString(),
+        entrega_error: siguiente === "fallido" ? detalle : null,
+      })
+      .eq("id", fila.id);
+    if (patch.error) return;
+    await sb.from("conversaciones_mantenimiento").update({ ultima_entrega: siguiente }).eq("id", fila.conversacion_id);
+  }
 }

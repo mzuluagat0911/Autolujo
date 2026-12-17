@@ -8,6 +8,7 @@ import { crearCitaTaller, etiquetaTipoCita, type TipoCitaTaller } from "./agenda
 import { etiquetaSedeTaller } from "./sede-entrega";
 import { guardarMensajeMantenimiento } from "./chats";
 import { phoneIdMantenimiento } from "./whatsapp";
+import { idMensajeEnviado } from "@/lib/comercial/entrega";
 import { sendText } from "@/lib/whatsapp/client";
 
 const MESES = [
@@ -162,13 +163,19 @@ type Propuesta = {
 async function responder(wa: string, texto: string) {
   const phoneId = phoneIdMantenimiento();
   if (!phoneId) return;
+  let enviado: unknown;
   try {
-    await sendText(wa, texto, phoneId);
+    enviado = await sendText(wa, texto, phoneId);
   } catch (e) {
     console.error("[cita-taller] respuesta", e instanceof Error ? e.message : e);
     return;
   }
-  await guardarMensajeMantenimiento({ waNumero: wa, texto, direccion: "out" });
+  await guardarMensajeMantenimiento({
+    waNumero: wa,
+    texto,
+    direccion: "out",
+    waMessageId: idMensajeEnviado(enviado),
+  });
 }
 
 /** Si el mensaje confirma, mueve o rechaza una propuesta abierta, actualiza la agenda. */

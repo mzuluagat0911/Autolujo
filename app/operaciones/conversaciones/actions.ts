@@ -11,6 +11,7 @@ import {
 import { phoneIdMantenimiento } from "@/lib/operaciones/whatsapp";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sendAudioBytes } from "@/lib/whatsapp/client";
+import { idMensajeEnviado } from "@/lib/comercial/entrega";
 import { wavANotaOpus } from "@/lib/whatsapp/nota-voz";
 
 async function puedeOperar() {
@@ -73,7 +74,7 @@ export async function enviarAudioMantenimiento(formData: FormData) {
   try {
     const bytes = Buffer.from(await file.arrayBuffer());
     const ogg = wavANotaOpus(bytes);
-    await sendAudioBytes(fila.wa_numero, ogg, "audio/ogg", "nota.ogg", true, phoneId);
+    const enviado = await sendAudioBytes(fila.wa_numero, ogg, "audio/ogg", "nota.ogg", true, phoneId);
     const path = `chat-audio/${id}/${Date.now()}.wav`;
     const { error: upErr } = await sb.storage.from("comprobantes").upload(path, bytes, {
       contentType: "audio/wav",
@@ -86,6 +87,7 @@ export async function enviarAudioMantenimiento(formData: FormData) {
       tipo: "audio",
       mediaPath: upErr ? null : path,
       autorId: acceso.sesion.id,
+      waMessageId: idMensajeEnviado(enviado),
     });
     return { ok: true as const };
   } catch (e) {

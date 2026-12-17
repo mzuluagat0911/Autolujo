@@ -203,9 +203,13 @@ async function procesar(payload: WebhookPayload) {
   const phoneIdEntrante = value?.metadata?.phone_number_id;
   const esComercial = !!PHONE_ID_COMERCIAL && phoneIdEntrante === PHONE_ID_COMERCIAL;
   const esMantenimiento =
-    !!PHONE_ID_MANTENIMIENTO && phoneIdEntrante === PHONE_ID_MANTENIMIENTO;
+    !!PHONE_ID_MANTENIMIENTO && phoneIdEntrante?.trim() === PHONE_ID_MANTENIMIENTO.trim();
   if (esComercial && Array.isArray(value?.statuses)) {
     await registrarEntregasComercial(value.statuses);
+  }
+  if (esMantenimiento && Array.isArray(value?.statuses)) {
+    const { registrarEntregasMantenimiento } = await import("@/lib/operaciones/chats");
+    await registrarEntregasMantenimiento(value.statuses);
   }
   const messages = value?.messages;
   if (!Array.isArray(messages)) return;
@@ -1552,7 +1556,7 @@ type WebhookPayload = {
         messages?: WhatsAppMessage[];
         contacts?: { wa_id?: string; profile?: { name?: string } }[];
         metadata?: { phone_number_id?: string; display_phone_number?: string };
-        statuses?: { id?: string; status?: string }[];
+        statuses?: { id?: string; status?: string; errors?: { title?: string; message?: string }[] }[];
       };
     }>;
   }>;

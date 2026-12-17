@@ -7,6 +7,7 @@ import { fechaConDia, hoyPanama, sumarDias } from "@/lib/cartera/fecha";
 import { esFeriadoNacional } from "@/lib/comercial/feriados";
 import { diasAbiertosTaller, tomarDiaTaller } from "./confirmar-cita";
 import { normalizarTelefono } from "@/lib/cartera/telefono";
+import { idMensajeEnviado } from "@/lib/comercial/entrega";
 import { sendTemplate } from "@/lib/whatsapp/client";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { etiquetaTipoCita, type TipoCitaTaller } from "./agenda";
@@ -176,8 +177,9 @@ async function mandar(
 ): Promise<"ok" | "plantilla"> {
   const phoneId = phoneIdMantenimiento();
   if (!phoneId) throw new Error("Falta WHATSAPP_MANTENIMIENTO_PHONE_NUMBER_ID.");
+  let enviado: unknown;
   try {
-    await sendTemplate(wa, name, "es", componentes, phoneId);
+    enviado = await sendTemplate(wa, name, "es", componentes, phoneId);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (plantillaAunNoListaOp(msg)) return "plantilla";
@@ -189,6 +191,7 @@ async function mandar(
     direccion: "out",
     vehiculoId: vinculo?.vehiculoId,
     nombreCliente: vinculo?.nombre,
+    waMessageId: idMensajeEnviado(enviado),
   });
   return "ok";
 }
