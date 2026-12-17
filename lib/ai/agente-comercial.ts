@@ -1,6 +1,6 @@
 import { generateObject } from "ai";
 import { z } from "zod";
-import { modeloComercial } from "./provider";
+import { modeloComercial, modeloComercialFallback } from "./provider";
 
 // Agente COMERCIAL de WhatsApp (ventas / renta de autos). Habla como una persona
 // real del equipo de ventas. Separado por completo del agente de cobranza (Claudia):
@@ -377,15 +377,18 @@ const SIN_RAZONAMIENTO = {
 
 async function generarMensaje(system: string, messages: MensajeModelo[]) {
   const pedido = {
-    model: modeloComercial(),
     schema: MensajeComercial,
-    system,
-    temperature: 0.4,
     providerOptions: SIN_RAZONAMIENTO,
-    maxOutputTokens: 1200,
+    maxOutputTokens: 1500,
   };
   try {
-    const { object } = await generateObject({ ...pedido, messages });
+    const { object } = await generateObject({
+      ...pedido,
+      model: modeloComercial(),
+      system,
+      temperature: 0.4,
+      messages,
+    });
     return object;
   } catch (e) {
     console.error("[lucia] mensaje:", detalleErrorLucia(e));
@@ -393,14 +396,14 @@ async function generarMensaje(system: string, messages: MensajeModelo[]) {
   try {
     const { object } = await generateObject({
       ...pedido,
+      model: modeloComercialFallback(),
       temperature: 0.2,
-      maxOutputTokens: 800,
       system: `${system}\n\nAHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.`,
       messages: messages.slice(-8),
     });
     return object;
   } catch (e) {
-    console.error("[lucia] mensaje, segundo intento:", detalleErrorLucia(e));
+    console.error("[lucia] mensaje, modelo de respaldo:", detalleErrorLucia(e));
     return null;
   }
 }

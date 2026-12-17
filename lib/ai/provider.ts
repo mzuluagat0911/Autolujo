@@ -17,6 +17,9 @@ export const MODELO_TEXTO = process.env.AI_MODEL_TEXTO ?? "google/gemini-2.5-fla
 // modelo distinto al de cobranza sin tocar a Claudia. Si no se setea, usa el
 // mismo que TEXTO.
 export const MODELO_COMERCIAL = process.env.AI_MODEL_COMERCIAL ?? MODELO_TEXTO;
+// Si Gemini no devuelve el JSON, Lucía llama a este. No hereda el de cobranza.
+export const MODELO_COMERCIAL_FALLBACK =
+  process.env.AI_MODEL_COMERCIAL_FALLBACK ?? "anthropic/claude-haiku-4.5";
 // ASISTENTE = el del equipo, dentro de la plataforma. Perilla aparte
 // (AI_MODEL_ASISTENTE). No hereda el de cobranza: el equipo le pide
 // investigar un carro, y Flash se queda corto.
@@ -41,6 +44,11 @@ export function modeloTexto() {
 /** Modelo del agente comercial (Lucía). Perilla aparte vía AI_MODEL_COMERCIAL. */
 export function modeloComercial() {
   return openrouter(MODELO_COMERCIAL);
+}
+
+/** Segundo modelo de Lucía. Entra solo si el primero no arma la respuesta. */
+export function modeloComercialFallback() {
+  return openrouter(MODELO_COMERCIAL_FALLBACK);
 }
 
 /** Modelo del asistente interno del equipo. Perilla aparte vía AI_MODEL_ASISTENTE. */
