@@ -249,17 +249,24 @@ export function AgendaVista({
     if (comentario) fd.set("comentario", comentario);
     start(async () => {
       const r = await marcarAsistenciaAction(fd);
-      setAviso(r.msg);
-      if (!r.ok) return;
+      if (!r.ok) {
+        setAviso(r.msg);
+        return;
+      }
       setCitas((prev) => prev.map((c) => (c.id === sel ? { ...c, estado } : c)));
       setNotas(await cargarNotasCita(sel));
-      const tipo = citas.find((c) => c.id === sel)?.tipo;
-      if (estado === "llego" && tipo === "mantenimiento_6000") {
+      // Llegó solo marca asistencia. La revisión (y el resto) anclan al guardar el registro.
+      if (estado === "llego") {
+        setAviso(
+          "Marcada como llegó. Completá el registro (fotos) para que quede en el informe y la hoja de vida.",
+        );
         setModoRegistro("nuevo");
         setFicha(null);
         setRegistroError(null);
         setRegistroAbierto(true);
+        return;
       }
+      setAviso(r.msg);
     });
   }
 
@@ -650,7 +657,8 @@ export function AgendaVista({
                           : `Registrar ${etiquetaTipoCita(elegida.tipo).toLowerCase()}`}
                       </button>
                       <p className="mt-2 text-xs text-muted">
-                        Es aparte del alistamiento. Al guardar queda el evento en la hoja de vida.
+                        Sin este paso la revisión no ancla la próxima ni sale del informe. Al guardar
+                        queda en la hoja de vida.
                       </p>
                     </div>
                   )}

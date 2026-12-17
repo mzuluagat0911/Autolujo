@@ -232,8 +232,19 @@ export async function guardarRegistroTaller(
 
     if (tipo === "revision_mensual") {
       proximaFecha = sumarDias(fecha, DIAS_REVISION_MENSUAL);
-      await sb.from("vehiculos").update({ fecha_ultima_revision: fecha }).eq("id", vehiculoId);
-      await sb.from("vehiculo_eventos").insert({
+      const { error: anclaErr } = await sb
+        .from("vehiculos")
+        .update({ fecha_ultima_revision: fecha })
+        .eq("id", vehiculoId);
+      if (anclaErr) {
+        await sb.from("registros_taller_fotos").delete().eq("registro_id", registroId);
+        await sb.from("registros_taller").delete().eq("id", registroId);
+        return {
+          ok: false,
+          msg: `El registro no ancló la revisión: ${anclaErr.message}. Volvé a guardar.`,
+        };
+      }
+      const { error: evErr } = await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
         fecha,
         tipo: "revision",
@@ -243,10 +254,21 @@ export async function guardarRegistroTaller(
         km,
         origen: input.origen ?? "agenda_web",
       });
+      if (evErr) {
+        console.error("[registro-taller] evento revisión", evErr.message);
+      }
     } else if (tipo === "mantenimiento_6000") {
       const patch: Record<string, unknown> = { fecha_ultimo_mantenimiento: fecha };
       if (km != null) patch.km_ultimo_mantenimiento = km;
-      await sb.from("vehiculos").update(patch).eq("id", vehiculoId);
+      const { error: anclaErr } = await sb.from("vehiculos").update(patch).eq("id", vehiculoId);
+      if (anclaErr) {
+        await sb.from("registros_taller_fotos").delete().eq("registro_id", registroId);
+        await sb.from("registros_taller").delete().eq("id", registroId);
+        return {
+          ok: false,
+          msg: `El FULL no ancló el km/fecha: ${anclaErr.message}. Volvé a guardar.`,
+        };
+      }
       await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
         fecha,
@@ -306,7 +328,7 @@ export async function guardarRegistroTaller(
   }
 
   if (input.citaId) {
-    await sb
+    const { error: citaErr } = await sb
       .from("citas_taller")
       .update({
         estado: asistencia === "llego" ? "hecha" : asistencia,
@@ -318,6 +340,12 @@ export async function guardarRegistroTaller(
         comentario: input.comentario?.trim() || undefined,
       })
       .eq("id", input.citaId);
+    if (citaErr) {
+      return {
+        ok: false,
+        msg: `Registro guardado, pero la cita no pasó a hecha: ${citaErr.message}. Revisá la agenda.`,
+      };
+    }
   }
 
   const multa = input.avisoCarteraMulta
