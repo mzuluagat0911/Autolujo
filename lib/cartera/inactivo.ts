@@ -4,6 +4,7 @@
 // La fecha vive en un evento; no hace falta columna nueva.
 
 import { createServerSupabase } from "@/lib/supabase/server";
+import { eventosDeMarca, vehiculosEstado } from "./eventos-marca";
 import { hoyPanama, sumarDias } from "./fecha";
 import { correLetraNueva, type TerminosCuota } from "./cuota";
 import { pausaDeVehiculo, quitarLetrasDeLaPausa, reponerLetras } from "./pausa-productiva";
@@ -62,19 +63,28 @@ function detalleInactivo(desde: string, hasta: string | null): string {
 export async function inactivacionesAbiertas(): Promise<Map<string, Inactivacion>> {
   const sb = createServerSupabase();
   const hoy = hoyPanama();
-  const { data, error } = await sb
-    .from("vehiculo_eventos")
-    .select("vehiculo_id, detalle, created_at")
-    .or(`detalle.like.inactivo:%,detalle.eq.${DETALLE_ANULADA}`)
-    .order("created_at", { ascending: false });
   const out = new Map<string, Inactivacion>();
-  if (error || !data) {
-    if (error) console.error("[inactivo] eventos", error.message);
+  let estadoDe: Map<string, string>;
+  try {
+    estadoDe = new Map((await vehiculosEstado()).map((v) => [v.id, v.estado]));
+  } catch (e) {
+    console.error("[inactivo] vehiculos", e instanceof Error ? e.message : e);
+    return out;
+  }
+  if (estadoDe.size === 0) return out;
+  let data;
+  try {
+    data = await eventosDeMarca(
+      [...estadoDe.keys()],
+      `detalle.like.inactivo:%,detalle.eq.${DETALLE_ANULADA}`,
+    );
+  } catch (e) {
+    console.error("[inactivo] eventos", e instanceof Error ? e.message : e);
     return out;
   }
 
   const ultimo = new Map<string, string>();
-  for (const row of data as { vehiculo_id: string; detalle: string }[]) {
+  for (const row of data) {
     if (!row.vehiculo_id || ultimo.has(row.vehiculo_id)) continue;
     ultimo.set(row.vehiculo_id, row.detalle);
   }
@@ -83,14 +93,6 @@ export async function inactivacionesAbiertas(): Promise<Map<string, Inactivacion
     return ventana ? [[id, ventana] as const] : [];
   });
   if (candidatos.length === 0) return out;
-
-  const { data: vehs } = await sb
-    .from("vehiculos")
-    .select("id, estado")
-    .in("id", candidatos.map(([id]) => id));
-  const estadoDe = new Map(
-    ((vehs ?? []) as { id: string; estado: string }[]).map((v) => [v.id, v.estado]),
-  );
   for (const [id, ventana] of candidatos) {
     const est = estadoDe.get(id) ?? "";
     if (ventana.hasta && ventana.hasta <= hoy && est === "improductivo") {
