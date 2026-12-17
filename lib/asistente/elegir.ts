@@ -33,8 +33,8 @@ export type Eleccion = {
 
 function carroDe(texto: string): string | undefined {
   const pref = texto.match(/\b((?:AL|KW|GD|G)\s*[·.\-]?\s*\d{1,4})\b/i);
-  if (pref) return pref[1].replace(/\s*[·.\-]?\s*/g, "");
-  const n = texto.match(/\b(?:carro|el|del)\s+#?(\d{1,4})\b/i);
+  if (pref && !/^al\s+\d/.test(pref[1])) return pref[1].replace(/\s*[·.\-]?\s*/g, "");
+  const n = texto.match(/\b(?:carro|el|del|al)\s+#?(\d{1,4})\b/i);
   return n?.[1];
 }
 
@@ -65,24 +65,41 @@ function nombreEx(texto: string): string | undefined {
 const USO =
   /\b(d[oó]nde|c[oó]mo funciona|c[oó]mo se hace|c[oó]mo hago|c[oó]mo (?:se|lo) (?:usa|registra|aprueba|crea|cita|ancla|carga|concilia|imprime|guarda|cierra|calcula)|qu[eé] es|para qu[eé] sirve|pasos para)\b/i;
 
-/** Cómo se hace, dónde está, qué es. No es una cifra. */
+/** Cómo se hace, dónde está, qué es. */
 export function esPreguntaDeUso(pregunta: string): boolean {
   return USO.test(pregunta.trim());
+}
+
+/** Pide un dato: aunque diga "dónde", hay que consultar. */
+function pideCifra(texto: string): boolean {
+  return /\b(cu[aá]nt[oa]s?|qui[eé]nes?|faltan|falta|d[ií]me|listame)\b/i.test(texto);
+}
+
+function nombrePersona(texto: string): string | undefined {
+  const m = texto.match(
+    /\b(?:al cliente|del cliente|cliente|a|al)\s+([a-záéíóúñ]{3,}(?:\s+[a-záéíóúñ]{2,}){0,3})/i,
+  );
+  if (!m) return;
+  const nombre = m[1].replace(/\b(para|ver|cuotas?|faltan|falta|del|plan|hoy)\b.*$/i, "").trim();
+  if (!nombre || /^(un|una|el|la|los|las|cliente|clientes)$/i.test(nombre)) return;
+  if (/^(un|una|el|la)\b/i.test(nombre)) return;
+  return nombre;
 }
 
 /** null = no hay consulta oficial; el modelo puede buscar, y la respuesta lo dice. */
 export function elegirConsulta(pregunta: string): Eleccion | null {
   const t = pregunta.trim();
-  if (!t || esPreguntaDeUso(t)) return null;
-
+  if (!t) return null;
+  if (esPreguntaDeUso(t) && !pideCifra(t)) return null;
   const carro = carroDe(t);
+
   const fecha = fechaDe(t);
   const mes = mesDe(t);
   const sede = sedeDe(t);
   const base = { carro, fecha, mes, sede };
 
-  if (/\b(por terminar|cuotas?\s+del\s+plan|cu[aá]ntas?\s+cuotas?)\b/i.test(t)) {
-    return { ...base, receta: "plan_cuotas", lista: true };
+  if (/\b(por terminar|cuotas?\s+del\s+plan|cu[aá]ntas?\s+cuotas?|cuotas?\s+le\s+faltan)\b/i.test(t)) {
+    return { ...base, receta: "plan_cuotas", nombre: carro ? undefined : nombrePersona(t), lista: true };
   }
   if (/\b(chasis|n[uú]mero de motor|motor del|color del carro|ficha del carro)\b/i.test(t)) {
     return { ...base, receta: "ficha_carro", lista: Boolean(carro) };

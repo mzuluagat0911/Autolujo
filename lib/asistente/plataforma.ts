@@ -27,7 +27,7 @@ export const PANTALLAS_PLATAFORMA: readonly PantallaPlataforma[] = [
     href: "/cartera/estados-cuenta",
     label: "Estado de cuenta",
     ficha: "cobro",
-    que: "Cada contrato: situación de hoy y plan de cuotas (pagadas, debe, total). Arriba se bajan el informe general y el informe diario. El total de hoy es cobro_hoy.",
+    que: "Cada contrato y lo que se cobra hoy. Arriba se bajan el informe general y el informe diario. El total de hoy es cobro_hoy. La línea pagadas · debe es el avance por pagos, no las cuotas que faltan del plan: esas están en Clientes.",
   },
   {
     href: "/cartera/conversaciones",
@@ -63,7 +63,7 @@ export const PANTALLAS_PLATAFORMA: readonly PantallaPlataforma[] = [
     href: "/cartera/clientes",
     label: "Clientes",
     ficha: "cobro",
-    que: "Directorio. La columna Cuotas del plan y el filtro Por terminar muestran a quién le quedan 60 letras o menos (lunes a sábado desde que empezó la letra), o quién ya cumplió ese número. No es el saldo de hoy. El dato lo da plan_cuotas. En la ficha de la persona se repite junto al saldo.",
+    que: "Aquí se ve cuántas cuotas le faltan a un cliente. La columna Cuotas del plan dice Faltan N y, debajo, cuántas van de las totales. Al abrir el nombre se repite junto al saldo. El filtro Por terminar deja a quien le quedan 60 letras o menos, o ya cumplió el plan. Es el calendario del contrato, de lunes a sábado desde que empezó la letra. No es el saldo de hoy ni el estado de cuenta. El número lo da plan_cuotas.",
   },
   {
     href: "/cartera/aprobaciones",
@@ -270,6 +270,28 @@ export function textoPlataforma(fichas: readonly FichaId[], ruta?: string | null
   return elegidas.map((p) => `- ${p.label} (${p.href}): ${p.que}`).join("\n");
 }
 
+const RUIDO = new Set([
+  "donde", "como", "para", "saber", "sabes", "sabia", "ver", "puedo", "puede",
+  "hacer", "hace", "funciona", "pantalla", "cual", "cuales", "esto", "esta", "este",
+]);
+
+/** Dónde o cómo: las pantallas que hay que citar, con la de cuotas primero si preguntan cuántas faltan. */
+export function pantallasDeUso(pregunta: string): PantallaPlataforma[] {
+  const t = sinTilde(pregunta);
+  const forzadas: PantallaPlataforma[] = [];
+  if (/\bcuotas?\b/.test(t) && /\b(falt|qued|rest|plan|termin)/.test(t)) {
+    const clientes = PANTALLAS_PLATAFORMA.find((p) => p.href === "/cartera/clientes");
+    if (clientes) forzadas.push(clientes);
+  }
+  const vistas = new Set(forzadas.map((p) => p.href));
+  for (const p of buscarPantallas(pregunta)) {
+    if (vistas.has(p.href)) continue;
+    vistas.add(p.href);
+    forzadas.push(p);
+  }
+  return forzadas.slice(0, 4);
+}
+
 /** Busca pantallas por nombre, ruta o palabras de la pregunta. */
 export function buscarPantallas(tema: string): PantallaPlataforma[] {
   const q = sinTilde(tema.trim());
@@ -277,7 +299,7 @@ export function buscarPantallas(tema: string): PantallaPlataforma[] {
   const path = q.split(/[?#]/)[0]?.replace(/\/$/, "") ?? "";
   const exacta = PANTALLAS_PLATAFORMA.filter((p) => sinTilde(p.href) === path || sinTilde(p.label) === q);
   if (exacta.length) return exacta;
-  const palabras = q.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+  const palabras = q.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !RUIDO.has(w));
   const puntos = PANTALLAS_PLATAFORMA.map((p) => {
     const bolsa = sinTilde(`${p.label} ${p.href} ${p.que}`);
     let n = 0;

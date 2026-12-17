@@ -20,7 +20,7 @@ import { pagosChoque, resumenSeguros } from "./seguros";
 import { cifrasSinFuente } from "./verificar";
 import { fichaDeCarro, planCuotasDe } from "./datos";
 import { elegirConsulta, esPreguntaDeUso } from "./elegir";
-import { buscarPantallas } from "./plataforma";
+import { buscarPantallas, pantallasDeUso } from "./plataforma";
 import {
   acuerdosDeCarro,
   cargosDeCarro,
@@ -83,9 +83,9 @@ function herramientas(modulos: readonly ModuloId[]) {
     }),
     plan_cuotas: tool({
       description:
-        "Cuotas del plan (lunes a sábado contra el total del contrato). Con carro: ese contrato. Sin carro: quién está Por terminar (60 o menos, o el plan ya cumplido). No es lo que deben hoy: eso es cobro_hoy.",
-      inputSchema: z.object({ carro: z.string().optional() }),
-      execute: async (input) => planCuotasDe({ carro: input.carro }),
+        "Cuotas que faltan del plan (lunes a sábado contra el total del contrato). Con carro o con nombre de cliente: ese contrato. Sin ninguno: quién está Por terminar (60 o menos, o el plan ya cumplido). No es lo que deben hoy: eso es cobro_hoy.",
+      inputSchema: z.object({ carro: z.string().optional(), nombre: z.string().optional() }),
+      execute: async (input) => planCuotasDe({ carro: input.carro, nombre: input.nombre }),
     }),
     como_funciona: tool({
       description:
@@ -272,15 +272,20 @@ export async function responderAsistente(opts: {
   const ruta = rutaAsistenteOk(opts.ruta);
   const { fichas, pantalla } = fichasPara(pregunta, ruta);
   const deUso = esPreguntaDeUso(pregunta);
-  const eleccion = deUso ? null : elegirConsulta(pregunta);
+  const eleccion = elegirConsulta(pregunta);
   let oficial: unknown = null;
   if (eleccion?.lista) {
     oficial = await correrReceta(eleccion);
   }
+  const lugares = deUso
+    ? pantallasDeUso(pregunta)
+        .map((p) => `- ${p.label} (${p.href}): ${p.que}`)
+        .join("\n")
+    : "";
   const guia = oficial
-    ? `\nCONSULTA OFICIAL ya corrida (${eleccion?.receta}). Redacta solo estos datos. No los recalcules y no uses consultar para esta cifra.\n${JSON.stringify(oficial).slice(0, 7000)}`
+    ? `\nCONSULTA OFICIAL ya corrida (${eleccion?.receta}). Redacta solo estos datos. No los recalcules y no uses consultar para esta cifra.\n${JSON.stringify(oficial).slice(0, 7000)}${lugares ? `\nAdemás di dónde se ve, con el enlace:\n${lugares}` : ""}`
     : deUso
-      ? "\nEsta pregunta es de cómo se hace, dónde está o qué es. Responde con las fichas de CÓMO FUNCIONA. Si la pantalla no está, usa como_funciona. No des cifras y no uses consultar."
+      ? `\nEsta pregunta es de cómo se hace o dónde está, y no pide una cifra. Responde con estas pantallas y pon el enlace. No digas que no sabes.\n${lugares || "Usa como_funciona con el nombre de la pantalla."}`
       : eleccion
         ? `\nPara esta pregunta usa la herramienta ${eleccion.receta}. No uses consultar ni resumir.`
         : "";

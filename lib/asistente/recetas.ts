@@ -427,7 +427,7 @@ export async function correrReceta(e: Eleccion): Promise<unknown> {
     case "ficha_carro":
       return e.carro ? fichaDeCarro(e.carro) : { error: "Falta el carro." };
     case "plan_cuotas":
-      return planCuotasDe({ carro: e.carro });
+      return planCuotasDe({ carro: e.carro, nombre: e.nombre });
     case "pagos_carro":
       return e.carro ? pagosDeCarro(e.carro, e.fecha) : { error: "Falta el carro." };
     case "cargos_carro":

@@ -152,6 +152,20 @@ const SELECT_PLAN =
 const SELECT_PLAN_CORTO =
   "fecha_inicio, num_cuotas_total, cobra_domingo, cuota_domingo, letra_diaria, cliente:clientes(nombre), vehiculo:vehiculos(numero, empresa:empresas(codigo))";
 
+function tarjetaPlan(f: ReturnType<typeof filaPlan>) {
+  if (!f.plan) {
+    return { carro: f.carro, nombre: f.nombre, total: null, texto: "El contrato no tiene el total de cuotas cargado." };
+  }
+  return {
+    carro: f.carro,
+    nombre: f.nombre,
+    total: f.plan.total,
+    corridas: f.plan.corridas,
+    faltan: f.plan.faltan,
+    texto: textoFaltanPlan(f.plan.faltan),
+  };
+}
+
 function filaPlan(row: ContratoPlan, hoy: string, conLetra: boolean) {
   const veh = uno(row.vehiculo);
   const emp = uno(veh?.empresa ?? null);
@@ -177,7 +191,7 @@ function filaPlan(row: ContratoPlan, hoy: string, conLetra: boolean) {
  * Cuotas del plan. Con carro: ese contrato. Sin carro: quienes están por terminar
  * (60 letras o menos, o el plan ya cumplido). No es lo que deben hoy.
  */
-export async function planCuotasDe(opts: { carro?: string }) {
+export async function planCuotasDe(opts: { carro?: string; nombre?: string }) {
   const hoy = hoyPanama();
   const sb = createServerSupabase();
   const nota =
@@ -200,21 +214,29 @@ export async function planCuotasDe(opts: { carro?: string }) {
     }
     const filas = ((filasRaw ?? []) as ContratoPlan[]).map((row) => filaPlan(row, hoy, conLetra));
     if (filas.length === 0) return { error: `El carro ${opts.carro.trim()} no tiene un contrato activo.` };
-    return {
-      nota,
-      carros: filas.map((f) =>
-        f.plan
-          ? {
-              carro: f.carro,
-              nombre: f.nombre,
-              total: f.plan.total,
-              corridas: f.plan.corridas,
-              faltan: f.plan.faltan,
-              texto: textoFaltanPlan(f.plan.faltan),
-            }
-          : { carro: f.carro, nombre: f.nombre, total: null, texto: "El contrato no tiene el total de cuotas cargado." },
-      ),
-    };
+    return { nota, carros: filas.map((f) => tarjetaPlan(f)) };
+  }
+
+  const nombre = opts.nombre?.trim().replace(/[%_,]/g, "").slice(0, 80);
+  if (nombre && nombre.length >= 3) {
+    const gente = await sb.from("clientes").select("id").ilike("nombre", `%${nombre}%`).limit(8);
+    if (gente.error) return { error: "No pude buscar ese cliente." };
+    const ids = ((gente.data ?? []) as { id: string }[]).map((c) => c.id);
+    if (ids.length === 0) return { error: `No encontré un cliente que se llame ${nombre}.` };
+    let conLetraNombre = true;
+    const primero = await sb.from("contratos").select(SELECT_PLAN).in("cliente_id", ids).eq("estado", "activo");
+    let filasRaw: unknown = primero.data;
+    if (primero.error && /fecha_inicio_letra/i.test(primero.error.message)) {
+      conLetraNombre = false;
+      const segundo = await sb.from("contratos").select(SELECT_PLAN_CORTO).in("cliente_id", ids).eq("estado", "activo");
+      if (segundo.error) return { error: "No pude leer el contrato." };
+      filasRaw = segundo.data;
+    } else if (primero.error) {
+      return { error: "No pude leer el contrato." };
+    }
+    const filas = ((filasRaw ?? []) as ContratoPlan[]).map((row) => filaPlan(row, hoy, conLetraNombre));
+    if (filas.length === 0) return { error: `${nombre} no tiene un contrato activo.` };
+    return { nota, busqueda: nombre, carros: filas.map((f) => tarjetaPlan(f)) };
   }
 
   const activos: ContratoPlan[] = [];
