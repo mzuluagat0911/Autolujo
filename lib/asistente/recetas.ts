@@ -5,10 +5,8 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { esAbonoInicial } from "@/lib/cartera/acuerdo";
 import { etiquetaCarroUi, siglaEmpresa } from "@/lib/cartera/empresa";
 import { listarExClientes } from "@/lib/cartera/ex-clientes";
-import { hoyPanama } from "@/lib/cartera/fecha";
-import { ventanaPagosInforme } from "@/lib/cartera/informe-mes";
+import { hoyPanama, instantePanama, sumarDias } from "@/lib/cartera/fecha";
 import { metaCobranzaDeMes } from "@/lib/cartera/metas-cobranza";
-import { listarSolicitudesContrato } from "@/lib/cartera/solicitudes-contrato";
 import { listarCasos, listarPolizas, polizasPorVencer, polizasVencidas } from "@/lib/seguros/datos";
 import { etiquetaSeccion, nombreAseguradora } from "@/lib/seguros/modelo";
 import { cobroDeCarro, pistaDeCarro } from "./cobro";
@@ -71,7 +69,9 @@ export async function pagosDeCarro(carro: string, fecha?: string) {
   const hallados = await contratosDe(carro);
   if ("error" in hallados) return hallados;
   const sb = createServerSupabase();
-  const ventana = fecha ? ventanaPagosInforme(fecha, fecha) : null;
+  const ventana = fecha
+    ? { desde: instantePanama(fecha, 12, 0), hasta: instantePanama(sumarDias(fecha, 1), 12, 0) }
+    : null;
   const carros = [];
   for (const c of hallados.contratos) {
     let q = sb
@@ -215,8 +215,21 @@ export async function exClienteDe(opts: { carro?: string; nombre?: string }) {
 }
 
 export async function solicitudesDe(vista: "pendiente" | "aprobada") {
-  const { filas, error } = await listarSolicitudesContrato(vista);
-  if (error) return { error };
+  const sb = createServerSupabase();
+  let q = sb
+    .from("solicitudes_contrato")
+    .select("nombre, carro_numero, empresa_codigo, letra_diaria, sucursal, estado, fecha_inicio")
+    .eq("estado", vista)
+    .limit(200);
+  q = vista === "aprobada" ? q.order("aprobado_at", { ascending: false }) : q.order("created_at", { ascending: false });
+  const { data, error } = await q;
+  if (error) {
+    if (/solicitudes_contrato|schema cache/i.test(error.message)) {
+      return { error: "Falta aplicar la migración de solicitudes de contrato." };
+    }
+    return { error: "No pude leer las solicitudes." };
+  }
+  const filas = data ?? [];
   return {
     oficial: true,
     nota:
@@ -226,11 +239,11 @@ export async function solicitudesDe(vista: "pendiente" | "aprobada") {
     n: filas.length,
     filas: filas.slice(0, 25).map((f) => ({
       nombre: f.nombre,
-      carro: etiquetaCarroUi(f.empresaCodigo, f.carroNumero),
-      letra: f.letraDiaria,
+      carro: etiquetaCarroUi(f.empresa_codigo, f.carro_numero),
+      letra: f.letra_diaria,
       sucursal: f.sucursal,
       estado: f.estado,
-      fechaInicio: f.fechaInicio,
+      fechaInicio: f.fecha_inicio,
     })),
   };
 }
