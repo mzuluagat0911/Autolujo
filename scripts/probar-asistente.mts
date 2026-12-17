@@ -2,6 +2,7 @@
 //   npm run probar:asistente
 
 import { CASOS_EVAL } from "@/lib/asistente/eval-casos";
+import { elegirConsulta } from "@/lib/asistente/elegir";
 import { buscarPantallas, textoPlataforma } from "@/lib/asistente/plataforma";
 import { fichasPara } from "@/lib/asistente/router";
 
@@ -46,8 +47,38 @@ for (const [href, frase] of debe) {
   }
 }
 
+const elecciones: [string, string | null, boolean][] = [
+  ["¿Cuánto debe hoy el 92?", "cobro_hoy", true],
+  ["¿Cuánto pagó el KW 152 el 2026-12-15?", "pagos_carro", true],
+  ["cargos del AL 10", "cargos_carro", true],
+  ["acuerdos del 45", "acuerdos_carro", true],
+  ["saldo del ex cliente Juan Pérez", "ex_cliente", true],
+  ["¿Cuántas solicitudes pendientes hay?", "solicitudes", true],
+  ["citas de agenda del 88", "citas_carro", true],
+  ["hoja de vida del G07", "hoja_carro", true],
+  ["existencia del código FIL-20 en Chorrera", "inventario", true],
+  ["¿Cuál es la meta de cobranza del mes?", "meta_mes", true],
+  ["póliza del KW 101", "poliza_carro", true],
+  ["choque del AL 53", "choque_carro", true],
+  ["¿Quién está por terminar?", "plan_cuotas", true],
+  ["¿Dónde veo el estado de cuenta?", null, false],
+];
+for (const [pregunta, receta, lista] of elecciones) {
+  const e = elegirConsulta(pregunta);
+  const bien = receta == null ? e == null : e?.receta === receta && e.lista === lista;
+  if (!bien) {
+    fail += 1;
+    console.log(`FAIL elegir ${pregunta}`);
+    console.log(`  esperaba ${receta} lista=${lista}`);
+    console.log(`  obtuvo ${e ? `${e.receta} lista=${e.lista}` : "null"}`);
+  } else {
+    ok += 1;
+    console.log(`ok  elegir ${receta ?? "ninguna"}`);
+  }
+}
+
 console.log("");
-console.log(`${ok}/${CASOS_EVAL.length + debe.length} router ok · ${fail} fallos`);
+console.log(`${ok}/${CASOS_EVAL.length + debe.length + elecciones.length} router ok · ${fail} fallos`);
 console.log("Tools/tono: revisar a mano con el campo 'espera' de cada caso en lib/asistente/eval-casos.ts");
 
 if (fail > 0) process.exit(1);

@@ -19,7 +19,7 @@ const DESDE_MODULO: Partial<Record<string, FichaId>> = {
 const PALABRAS: { ficha: FichaId; re: RegExp }[] = [
   {
     ficha: "cobro",
-    re: /\b(cobr|debe|deuda|letra|cuota|domingo|extracto|estado\s*de\s*cuenta|saldo|recargo|acuerdo|abono|comprobante|concili|pago\s*hoy|a\s*pagar|panapass|cumplea|mensaje|cierre\s*de\s*semana|informes?|reporte|meta\s*de\s*cobranza|ex\s*clientes?|yappy|atribu|pr[eé]stamo|archivar|por\s*entregar|por\s*terminar|carro\s*libre|no\s+sale|chasis|motor|color|ficha|aprob|aprueb)/i,
+    re: /\b(cobr|debe|deuda|letra|cuota|domingo|extracto|estado\s*de\s*cuenta|saldo|recargo|acuerdo|abono|comprobante|concili|pag[oó]|a\s*pagar|panapass|cumplea|mensaje|cierre\s*de\s*semana|informes?|reporte|meta|ex\s*clientes?|yappy|atribu|pr[eé]stamo|archivar|por\s*entregar|por\s*terminar|carro\s*libre|no\s+sale|chasis|motor|color|ficha|aprob|aprueb|cargo|solicitud)/i,
   },
   {
     ficha: "operaciones",
