@@ -483,14 +483,13 @@ function claveCarro(empresa: string, numero: string): string {
 }
 
 /**
- * DETALLES (regla de cartera), juzgada en la fecha que se consulta:
- * - ADELANTADO = la letra cerró a favor, aunque sea un centavo.
- * - AL DIA = la letra cerró en cero.
- * - celda vacía = hubo abono en la ventana 12:00→11:59 y la letra sigue debiendo.
- * - NO PAGO = no hubo abono en esa ventana y la letra sigue debiendo.
+ * DETALLES DEL PAGO, en la fecha que se descarga:
+ * - categoría del carro (chapistería, mecánica, improductivo, por entregar)
+ * - NO PAGO = saldo, acuerdo, domingo u otro pendiente, y ese día no pagó
+ * - ADELANTADO = al menos una letra por delante
+ * - AL DIA = nada que cobrar
+ * - debe y ese día pagó → celda vacía
  * Un pago de antes de las 12:00 es del día anterior.
- * El texto sale del saldo de la letra en esa fecha. El extracto de hoy no lo pisa:
- * solo ajusta el monto de cuota de la fila de hoy.
  */
 type PanelLeido = { ok: true; filas: EstadoCuentaFila[] } | { ok: false; error: unknown };
 

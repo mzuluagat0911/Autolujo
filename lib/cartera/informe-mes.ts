@@ -525,17 +525,19 @@ export function diasCreditoTrasLetra(saldoCuota: number, letra: number): number 
 }
 
 /**
- * DETALLES DEL PAGO, con el saldo de la letra al corte de esa fecha.
- * El corte es 12:00 del día anterior → 11:59 de ese día.
- * - saldo a favor, aunque sea un centavo → ADELANTADO
- * - saldo en cero → AL DIA
- * - abonó en la ventana y la letra sigue debiendo → celda vacía
- * - no abonó y la letra sigue debiendo → NO PAGO
- * Taller, por entregar e improductivo conservan su etiqueta.
+ * DETALLES DEL PAGO al corte de esa fecha.
+ * Misma idea que la situación del estado de cuenta:
+ * adelantado = al menos una letra por delante; al día = nada que cobrar.
+ * - chapistería, mecánica u otra etiqueta del carro → esa categoría
+ * - saldo, acuerdo, domingo u otro pendiente, y ese día no pagó → NO PAGO
+ * - una o más letras por delante, sin otro pendiente → ADELANTADO
+ * - nada pendiente → AL DIA
+ * - debe y ese día sí pagó → celda vacía
  */
 export function detalleInforme(
   carro: CarroInforme,
   fecha: string,
+  /** Letra diaria de referencia, para contar cuántas quedan por delante. */
   letra: number,
   pagoCuota: number,
   saldoCuota: number,
@@ -543,27 +545,17 @@ export function detalleInforme(
   _adelantadoExtracto?: boolean | null,
   /** Suma de lo abonado ese día (General+Efect). Si falta, solo cuenta pagoCuota. */
   pagoTotal?: number | null,
+  /** Lo que sigue debiendo en acuerdo, domingo u otro concepto que no es la letra. */
+  saldoOtros?: number | null,
 ): string {
-  const abono =
-    (Number(pagoTotal) || 0) > 0.009 || pagoCuota > 0.009;
-  const hayLetra = letra > 0.009;
   const etiqueta = etiquetaDelDia(carro, fecha);
-  // Por entregar no trae fecha de ingreso. Si ese día igual hubo letra, manda la letra.
-  if (etiqueta && !(etiqueta === "X ENTREGAR" && hayLetra)) return etiqueta;
-  if (hayLetra) {
-    if (saldoCuota < -0.009) return "ADELANTADO";
-    if (saldoCuota <= 0.009) return "AL DIA";
-    if (abono) return "";
-    return "NO PAGO";
-  }
-  if (!hayLetra && !abono) {
-    const est = etiquetaEstado(carro.estadoVehiculo);
-    if (!est) return "";
-    if ((carro.tramos ?? []).some((t) => t.etiqueta === est || (est === "IMPRODUCTIVO" && t.etiqueta === "OTROS"))) {
-      return "";
-    }
-    return est;
-  }
+  if (etiqueta) return etiqueta;
+  const pago = (Number(pagoTotal) || 0) > 0.009 || pagoCuota > 0.009;
+  const otros = Math.max(Number(saldoOtros) || 0, 0);
+  const debe = saldoCuota > 0.009 || otros > 0.009;
+  if (debe && !pago) return "NO PAGO";
+  if (!debe && diasCreditoTrasLetra(saldoCuota, letra) >= 1) return "ADELANTADO";
+  if (!debe) return "AL DIA";
   return "";
 }
 
@@ -698,6 +690,20 @@ export function filasDelInforme(
     let dia = inicio;
     let primero = true;
     let saldoCuota = apertura.Cuota;
+    const saldoOtros = montosVacios();
+    for (const concepto of CONCEPTOS) {
+      if (concepto !== "Cuota") saldoOtros[concepto] = apertura[concepto];
+    }
+    let letraRef = 0;
+    let letraRefFecha = "";
+    for (const c of cargosCarro) {
+      if (c.fecha >= inicio) continue;
+      if (conceptoDeCargo(c.tipo, c.concepto, c.codigo) !== "letra" || c.monto <= 0.009) continue;
+      if (c.fecha >= letraRefFecha) {
+        letraRefFecha = c.fecha;
+        letraRef = c.monto;
+      }
+    }
     while (dia <= hasta) {
       const cargosDia = cargosCarro.filter((c) => c.fecha === dia);
       const pagosDelDia = pagosCarro.filter((p) => p.fecha === dia);
@@ -719,7 +725,10 @@ export function filasDelInforme(
       for (const c of cargosDia) {
         const cual = conceptoDeCargo(c.tipo, c.concepto, c.codigo);
         if (cual === "letra") letra = r2(letra + c.monto);
-        else deudas[cual] = r2(deudas[cual] + c.monto);
+        else {
+          deudas[cual] = r2(deudas[cual] + c.monto);
+          saldoOtros[cual] = r2(saldoOtros[cual] + c.monto);
+        }
       }
       for (const p of pagosDelDia) {
         const parte = partirPago(p);
@@ -734,15 +743,24 @@ export function filasDelInforme(
       horasPago.sort();
       fechasReales.sort();
       saldoCuota = r2(saldoCuota + letra - pagosDia.Cuota);
+      for (const concepto of CONCEPTOS) {
+        if (concepto === "Cuota") continue;
+        saldoOtros[concepto] = r2(saldoOtros[concepto] - pagosDia[concepto]);
+      }
+      if (letra > 0.009) letraRef = letra;
+      const otros = r2(
+        CONCEPTOS.reduce((s, c) => (c === "Cuota" ? s : s + Math.max(saldoOtros[c], 0)), 0),
+      );
       const detalle = detalleInforme(
         carro,
         dia,
-        letra,
+        letraRef || letra,
         pagosDia.Cuota,
         saldoCuota,
         undefined,
         undefined,
         r2(general + efect),
+        otros,
       );
       filas.push({
         fecha: dia,

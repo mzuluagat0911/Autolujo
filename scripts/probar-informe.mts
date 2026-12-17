@@ -244,25 +244,75 @@ const diasAdelanto = filasDelInforme([adelantado], letrasAdelanto, [pagoAdelanto
 // $90 el día 1: crédito, crédito, cero, debe.
 assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["ADELANTADO", "ADELANTADO", "AL DIA", "NO PAGO"]);
 
-// $75: dos días a favor y después debe, sin abono.
+// $75: un día completo por delante, luego un saldo menor a una letra (al día), después debe.
 const pagoParcial: PagoInforme = {
   ...pagoAdelanto,
   monto: 75,
   asignaciones: [{ tipo: "cuenta_diaria", aplicado: 75 }],
 };
 const diasParcial = filasDelInforme([adelantado], letrasAdelanto, [pagoParcial], "2026-10-01", "2026-10-04");
-assert.deepEqual(diasParcial.map((f) => f.detalle), ["ADELANTADO", "ADELANTADO", "NO PAGO", "NO PAGO"]);
+assert.deepEqual(diasParcial.map((f) => f.detalle), ["ADELANTADO", "AL DIA", "NO PAGO", "NO PAGO"]);
 
-// Un centavo a favor ya es adelantado. Cero es al día. Debe, sin abono, es NO PAGO.
-assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -0.01), "ADELANTADO");
+// Adelantado es al menos una letra. Un centavo a favor, con nada que cobrar, es al día.
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -0.01), "AL DIA");
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -30), "ADELANTADO");
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 0), "AL DIA");
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30), "NO PAGO");
-// Abonó y la letra sigue debiendo: la celda queda vacía.
+// Debe y ese día pagó: celda vacía.
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 10, 20), "");
+// Domingo pendiente y no pagó: NO PAGO. Si pagó y el domingo sigue: vacío.
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 0, null, null, 0, 10), "NO PAGO");
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 0, null, null, 30, 10), "");
 
-// Abono a mantenimiento ese día: no es NO PAGO (misma regla que noche).
+// Abono a mantenimiento ese día: debe y pagó, celda vacía.
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30, null, null, 20), "");
+
+// Domingo sin pagar: NO PAGO. Pagó la letra y el domingo sigue: vacío. Pagó todo: AL DIA.
+const domingoCargo: CargoInforme = {
+  contratoId: "c2",
+  fecha: "2026-10-01",
+  tipo: "domingo",
+  concepto: "Domingo",
+  codigo: "DOMINGO",
+  monto: 10,
+};
+const sinPagarDomingo = filasDelInforme(
+  [adelantado],
+  [letrasAdelanto[0], domingoCargo],
+  [],
+  "2026-10-01",
+  "2026-10-01",
+);
+assert.equal(sinPagarDomingo[0].detalle, "NO PAGO");
+const pagoSoloLetra: PagoInforme = {
+  ...pagoAdelanto,
+  monto: 30,
+  asignaciones: [{ tipo: "cuenta_diaria", aplicado: 30 }],
+};
+const pagoYDomingo = filasDelInforme(
+  [adelantado],
+  [letrasAdelanto[0], domingoCargo],
+  [pagoSoloLetra],
+  "2026-10-01",
+  "2026-10-01",
+);
+assert.equal(pagoYDomingo[0].detalle, "");
+const pagoTodo: PagoInforme = {
+  ...pagoAdelanto,
+  monto: 40,
+  asignaciones: [
+    { tipo: "cuenta_diaria", aplicado: 30 },
+    { tipo: "domingo", aplicado: 10 },
+  ],
+};
+const alDiaConDomingo = filasDelInforme(
+  [adelantado],
+  [letrasAdelanto[0], domingoCargo],
+  [pagoTodo],
+  "2026-10-01",
+  "2026-10-01",
+);
+assert.equal(alDiaConDomingo[0].detalle, "AL DIA");
 
 const enTaller: CarroInforme = {
   ...adelantado,
@@ -318,7 +368,7 @@ const diasEntrega = filasDelInforme(
   "2026-10-01",
   "2026-10-02",
 );
-assert.deepEqual(diasEntrega.map((f) => f.detalle), ["NO PAGO", "X ENTREGAR"]);
+assert.deepEqual(diasEntrega.map((f) => f.detalle), ["X ENTREGAR", "X ENTREGAR"]);
 
 // Pago de alta antes del mediodía: cae en el día anterior al inicio del contrato
 // por el corte de banco (12:00 Panamá), y debe aparecer en el informe de ese día.
