@@ -10,7 +10,6 @@ import {
   fechaInformeCartera,
   filasDeIngresos,
   filasDePagosExClientes,
-  aplicarDetalleExtracto,
   detalleDesdeExtracto,
   filasDelInforme,
   metaDelInforme,
@@ -484,14 +483,14 @@ function claveCarro(empresa: string, numero: string): string {
 }
 
 /**
- * DETALLES (regla de cartera):
- * - NO PAGO = sin ningún abono en la ventana 12:00→11:59 del día y no al día.
- * - AL DÍA (adelantado / cubierto / nada cobrar) → celda vacía.
- * - IMPRODUCTIVO = mecánica, chapistería, por entregar, etc. (tramos).
- * El día que se consulta se juzga con esa fecha.
- * Un día cerrado no mira el estado de cuenta de hoy: abono de ese día
- * (aunque haya sido antes de las 12:00) o letra en $0 al cierre → vacío.
- * Si el rango incluye hoy, el extracto de hoy manda solo en la fila de hoy.
+ * DETALLES (regla de cartera), juzgada en la fecha que se consulta:
+ * - ADELANTADO = la letra cerró a favor, aunque sea un centavo.
+ * - AL DIA = la letra cerró en cero.
+ * - celda vacía = hubo abono en la ventana 12:00→11:59 y la letra sigue debiendo.
+ * - NO PAGO = no hubo abono en esa ventana y la letra sigue debiendo.
+ * Un pago de antes de las 12:00 es del día anterior.
+ * El texto sale del saldo de la letra en esa fecha. El extracto de hoy no lo pisa:
+ * solo ajusta el monto de cuota de la fila de hoy.
  */
 type PanelLeido = { ok: true; filas: EstadoCuentaFila[] } | { ok: false; error: unknown };
 
@@ -519,19 +518,16 @@ function alinearDetallesInforme(
   const cuotaExtracto = new Map<string, number>();
   const hoy = hoyPanama();
 
-  // El extracto de hoy solo pisa la fila de hoy. Un día cerrado ya quedó
-  // juzgado con los pagos y el saldo de esa fecha.
+  // El monto de cuota de hoy sale del extracto. DETALLES ya quedó en el saldo de la letra.
   const filasHoy = filas.filter((f) => f.fecha === hoy);
   if (filasHoy.length && hoy >= desde && hoy <= hasta) {
-    const estadoHoy = new Map<string, "" | "NO PAGO" | "IMPRODUCTIVO">();
     for (const e of panel) {
       const emp = empresaInforme(e.empresa);
       const carro = String(e.vehiculoNumero ?? "").trim();
       if (!emp || !carro) continue;
       const key = claveCarro(emp, carro);
       const det = detalleDesdeExtracto(e);
-      estadoHoy.set(key, det);
-      if (det === "" || det === "IMPRODUCTIVO") {
+      if (det === "AL DIA" || det === "ADELANTADO" || det === "IMPRODUCTIVO") {
         cuotaExtracto.set(key, 0);
       } else {
         const deLinea = (e.lineasCobro ?? [])
@@ -543,33 +539,6 @@ function alinearDetallesInforme(
             : Math.max(Number(e.totalCobrarHoy) || Number(e.cuenta) || 0, 0);
         cuotaExtracto.set(key, Math.round(cuenta * 100) / 100);
       }
-    }
-    aplicarDetalleExtracto(filasHoy, estadoHoy);
-  }
-
-  // —— Días cerrados: sin abono en la fila → respeta detalleInforme (NO PAGO / vacío) ——
-  // No recalcular saldo libro por cada fecha: eso hacía N×flota queries y el
-  // Excel no llegaba a bajar (timeout).
-  for (const filaDia of filas) {
-    if (filaDia.fecha >= hoy) continue;
-    if (filaDia.letra <= 0.009) continue;
-    if (
-      filaDia.detalle &&
-      filaDia.detalle !== "NO PAGO" &&
-      filaDia.detalle !== "AL DIA" &&
-      filaDia.detalle !== "ADELANTADO"
-    ) {
-      continue;
-    }
-    const abono = filaDia.general + filaDia.efect > 0.009 || filaDia.pagos.Cuota > 0.009;
-    if (abono) {
-      filaDia.detalle = "";
-      continue;
-    }
-    // Sin abono: NO PAGO si el libro de cuota del día lo marcó; si ya estaba
-    // al día/adelantado (detalle vacío), se deja vacío.
-    if (filaDia.detalle === "AL DIA" || filaDia.detalle === "ADELANTADO") {
-      filaDia.detalle = "";
     }
   }
 

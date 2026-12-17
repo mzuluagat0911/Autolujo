@@ -241,22 +241,25 @@ const pagoAdelanto: PagoInforme = {
   asignaciones: [{ tipo: "cuenta_diaria", aplicado: 90 }],
 };
 const diasAdelanto = filasDelInforme([adelantado], letrasAdelanto, [pagoAdelanto], "2026-10-01", "2026-10-04");
-// Al día / adelantado sin pago → vacío; solo el día que debe → NO PAGO.
-assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["", "", "", "NO PAGO"]);
+// $90 el día 1: crédito, crédito, cero, debe.
+assert.deepEqual(diasAdelanto.map((f) => f.detalle), ["ADELANTADO", "ADELANTADO", "AL DIA", "NO PAGO"]);
 
-// Crédito parcial: día cubierto vacío; después NO PAGO.
+// $75: dos días a favor y después debe, sin abono.
 const pagoParcial: PagoInforme = {
   ...pagoAdelanto,
   monto: 75,
   asignaciones: [{ tipo: "cuenta_diaria", aplicado: 75 }],
 };
 const diasParcial = filasDelInforme([adelantado], letrasAdelanto, [pagoParcial], "2026-10-01", "2026-10-04");
-assert.deepEqual(diasParcial.map((f) => f.detalle), ["", "", "NO PAGO", "NO PAGO"]);
+assert.deepEqual(diasParcial.map((f) => f.detalle), ["ADELANTADO", "ADELANTADO", "NO PAGO", "NO PAGO"]);
 
-// Al día / adelantado → vacío. Debe → NO PAGO.
-assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -0.01), "");
-assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -30), "");
+// Un centavo a favor ya es adelantado. Cero es al día. Debe, sin abono, es NO PAGO.
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -0.01), "ADELANTADO");
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, -30), "ADELANTADO");
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 0), "AL DIA");
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30), "NO PAGO");
+// Abonó y la letra sigue debiendo: la celda queda vacía.
+assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 10, 20), "");
 
 // Abono a mantenimiento ese día: no es NO PAGO (misma regla que noche).
 assert.equal(detalleInforme(adelantado, "2026-10-02", 30, 0, 30, null, null, 20), "");
@@ -278,7 +281,7 @@ const diasTaller = filasDelInforme(
   "2026-10-01",
   "2026-10-04",
 );
-assert.deepEqual(diasTaller.map((f) => f.detalle), ["", "CHAPISTERIA", "CHAPISTERIA", "CHAPISTERIA"]);
+assert.deepEqual(diasTaller.map((f) => f.detalle), ["ADELANTADO", "CHAPISTERIA", "CHAPISTERIA", "CHAPISTERIA"]);
 
 const improductivo: CarroInforme = {
   ...adelantado,
@@ -393,24 +396,28 @@ const filasExtracto: FilaInforme[] = [
 aplicarDetalleExtracto(
   filasExtracto,
   new Map([
-    ["AUTOLUJO|78", ""],
+    ["AUTOLUJO|78", "AL DIA"],
     ["KW|130", "NO PAGO"],
-    ["KW|114", ""],
+    ["KW|114", "ADELANTADO"],
   ]),
 );
-// Adelantado / al día → vacío. Debe → NO PAGO.
-assert.equal(filasExtracto[0].detalle, "");
+assert.equal(filasExtracto[0].detalle, "AL DIA");
 assert.equal(filasExtracto[1].detalle, "NO PAGO");
-assert.equal(filasExtracto[2].detalle, "");
+assert.equal(filasExtracto[2].detalle, "ADELANTADO");
+const abonoYDebe: FilaInforme[] = [
+  { ...baseFila, carro: "20", empresa: "AUTOLUJO", detalle: "NO PAGO", general: 10 },
+];
+aplicarDetalleExtracto(abonoYDebe, new Map([["AUTOLUJO|20", "NO PAGO"]]));
+assert.equal(abonoYDebe[0].detalle, "");
 
-// Panel: al día / adelantado → vacío; debe → NO PAGO.
+// Panel de hoy: cero → AL DIA; días por delante → ADELANTADO; debe → NO PAGO.
 assert.equal(
   detalleDesdeExtracto({ diasAdelantados: 0, totalCobrarHoy: 0, cuenta: 90 }),
-  "",
+  "AL DIA",
 );
 assert.equal(
   detalleDesdeExtracto({ diasAdelantados: 2, totalCobrarHoy: 0 }),
-  "",
+  "ADELANTADO",
 );
 assert.equal(
   detalleDesdeExtracto({ diasAdelantados: 0, totalCobrarHoy: 30 }),
@@ -428,7 +435,7 @@ assert.equal(
     pendienteAnterior: 0,
     pagadoHoy: 0,
   }),
-  "",
+  "AL DIA",
 );
 // Letra pendiente: sí es NO PAGO.
 assert.equal(
@@ -446,12 +453,12 @@ assert.equal(
 );
 assert.equal(detalleDesdeExtracto({ inactivo: true, totalCobrarHoy: 30 }), "IMPRODUCTIVO");
 
-// Día cerrado: al día/adelantado → vacío; debe → NO PAGO.
-assert.equal(detalleDesdeSaldoCierre(-60, 30, 0), "");
-assert.equal(detalleDesdeSaldoCierre(-5, 30, 0), "");
-assert.equal(detalleDesdeSaldoCierre(0, 30, 0), "");
+// Día cerrado: a favor → ADELANTADO; cero → AL DIA; debe → NO PAGO.
+assert.equal(detalleDesdeSaldoCierre(-60, 30, 0), "ADELANTADO");
+assert.equal(detalleDesdeSaldoCierre(-5, 30, 0), "ADELANTADO");
+assert.equal(detalleDesdeSaldoCierre(0, 30, 0), "AL DIA");
 assert.equal(detalleDesdeSaldoCierre(30, 30, 0), "NO PAGO");
-assert.equal(detalleDesdeSaldoCierre(30, 30, 100), "");
+assert.equal(detalleDesdeSaldoCierre(30, 30, 100), "AL DIA");
 assert.equal(detalleDesdeSaldoCierre(60, 30, 20), "NO PAGO");
 
 // Al día en el panel no se queda en NO PAGOS, aunque haya un abono al día siguiente.
