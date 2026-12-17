@@ -282,12 +282,13 @@ export async function responderAsistente(opts: {
         .map((p) => `- ${p.label} (${p.href}): ${p.que}`)
         .join("\n")
     : "";
+  const lugar = lugares ? `\nDi también dónde se ve, con el enlace:\n${lugares}` : "";
   const guia = oficial
-    ? `\nCONSULTA OFICIAL ya corrida (${eleccion?.receta}). Redacta solo estos datos. No los recalcules y no uses consultar para esta cifra.\n${JSON.stringify(oficial).slice(0, 7000)}${lugares ? `\nAdemás di dónde se ve, con el enlace:\n${lugares}` : ""}`
-    : deUso
-      ? `\nEsta pregunta es de cómo se hace o dónde está, y no pide una cifra. Responde con estas pantallas y pon el enlace. No digas que no sabes.\n${lugares || "Usa como_funciona con el nombre de la pantalla."}`
-      : eleccion
-        ? `\nPara esta pregunta usa la herramienta ${eleccion.receta}. No uses consultar ni resumir.`
+    ? `\nCONSULTA OFICIAL ya corrida (${eleccion?.receta}). Redacta solo estos datos. No los recalcules y no uses consultar para esta cifra.\n${JSON.stringify(oficial).slice(0, 7000)}${lugar}`
+    : eleccion
+      ? `\nPara esta pregunta usa la herramienta ${eleccion.receta}. No uses consultar ni resumir. Si falta el carro o el nombre, pídelo. No inventes la cifra.${lugar}`
+      : deUso
+        ? `\nEsta pregunta es de cómo se hace o dónde está una pantalla. Responde con estas pantallas y pon el enlace. No digas que no sabes y no inventes una cifra.\n${lugares || "Usa como_funciona con el nombre de la pantalla."}`
         : "";
   const system = `${manualDe(modulos, {
     hoy: hoyPanama(),

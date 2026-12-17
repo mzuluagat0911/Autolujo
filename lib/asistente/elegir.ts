@@ -65,14 +65,17 @@ function nombreEx(texto: string): string | undefined {
 const USO =
   /\b(d[oó]nde|c[oó]mo funciona|c[oó]mo se hace|c[oó]mo hago|c[oó]mo (?:se|lo) (?:usa|registra|aprueba|crea|cita|ancla|carga|concilia|imprime|guarda|cierra|calcula)|qu[eé] es|para qu[eé] sirve|pasos para)\b/i;
 
+const PROCEDIMIENTO =
+  /\b(c[oó]mo funciona|c[oó]mo se hace|c[oó]mo hago|c[oó]mo (?:se|lo) (?:usa|registra|aprueba|crea|cita|ancla|carga|concilia|imprime|guarda|cierra|calcula)|qu[eé] es|para qu[eé] sirve|pasos para)\b/i;
+
 /** Cómo se hace, dónde está, qué es. */
 export function esPreguntaDeUso(pregunta: string): boolean {
   return USO.test(pregunta.trim());
 }
 
-/** Pide un dato: aunque diga "dónde", hay que consultar. */
-function pideCifra(texto: string): boolean {
-  return /\b(cu[aá]nt[oa]s?|qui[eé]nes?|faltan|falta|d[ií]me|listame)\b/i.test(texto);
+/** Cómo se hace o qué es. Eso no es una consulta. "Dónde" sí puede pedir un dato. */
+function esProcedimiento(texto: string): boolean {
+  return PROCEDIMIENTO.test(texto);
 }
 
 function nombrePersona(texto: string): string | undefined {
@@ -89,8 +92,7 @@ function nombrePersona(texto: string): string | undefined {
 /** null = no hay consulta oficial; el modelo puede buscar, y la respuesta lo dice. */
 export function elegirConsulta(pregunta: string): Eleccion | null {
   const t = pregunta.trim();
-  if (!t) return null;
-  if (esPreguntaDeUso(t) && !pideCifra(t)) return null;
+  if (!t || esProcedimiento(t)) return null;
   const carro = carroDe(t);
 
   const fecha = fechaDe(t);
@@ -104,7 +106,7 @@ export function elegirConsulta(pregunta: string): Eleccion | null {
   if (/\b(chasis|n[uú]mero de motor|motor del|color del carro|ficha del carro)\b/i.test(t)) {
     return { ...base, receta: "ficha_carro", lista: Boolean(carro) };
   }
-  if (/\b(cu[aá]nto debe|a pagar hoy|cobro de hoy|mensaje de cobro|total de hoy)\b/i.test(t)) {
+  if (/\b(cu[aá]nto debe|qu[eé] debe|lo que debe|debe hoy|a pagar hoy|cobro de hoy|mensaje de cobro|total de hoy)\b/i.test(t)) {
     return { ...base, receta: "cobro_hoy", lista: Boolean(carro) };
   }
   if (/\bp[oó]lizas?\b/i.test(t)) {
