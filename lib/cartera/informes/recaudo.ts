@@ -19,7 +19,24 @@ export type PagoRecaudo = {
   empresa: "AUTOLUJO" | "KOWUA" | "GOLD" | null;
   empresaCorta: "AL" | "KW" | "GOLD" | null;
   contratoEstado: string;
+  /** El pago es de después de la salida, o un cobro manual de ex cliente. */
+  comoExcliente?: boolean;
 };
+
+/**
+ * Ex cliente solo si el cobro es posterior a la salida, o si es un pago manual sin contrato.
+ * La cuota que pagó mientras todavía tenía el carro queda en la empresa, aunque el contrato ya esté cerrado.
+ */
+export function pagoEsDeExcliente(opts: {
+  contratoEstado: string;
+  fechaPago: string;
+  fechaSalida: string | null;
+}): boolean {
+  if (opts.contratoEstado === "ex_cliente") return true;
+  if (opts.contratoEstado === "activo") return false;
+  if (!opts.fechaSalida) return false;
+  return opts.fechaPago > opts.fechaSalida;
+}
 
 function r2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -55,7 +72,7 @@ function sumarPago(fila: FilaRecaudo, pago: PagoInforme) {
   fila.banco = r2(fila.banco + parte.general);
 }
 
-/** Un contrato que ya no está activo entra a EXCLIENTE, partido por concepto. */
+/** EXCLIENTE es el cobro de después de la salida, partido por concepto. */
 export function acumularRecaudo(pagos: PagoRecaudo[]): FilaRecaudo[] {
   const porEmpresa = new Map<string, FilaRecaudo>([
     ["AUTOLUJO", filaVacia("AUTOLUJO")],
@@ -70,8 +87,14 @@ export function acumularRecaudo(pagos: PagoRecaudo[]): FilaRecaudo[] {
   const recargos = filaVacia("RECARGOS FINANCIEROS");
 
   for (const item of pagos) {
-    const cerrado = item.contratoEstado !== "activo";
-    if (cerrado && item.empresaCorta) {
+    const deExcliente =
+      item.comoExcliente ??
+      pagoEsDeExcliente({
+        contratoEstado: item.contratoEstado,
+        fechaPago: item.pago.fecha,
+        fechaSalida: null,
+      });
+    if (deExcliente && item.empresaCorta) {
       const clave =
         item.empresaCorta === "AL"
           ? "EXCLIENTE AL"
