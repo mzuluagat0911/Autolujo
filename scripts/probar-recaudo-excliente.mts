@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { diasLaboradosMeta } from "../lib/cartera/informes/meta-dias.ts";
-import { acumularRecaudo } from "../lib/cartera/informes/recaudo.ts";
+import { acumularRecaudo, pagoEsDeExcliente } from "../lib/cartera/informes/recaudo.ts";
+import { letraInformeDeCarro } from "../lib/cartera/informes/letras-flota.ts";
 import type { PagoInforme } from "../lib/cartera/informe-mes.ts";
 
 function pago(parcial: Partial<PagoInforme> & Pick<PagoInforme, "monto" | "asignaciones">): PagoInforme {
@@ -35,6 +36,7 @@ const filas = acumularRecaudo([
     empresa: "AUTOLUJO",
     empresaCorta: "AL",
     contratoEstado: "suspendido",
+    comoExcliente: true,
   },
   {
     pago: pago({
@@ -69,10 +71,45 @@ const kw = acumularRecaudo([
     empresa: "KOWUA",
     empresaCorta: "KW",
     contratoEstado: "finalizado",
+    comoExcliente: true,
   },
 ]).find((f) => f.etiqueta === "EXCLIENTE KW")!;
 assert.equal(kw.cuentas, 30);
 assert.equal(kw.acuerdos, 0);
+
+const cuotaAntesDeSalir = acumularRecaudo([
+  {
+    pago: pago({ monto: 33, asignaciones: [{ tipo: "cuenta_diaria", aplicado: 33 }] }),
+    empresa: "AUTOLUJO",
+    empresaCorta: "AL",
+    contratoEstado: "suspendido",
+    comoExcliente: false,
+  },
+]);
+assert.equal(cuotaAntesDeSalir.find((f) => f.etiqueta === "AUTOLUJO")!.cuentas, 33);
+assert.equal(cuotaAntesDeSalir.find((f) => f.etiqueta === "EXCLIENTE AL")!.cuentas, 0);
+assert.equal(
+  pagoEsDeExcliente({ contratoEstado: "suspendido", fechaPago: "2026-12-14", fechaSalida: "2026-12-15" }),
+  false,
+);
+assert.equal(
+  pagoEsDeExcliente({ contratoEstado: "suspendido", fechaPago: "2026-12-15", fechaSalida: "2026-12-15" }),
+  false,
+);
+assert.equal(
+  pagoEsDeExcliente({ contratoEstado: "suspendido", fechaPago: "2026-12-16", fechaSalida: "2026-12-15" }),
+  true,
+);
+assert.equal(
+  pagoEsDeExcliente({ contratoEstado: "ex_cliente", fechaPago: "2026-12-10", fechaSalida: null }),
+  true,
+);
+assert.equal(letraInformeDeCarro([{ estado: "activo", fecha_inicio: "2026-11-16", letra_diaria: 33 }]), 33);
+assert.equal(
+  letraInformeDeCarro([{ estado: "suspendido", fecha_inicio: "2026-10-27", letra_diaria: 30 }]),
+  30,
+);
+assert.equal(letraInformeDeCarro([]), 0);
 
 assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-18", "2026-12-18"), 16);
 assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-17", "2026-12-18"), 15);

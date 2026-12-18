@@ -691,27 +691,29 @@ function hojaLetras(wb: ExcelJS.Workbook, datos: DatosInformes) {
     });
   }
 
-  ws.getCell(25, 3).value = "CARROS";
-  ws.getCell(25, 4).value = "LETRA DIARIA";
-  ws.getCell(25, 5).value = "TOTAL LETRAS";
-  bold(ws.getRow(25));
-  ws.getCell(26, 3).value = datos.letras.reduce((s, l) => s + l.cantidad, 0);
+  const goldFilas = datos.letras.filter((l) => l.empresa === "GOLD").length;
+  const filaTotal = Math.max(25, 21 + goldFilas + 1);
+  ws.getCell(filaTotal, 3).value = "CARROS";
+  ws.getCell(filaTotal, 4).value = "LETRA DIARIA";
+  ws.getCell(filaTotal, 5).value = "TOTAL LETRAS";
+  bold(ws.getRow(filaTotal));
+  ws.getCell(filaTotal + 1, 3).value = datos.letras.reduce((s, l) => s + l.cantidad, 0);
   if (refsTotal.length) {
-    ws.getCell(26, 5).value = { formula: refsTotal.join("+") };
-    money(ws.getCell(26, 5));
-    ws.getCell(26, 4).value = { formula: `+E26/${dias}` };
-    money(ws.getCell(26, 4));
+    ws.getCell(filaTotal + 1, 5).value = { formula: refsTotal.join("+") };
+    money(ws.getCell(filaTotal + 1, 5));
+    ws.getCell(filaTotal + 1, 4).value = { formula: `+E${filaTotal + 1}/${dias}` };
+    money(ws.getCell(filaTotal + 1, 4));
   }
-  ws.getCell(29, 2).value = "EJEMPLOS";
+  ws.getCell(filaTotal + 4, 2).value = "EJEMPLOS";
 
   for (const b of bloques) {
     pintarRango(ws, b.headerRow, 1, b.headerRow, 5, COLOR.amarillo, { bold: true, center: true });
     const filas = datos.letras.filter((l) => l.empresa === b.emp);
     if (filas.length) caja(ws, b.headerRow, 1, b.start + filas.length - 1, 5, "thin");
   }
-  pintarRango(ws, 25, 3, 25, 5, COLOR.amarillo, { bold: true, center: true });
-  caja(ws, 25, 3, 26, 5, "medium");
-  fuente(ws.getCell(29, 2), { bold: true });
+  pintarRango(ws, filaTotal, 3, filaTotal, 5, COLOR.amarillo, { bold: true, center: true });
+  caja(ws, filaTotal, 3, filaTotal + 1, 5, "medium");
+  fuente(ws.getCell(filaTotal + 4, 2), { bold: true });
   for (let c = 1; c <= 5; c++) ws.getColumn(c).width = c >= 4 ? 16 : 13;
 }
 

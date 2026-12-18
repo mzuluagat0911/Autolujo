@@ -18,7 +18,8 @@ import {
   type PagoInforme,
 } from "../informe-mes";
 import { diasLaboradosMeta } from "./meta-dias";
-import { acumularRecaudo, type FilaRecaudo, type PagoRecaudo } from "./recaudo";
+import { acumularRecaudo, pagoEsDeExcliente, type FilaRecaudo, type PagoRecaudo } from "./recaudo";
+import { letraInformeDeCarro } from "./letras-flota";
 
 export type { FilaRecaudo };
 import { listarCierresMes } from "../cierres-mes";
@@ -214,6 +215,74 @@ function condicionDe(etiqueta: string | null | undefined, estado: string | null 
   return null;
 }
 
+function fechaPanamaDe(iso: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Panama",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}
+
+/**
+ * La salida es la ficha de ex cliente. Si no hay ficha, el día en que el carro
+ * pasó al contrato siguiente. Sin ninguna de las dos, el cobro sigue en la empresa.
+ */
+async function marcarCobrosDeExcliente(
+  sb: ReturnType<typeof createServerSupabase>,
+  pagos: { pago: PagoInforme; contratoEstado: string; comoExcliente?: boolean }[],
+) {
+  for (const p of pagos) {
+    if (p.contratoEstado === "ex_cliente") p.comoExcliente = true;
+    else if (p.contratoEstado === "activo") p.comoExcliente = false;
+  }
+  const cerrados = pagos.filter(
+    (p) => p.contratoEstado !== "activo" && p.contratoEstado !== "ex_cliente" && p.pago.contratoId,
+  );
+  const ids = [...new Set(cerrados.map((p) => p.pago.contratoId))];
+  if (!ids.length) return;
+
+  const salidaPorContrato = new Map<string, string>();
+  const exRows = await paginas<{ contrato_id: string | null; created_at: string | null }>((a, b) =>
+    sb.from("ex_clientes").select("contrato_id, created_at").in("contrato_id", ids).range(a, b),
+  );
+  for (const row of exRows) {
+    if (!row.contrato_id || !row.created_at) continue;
+    const dia = fechaPanamaDe(row.created_at);
+    const prev = salidaPorContrato.get(row.contrato_id);
+    if (!prev || dia < prev) salidaPorContrato.set(row.contrato_id, dia);
+  }
+
+  const sinFicha = ids.filter((id) => !salidaPorContrato.has(id));
+  if (sinFicha.length) {
+    const propios = await paginas<{ id: string; vehiculo_id: string | null; fecha_inicio: string | null }>((a, b) =>
+      sb.from("contratos").select("id, vehiculo_id, fecha_inicio").in("id", sinFicha).range(a, b),
+    );
+    const vehIds = [...new Set(propios.map((c) => c.vehiculo_id).filter((id): id is string => Boolean(id)))];
+    const hermanos = vehIds.length
+      ? await paginas<{ vehiculo_id: string | null; fecha_inicio: string | null }>((a, b) =>
+          sb.from("contratos").select("vehiculo_id, fecha_inicio").in("vehiculo_id", vehIds).range(a, b),
+        )
+      : [];
+    for (const c of propios) {
+      if (!c.vehiculo_id || !c.fecha_inicio) continue;
+      const siguiente = hermanos
+        .map((h) => (h.vehiculo_id === c.vehiculo_id ? h.fecha_inicio : null))
+        .filter((f): f is string => Boolean(f && f > c.fecha_inicio!))
+        .sort()[0];
+      if (siguiente) salidaPorContrato.set(c.id, siguiente);
+    }
+  }
+
+  for (const p of cerrados) {
+    p.comoExcliente = pagoEsDeExcliente({
+      contratoEstado: p.contratoEstado,
+      fechaPago: p.pago.fecha,
+      fechaSalida: salidaPorContrato.get(p.pago.contratoId) ?? null,
+    });
+  }
+}
+
 export async function cargarDatosInformes(desde: string, hasta: string): Promise<DatosInformes> {
   const sb = createServerSupabase();
   const mesIni = inicioMes(hasta);
@@ -241,6 +310,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     empresa: ReturnType<typeof empresaRecaudo>;
     empresaCorta: ReturnType<typeof empresaCorta>;
     contratoEstado: string;
+    comoExcliente?: boolean;
   }[] = [];
   /**
    * Hizo un abono en la fecha del corte, a cualquier concepto.
@@ -333,10 +403,12 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
         empresa: empresaRecaudo(cod),
         empresaCorta: empresaCorta(cod),
         contratoEstado: "ex_cliente",
+        comoExcliente: true,
       });
     }
   }
 
+  await marcarCobrosDeExcliente(sb, pagos);
   const recaudo = acumularRecaudo(pagos);
 
   // —— Improductivos día a día ——
@@ -692,10 +764,8 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     if (!cuentaEnFlotaInforme(v)) continue;
     const emp = empresaCorta(uno(v.empresa)?.codigo ?? null);
     if (!emp) continue;
-    const activoC = (v.contratos ?? []).find((c) => c.estado === "activo");
-    if (!activoC || v.estado !== "activo") continue;
-    const letra = Number(activoC.letra_diaria) || 0;
-    if (letra <= 0) continue;
+    // Todos los carros de la flota, también taller, alistamiento y los que quedaron sin contrato.
+    const letra = letraInformeDeCarro(v.contratos);
     const clave = `${emp}|${letra}`;
     const cur = letrasCorr.get(clave) ?? { empresa: emp, letra, cantidad: 0 };
     cur.cantidad += 1;
