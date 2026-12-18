@@ -31,6 +31,8 @@ export type ClienteFila = {
   whatsapp: string | null;
   score_financiero: number;
   activo: boolean;
+  /** Carros del contrato activo, "AL · 94". */
+  carros: string[];
   plan: PlanCuotasFila | null;
 };
 
@@ -77,7 +79,7 @@ export function ClientesDirectorio({
       if (filtro === "inactivos" && c.activo) return false;
       if (filtro === "por_terminar" && !(c.plan && c.plan.faltan <= UMBRAL_POR_TERMINAR)) return false;
       if (!needle) return true;
-      const blob = [c.nombre, c.cedula, c.telefono, c.whatsapp, c.plan?.carro]
+      const blob = [c.nombre, c.cedula, c.telefono, c.whatsapp, c.plan?.carro, ...c.carros]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -243,6 +245,7 @@ export function ClientesDirectorio({
               <thead>
                 <tr className="border-b border-line bg-surface text-left text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
                   <th className="px-5 py-3">Nombre</th>
+                  <th className="px-5 py-3">Carro</th>
                   <th className="px-5 py-3">Trato</th>
                   <th className="px-5 py-3">Cédula</th>
                   <th className="px-5 py-3">WhatsApp</th>
@@ -261,6 +264,9 @@ export function ClientesDirectorio({
                       <Link href={`/cartera/clientes/${c.id}`} className="hover:underline">
                         {c.nombre}
                       </Link>
+                    </td>
+                    <td className="px-5 py-3 tabular-nums text-ink">
+                      {c.carros.length > 0 ? c.carros.join(", ") : <span className="text-faint">—</span>}
                     </td>
                     <td className="px-5 py-3">
                       {c.genero ? (
