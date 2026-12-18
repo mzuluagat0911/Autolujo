@@ -1,9 +1,9 @@
 import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/cartera/fecha";
-import { etiquetaCarroUi } from "@/lib/cartera/empresa";
+import { etiquetaCarroUi, siglaEmpresa } from "@/lib/cartera/empresa";
 import { planDeCuotas } from "@/lib/cartera/plan-cuotas";
 import { createCliente, createClienteConContrato, listarCarrosLibres } from "./actions";
-import { ClientesDirectorio, type ClienteFila, type PlanCuotasFila } from "./directorio";
+import { ClientesDirectorio, type CarroCliente, type ClienteFila, type PlanCuotasFila } from "./directorio";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,10 @@ type ContratoPlan = {
   num_cuotas_total: number | null;
   cobra_domingo: boolean | null;
   cuota_domingo: number | null;
-  vehiculo: { numero: string; empresa: { codigo: string } | { codigo: string }[] | null } | { numero: string; empresa: { codigo: string } | { codigo: string }[] | null }[] | null;
+  vehiculo:
+    | { numero: string; estado: string | null; empresa: { codigo: string } | { codigo: string }[] | null }
+    | { numero: string; estado: string | null; empresa: { codigo: string } | { codigo: string }[] | null }[]
+    | null;
 };
 
 function uno<T>(v: T | T[] | null | undefined): T | null {
@@ -24,14 +27,14 @@ function uno<T>(v: T | T[] | null | undefined): T | null {
 
 async function planesPorCliente(
   hoy: string,
-): Promise<{ planes: Map<string, PlanCuotasFila>; carros: Map<string, string[]> }> {
+): Promise<{ planes: Map<string, PlanCuotasFila>; carros: Map<string, CarroCliente[]> }> {
   const sb = createServerSupabase();
   const planes = new Map<string, PlanCuotasFila>();
-  const carros = new Map<string, string[]>();
+  const carros = new Map<string, CarroCliente[]>();
   const { data, error } = await sb
     .from("contratos")
     .select(
-      "cliente_id, fecha_inicio, fecha_inicio_letra, num_cuotas_total, cobra_domingo, cuota_domingo, vehiculo:vehiculos(numero, empresa:empresas(codigo))",
+      "cliente_id, fecha_inicio, fecha_inicio_letra, num_cuotas_total, cobra_domingo, cuota_domingo, vehiculo:vehiculos(numero, estado, empresa:empresas(codigo))",
     )
     .eq("estado", "activo")
     .limit(2000);
@@ -44,7 +47,13 @@ async function planesPorCliente(
     const etiqueta = etiquetaCarroUi(emp?.codigo, veh?.numero);
     if (etiqueta !== "—") {
       const lista = carros.get(clienteId) ?? [];
-      if (!lista.includes(etiqueta)) lista.push(etiqueta);
+      if (!lista.some((car) => car.etiqueta === etiqueta)) {
+        lista.push({
+          etiqueta,
+          empresa: siglaEmpresa(emp?.codigo),
+          activo: (veh?.estado ?? "").toLowerCase() === "activo",
+        });
+      }
       carros.set(clienteId, lista);
     }
     const inicio = row.fecha_inicio_letra || row.fecha_inicio;
@@ -70,7 +79,7 @@ async function planesPorCliente(
     if (!previo || fila.faltan < previo.faltan) planes.set(clienteId, fila);
   }
   for (const lista of carros.values()) {
-    lista.sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+    lista.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es", { numeric: true }));
   }
   return { planes, carros };
 }

@@ -22,6 +22,15 @@ export type PlanCuotasFila = {
   faltan: number;
 };
 
+export type CarroCliente = {
+  /** "AL · 94" */
+  etiqueta: string;
+  /** AL, KW o GD. */
+  empresa: string;
+  /** El carro está en estado activo, no en taller ni por entregar. */
+  activo: boolean;
+};
+
 export type ClienteFila = {
   id: string;
   nombre: string;
@@ -31,12 +40,13 @@ export type ClienteFila = {
   whatsapp: string | null;
   score_financiero: number;
   activo: boolean;
-  /** Carros del contrato activo, "AL · 94". */
-  carros: string[];
+  carros: CarroCliente[];
   plan: PlanCuotasFila | null;
 };
 
 type Filtro = "todos" | "activos" | "inactivos" | "por_terminar";
+type EmpresaFiltro = "todas" | "AL" | "KW" | "GD";
+type CarroFiltro = "todos" | "activos";
 type PanelAlta = null | "contrato" | "solo";
 
 export function ClientesDirectorio({
@@ -58,18 +68,29 @@ export function ClientesDirectorio({
 }) {
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [empresa, setEmpresa] = useState<EmpresaFiltro>("todas");
+  const [carroFiltro, setCarroFiltro] = useState<CarroFiltro>("todos");
   const [alta, setAlta] = useState<PanelAlta>(null);
 
   const contadores = useMemo(() => {
     let activos = 0;
     let inactivos = 0;
     let porTerminar = 0;
+    let al = 0;
+    let kw = 0;
+    let gd = 0;
+    let carrosActivos = 0;
     for (const c of clientes) {
       if (c.activo) activos++;
       else inactivos++;
       if (c.plan && c.plan.faltan <= UMBRAL_POR_TERMINAR) porTerminar++;
+      const empresas = new Set(c.carros.map((car) => car.empresa));
+      if (empresas.has("AL")) al++;
+      if (empresas.has("KW")) kw++;
+      if (empresas.has("GD")) gd++;
+      if (c.carros.some((car) => car.activo)) carrosActivos++;
     }
-    return { activos, inactivos, porTerminar };
+    return { activos, inactivos, porTerminar, al, kw, gd, carrosActivos };
   }, [clientes]);
 
   const visibles = useMemo(() => {
@@ -78,8 +99,16 @@ export function ClientesDirectorio({
       if (filtro === "activos" && !c.activo) return false;
       if (filtro === "inactivos" && c.activo) return false;
       if (filtro === "por_terminar" && !(c.plan && c.plan.faltan <= UMBRAL_POR_TERMINAR)) return false;
+      const coincideEmpresa = empresa === "todas" || c.carros.some((car) => car.empresa === empresa);
+      if (!coincideEmpresa) return false;
+      if (carroFiltro === "activos") {
+        const activo = c.carros.some(
+          (car) => car.activo && (empresa === "todas" || car.empresa === empresa),
+        );
+        if (!activo) return false;
+      }
       if (!needle) return true;
-      const blob = [c.nombre, c.cedula, c.telefono, c.whatsapp, c.plan?.carro, ...c.carros]
+      const blob = [c.nombre, c.cedula, c.telefono, c.whatsapp, c.plan?.carro, ...c.carros.map((car) => car.etiqueta)]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -87,7 +116,7 @@ export function ClientesDirectorio({
     });
     if (filtro !== "por_terminar") return lista;
     return [...lista].sort((a, b) => (a.plan?.faltan ?? 0) - (b.plan?.faltan ?? 0));
-  }, [clientes, q, filtro]);
+  }, [clientes, q, filtro, empresa, carroFiltro]);
 
   return (
     <PageShell>
@@ -199,15 +228,43 @@ export function ClientesDirectorio({
         <FiltersBar
           search={{ value: q, onChange: setQ }}
           searchPlaceholder="Buscar nombre, cédula, WhatsApp o carro…"
-          chips={[
-            { id: "todos", label: "Todos", count: clientes.length },
-            { id: "activos", label: "Activos", count: contadores.activos },
-            { id: "por_terminar", label: "Por terminar", count: contadores.porTerminar },
-            { id: "inactivos", label: "Inactivos", count: contadores.inactivos },
+          chipGroups={[
+            {
+              chips: [
+                { id: "todos", label: "Todos", count: clientes.length },
+                { id: "activos", label: "Activos", count: contadores.activos },
+                { id: "por_terminar", label: "Por terminar", count: contadores.porTerminar },
+                { id: "inactivos", label: "Inactivos", count: contadores.inactivos },
+              ],
+              active: filtro,
+              onChip: (id) => setFiltro(id as Filtro),
+            },
+            {
+              chips: [
+                { id: "todas", label: "Todas" },
+                { id: "AL", label: "AL", count: contadores.al },
+                { id: "KW", label: "KW", count: contadores.kw },
+                { id: "GD", label: "GD", count: contadores.gd },
+              ],
+              active: empresa,
+              onChip: (id) => setEmpresa(id as EmpresaFiltro),
+            },
+            {
+              chips: [
+                { id: "todos", label: "Todos los carros" },
+                { id: "activos", label: "Carros activos", count: contadores.carrosActivos },
+              ],
+              active: carroFiltro,
+              onChip: (id) => setCarroFiltro(id as CarroFiltro),
+            },
           ]}
-          activeChip={filtro}
-          onChip={(id) => setFiltro(id as Filtro)}
         />
+
+        {carroFiltro === "activos" && !error && (
+          <p className="text-sm text-muted">
+            Carros activos: el carro está en estado Activo. Taller, por entregar e improductivo quedan afuera.
+          </p>
+        )}
 
         {filtro === "por_terminar" && !error && (
           <p className="text-sm text-muted">
@@ -225,7 +282,9 @@ export function ClientesDirectorio({
                 ? "Creá el primero con «Cliente + contrato» o «Solo cliente»."
                 : filtro === "por_terminar"
                   ? `Nadie tiene ${UMBRAL_POR_TERMINAR} cuotas o menos por delante.`
-                  : "Probá otro filtro o búsqueda."
+                  : carroFiltro === "activos"
+                    ? "Nadie tiene un carro en estado activo con ese filtro. Taller, por entregar e improductivo no entran."
+                    : "Probá otro filtro o búsqueda."
             }
             action={
               clientes.length === 0 ? (
@@ -266,7 +325,11 @@ export function ClientesDirectorio({
                       </Link>
                     </td>
                     <td className="px-5 py-3 tabular-nums text-ink">
-                      {c.carros.length > 0 ? c.carros.join(", ") : <span className="text-faint">—</span>}
+                      {c.carros.length > 0 ? (
+                        c.carros.map((car) => car.etiqueta).join(", ")
+                      ) : (
+                        <span className="text-faint">—</span>
+                      )}
                     </td>
                     <td className="px-5 py-3">
                       {c.genero ? (
