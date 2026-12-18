@@ -63,7 +63,7 @@ export const PANTALLAS_PLATAFORMA: readonly PantallaPlataforma[] = [
     href: "/cartera/clientes",
     label: "Clientes",
     ficha: "cobro",
-    que: "Aquí se ve cuántas cuotas le faltan a un cliente. Al lado del nombre está el carro del contrato activo (AL · 94). Si tiene más de uno, salen todos. Se filtra por empresa (AL, KW, GD) y por carros activos: el carro en estado activo, sin taller, por entregar ni improductivo. La columna Cuotas del plan dice Faltan N y, debajo, cuántas van de las totales. Al abrir el nombre se repite junto al saldo. El filtro Por terminar deja a quien le quedan 60 letras o menos, o ya cumplió el plan. Es el calendario del contrato, de lunes a sábado desde que empezó la letra. No es el saldo de hoy ni el estado de cuenta. El número lo da plan_cuotas.",
+    que: "Aquí se ve cuántas cuotas le faltan a un cliente. Al lado del nombre está el carro del contrato activo (AL · 94). Si tiene más de uno, salen todos. Se filtra por empresa (AL, KW, GD) y por carros activos: el carro en estado activo, sin taller, por entregar ni improductivo. Un clic en el encabezado ordena por esa columna; otro clic la invierte. La columna Cuotas del plan dice Faltan N y, debajo, cuántas van de las totales. Al abrir el nombre se repite junto al saldo. El filtro Por terminar deja a quien le quedan 60 letras o menos, o ya cumplió el plan. Es el calendario del contrato, de lunes a sábado desde que empezó la letra. No es el saldo de hoy ni el estado de cuenta. El número lo da plan_cuotas.",
   },
   {
     href: "/cartera/aprobaciones",
