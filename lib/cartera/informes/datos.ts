@@ -14,28 +14,19 @@ import {
   exClienteIdDeNotas,
   fechaInformeCartera,
   letraCubiertaEnExtracto,
-  partirPago,
   tramosDeEventos,
   type PagoInforme,
 } from "../informe-mes";
+import { diasLaboradosMeta } from "./meta-dias";
+import { acumularRecaudo, type FilaRecaudo, type PagoRecaudo } from "./recaudo";
+
+export type { FilaRecaudo };
 import { listarCierresMes } from "../cierres-mes";
 import { estadosCuentaPanelVivo } from "../estado-cuenta-cache";
 import { metaCobranzaDeMes } from "../metas-cobranza";
 import { eventosDeMarca } from "../eventos-marca";
 import { fueraDeFlota } from "../pausa-productiva";
 import { etiquetaSucursal } from "../sucursal";
-
-export type FilaRecaudo = {
-  etiqueta: string;
-  cuentas: number;
-  abonos: number;
-  acuerdos: number;
-  mantenimientos: number;
-  panapassMultas: number;
-  otras: number;
-  efectivo: number;
-  banco: number;
-};
 
 export type FilaImproductivo = {
   fecha: string;
@@ -160,21 +151,7 @@ async function paginas<T>(
   return out;
 }
 
-function filaRecaudoVacia(etiqueta: string): FilaRecaudo {
-  return {
-    etiqueta,
-    cuentas: 0,
-    abonos: 0,
-    acuerdos: 0,
-    mantenimientos: 0,
-    panapassMultas: 0,
-    otras: 0,
-    efectivo: 0,
-    banco: 0,
-  };
-}
-
-function empresaRecaudo(codigo: string | null | undefined): "AUTOLUJO" | "KOWUA" | "GOLD" | null {
+function empresaRecaudo(codigo: string | null | undefined): PagoRecaudo["empresa"] {
   const e = empresaInforme(codigo);
   if (e === "AUTOLUJO") return "AUTOLUJO";
   if (e === "KW") return "KOWUA";
@@ -182,7 +159,7 @@ function empresaRecaudo(codigo: string | null | undefined): "AUTOLUJO" | "KOWUA"
   return null;
 }
 
-function empresaCorta(codigo: string | null | undefined): "AL" | "KW" | "GOLD" | null {
+function empresaCorta(codigo: string | null | undefined): PagoRecaudo["empresaCorta"] {
   const e = empresaInforme(codigo);
   if (e === "AUTOLUJO") return "AL";
   if (e === "KW") return "KW";
@@ -235,22 +212,6 @@ function condicionDe(etiqueta: string | null | undefined, estado: string | null 
   if (est === "improductivo" || est === "almacenamiento") return "ALMACENAMIENTO";
   if (est === "alistamiento") return "ALISTAMIENTO";
   return null;
-}
-
-function sumarPagoAFila(fila: FilaRecaudo, pago: PagoInforme) {
-  const parte = partirPago(pago);
-  fila.cuentas = r2(fila.cuentas + parte.pagos.Cuota + parte.pagos.Domingos);
-  fila.abonos = r2(fila.abonos + parte.pagos["Abono inicial financiado"]);
-  fila.acuerdos = r2(fila.acuerdos + parte.pagos["Acuerdo de pago reparaciones"]);
-  fila.mantenimientos = r2(fila.mantenimientos + parte.pagos.Mantenimiento);
-  fila.panapassMultas = r2(
-    fila.panapassMultas + parte.pagos.Panapass + parte.pagos["Multas X Pagar tarde $5"],
-  );
-  fila.otras = r2(
-    fila.otras + parte.pagos["Exceso Km"] + parte.pagos["Seguro menor de edad"] + parte.pagos.Otras,
-  );
-  fila.efectivo = r2(fila.efectivo + parte.efect);
-  fila.banco = r2(fila.banco + parte.general);
 }
 
 export async function cargarDatosInformes(desde: string, hasta: string): Promise<DatosInformes> {
@@ -376,58 +337,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
     }
   }
 
-  const porEmpresa = new Map<string, FilaRecaudo>([
-    ["AUTOLUJO", filaRecaudoVacia("AUTOLUJO")],
-    ["KOWUA", filaRecaudoVacia("KOWUA")],
-    ["GOLD", filaRecaudoVacia("GOLD")],
-  ]);
-  const ex = new Map<string, FilaRecaudo>([
-    ["EXCLIENTE AL", filaRecaudoVacia("EXCLIENTE AL")],
-    ["EXCLIENTE KW", filaRecaudoVacia("EXCLIENTE KW")],
-    ["EXCLIENTE GD", filaRecaudoVacia("EXCLIENTE GD")],
-  ]);
-  const recargos = filaRecaudoVacia("RECARGOS FINANCIEROS");
-
-  for (const item of pagos) {
-    const cerrado = item.contratoEstado !== "activo";
-    if (cerrado && item.empresaCorta) {
-      const clave =
-        item.empresaCorta === "AL"
-          ? "EXCLIENTE AL"
-          : item.empresaCorta === "KW"
-            ? "EXCLIENTE KW"
-            : "EXCLIENTE GD";
-      // En el Excel de contabilidad el ex cliente solo suma en acuerdos + forma de pago.
-      const fila = ex.get(clave)!;
-      const parte = partirPago(item.pago);
-      fila.acuerdos = r2(fila.acuerdos + item.pago.monto);
-      fila.efectivo = r2(fila.efectivo + parte.efect);
-      fila.banco = r2(fila.banco + parte.general);
-      continue;
-    }
-    // Rubro / concepto “recargo financiero” (si aparece) va a esa fila.
-    const tipos = (item.pago.asignaciones ?? []).map((a) => a.tipo.toLowerCase());
-    const esRecargoFin =
-      /recargo\s*financ/i.test(item.pago.notas ?? "") ||
-      /recargo\s*financ/i.test(item.pago.rubro ?? "") ||
-      tipos.some((t) => /recargo_financ|financiero/.test(t));
-    if (esRecargoFin) {
-      sumarPagoAFila(recargos, item.pago);
-      continue;
-    }
-    if (!item.empresa) continue;
-    sumarPagoAFila(porEmpresa.get(item.empresa)!, item.pago);
-  }
-
-  const recaudo = [
-    porEmpresa.get("AUTOLUJO")!,
-    porEmpresa.get("KOWUA")!,
-    porEmpresa.get("GOLD")!,
-    recargos,
-    ex.get("EXCLIENTE AL")!,
-    ex.get("EXCLIENTE KW")!,
-    ex.get("EXCLIENTE GD")!,
-  ];
+  const recaudo = acumularRecaudo(pagos);
 
   // —— Improductivos día a día ——
   const vehs = await paginas<{
@@ -798,7 +708,9 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   // —— Meta ——
   const metaRow = await metaCobranzaDeMes(hasta);
   const diasMes = diasHabilesEnRango(mesIni, mesFin);
-  const diasLaborados = diasHabilesEnRango(mesIni, hasta);
+  // El tablero no cuenta el día de hoy: todavía no cerró. El Excel hacía lo contrario
+  // y la diferencia salía un día de meta por delante.
+  const diasLaborados = diasLaboradosMeta(mesIni, hasta, hoyPanama());
   const acumuladoReal = r2(
     pagos.filter((p) => p.pago.fecha >= mesIni && p.pago.fecha <= hasta).reduce((s, p) => s + p.pago.monto, 0),
   );
