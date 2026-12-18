@@ -708,8 +708,7 @@ export async function cargarDatosInformes(desde: string, hasta: string): Promise
   // —— Meta ——
   const metaRow = await metaCobranzaDeMes(hasta);
   const diasMes = diasHabilesEnRango(mesIni, mesFin);
-  // El tablero no cuenta el día de hoy: todavía no cerró. El Excel hacía lo contrario
-  // y la diferencia salía un día de meta por delante.
+  // El tablero cuenta el día de hoy: el recaudo de hoy ya está en el acumulado.
   const diasLaborados = diasLaboradosMeta(mesIni, hasta, hoyPanama());
   const acumuladoReal = r2(
     pagos.filter((p) => p.pago.fecha >= mesIni && p.pago.fecha <= hasta).reduce((s, p) => s + p.pago.monto, 0),
