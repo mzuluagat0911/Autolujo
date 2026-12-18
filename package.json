@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "probar": "npm run probar:fechas && npm run probar:guard && npm run probar:cruce && npm run probar:puntaje && npm run probar:aprendizaje && npm run probar:vacios && npm run probar:aplicar && npm run probar:lectura && npm run probar:aviso && npm run probar:aviso-taller && npm run probar:agente-taller && npm run probar:charla && npm run probar:gps && npm run probar:salidas && npm run probar:consulta-pago && npm run probar:nota",
+    "probar": "npm run probar:fechas && npm run probar:guard && npm run probar:cruce && npm run probar:puntaje && npm run probar:aprendizaje && npm run probar:vacios && npm run probar:aplicar && npm run probar:lectura && npm run probar:aviso && npm run probar:aviso-taller && npm run probar:agente-taller && npm run probar:recaudo-excliente && npm run probar:charla && npm run probar:gps && npm run probar:salidas && npm run probar:consulta-pago && npm run probar:nota",
     "probar:consulta-pago": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-consulta-pago.mts",
     "probar:salidas": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-salidas.mts",
     "probar:gps": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-gps.mts",
@@ -26,7 +26,8 @@
     "probar:nota": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-nota-voz.mts",
     "probar:comercial": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-comercial.mts",
     "probar:asistente": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-asistente.mts",
-    "probar:agente-taller": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-agente-taller.mts"
+    "probar:agente-taller": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-agente-taller.mts",
+    "probar:recaudo-excliente": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-recaudo-excliente.mts"
   },
   "dependencies": {
     "@openrouter/ai-sdk-provider": "^3.0.0",
