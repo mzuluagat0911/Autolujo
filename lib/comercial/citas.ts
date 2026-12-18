@@ -19,6 +19,7 @@ import { enviosAutomaticos, modoAgente, numeroEnPiloto } from "./piloto";
 import { nombreDeWhatsApp } from "./lead";
 import {
   clienteDiceQueNoLlega,
+  fechaCitaCoherente,
   franjaHoraria,
   pedidoRepiteCita,
   telefonoVisible,
@@ -119,7 +120,7 @@ async function ultimaCitaCancelada(conversacionId: string): Promise<CitaComercia
   return fila(data[0] as Record<string, unknown>);
 }
 
-export async function citaAbierta(conversacionId: string): Promise<CitaComercial | null> {
+async function citaProgramada(conversacionId: string): Promise<CitaComercial | null> {
   const sb = createServerSupabase();
   const { data, error } = await sb
     .from("citas_comercial")
@@ -130,6 +131,13 @@ export async function citaAbierta(conversacionId: string): Promise<CitaComercial
     .limit(1);
   if (error || !data?.length) return null;
   return fila(data[0] as Record<string, unknown>);
+}
+
+/** Cita que todavía no pasó. Una programada de un día anterior no cuenta como abierta. */
+export async function citaAbierta(conversacionId: string): Promise<CitaComercial | null> {
+  const cita = await citaProgramada(conversacionId);
+  if (!cita || cita.fecha < hoyPanama()) return null;
+  return cita;
 }
 
 export function textoConfirmacion(cita: {
@@ -153,10 +161,12 @@ export async function aplicarPedidoCita(opts: {
   anuncio: string | null;
   campanaId: string | null;
   textoCliente?: string | null;
+  textosCliente?: string[];
+  textosTodos?: string[];
 }): Promise<{ mensaje: string | null; agendo?: boolean }> {
   const pedido = opts.pedido;
   if (!pedido || pedido.accion === "ninguna") return { mensaje: null };
-  const abierta = await citaAbierta(opts.conversacionId);
+  const abierta = await citaProgramada(opts.conversacionId);
 
   if (pedido.accion === "confirmar") {
     if (!abierta) return { mensaje: "No le veo una cita abierta. ¿En qué sede y a qué hora quiere pasar?" };
@@ -199,7 +209,13 @@ export async function aplicarPedidoCita(opts: {
   }
 
   const sede = pedido.sede ?? sedeDesdeTexto(opts.textoCliente ?? "") ?? abierta?.sede ?? null;
-  const fecha = pedido.fecha ?? (pedido.accion === "reagendar" ? null : abierta?.fecha ?? null);
+  const fechaPedida = pedido.fecha ?? (pedido.accion === "reagendar" ? null : abierta?.fecha ?? null);
+  const fecha = fechaCitaCoherente({
+    fecha: fechaPedida,
+    textosCliente: opts.textosCliente ?? (opts.textoCliente ? [opts.textoCliente] : []),
+    textosTodos: opts.textosTodos ?? (opts.textoCliente ? [opts.textoCliente] : []),
+    hoy: hoyPanama(),
+  });
   const hora = pedido.hora ?? (pedido.accion === "reagendar" ? null : abierta?.hora ?? null);
   let nombre = (pedido.nombre ?? abierta?.nombre ?? "").trim();
   if (nombre.length < 2) {
@@ -290,17 +306,20 @@ export async function aplicarPedidoCita(opts: {
     aviso_error: null,
     updated_at: ahora,
   };
-  const guardado = abierta
-    ? await sb.from("citas_comercial").update(campos).eq("id", abierta.id).select("*").single()
-    : await sb
-        .from("citas_comercial")
-        .insert({
-          ...campos,
-          conversacion_id: opts.conversacionId,
-          wa_numero: opts.waNumero,
-        })
-        .select("*")
-        .single();
+  const escribir = () =>
+    abierta
+      ? sb.from("citas_comercial").update(campos).eq("id", abierta.id).select("*").single()
+      : sb
+          .from("citas_comercial")
+          .insert({
+            ...campos,
+            conversacion_id: opts.conversacionId,
+            wa_numero: opts.waNumero,
+          })
+          .select("*")
+          .single();
+  let guardado = await escribir();
+  if (guardado.error && !tablaAusente(guardado.error.message)) guardado = await escribir();
   if (guardado.error) {
     if (tablaAusente(guardado.error.message)) return { mensaje: null };
     return { mensaje: null };

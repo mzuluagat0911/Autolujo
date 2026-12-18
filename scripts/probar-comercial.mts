@@ -7,8 +7,11 @@ import { avisoCitaPendiente } from "../lib/comercial/avisos-cita.ts";
 import {
   ajustarMensajeDeCita,
   afirmaCitaAgendada,
+  corregirFechaEnTexto,
   esDudaSuelta,
+  fechaCitaCoherente,
   mensajeSiCitaNoQuedo,
+  pedidoDesdeChat,
   convieneEsperarOtroMensaje,
   esSaludoCorto,
   franjaHoraria,
@@ -710,8 +713,58 @@ assert.equal(
 
 assert.equal(afirmaCitaAgendada("Sí, quedó agendado para mañana sábado a las 10 de la mañana en Juan Díaz."), true);
 assert.equal(afirmaCitaAgendada("Perfecto, la esperamos mañana sábado a las 10 de la mañana en Juan Díaz."), true);
+assert.equal(afirmaCitaAgendada("Perfecto Aparicio, cita confirmada mañana sábado 19 de diciembre a las 9."), true);
+assert.equal(afirmaCitaAgendada("Listo, se la dejo confirmada para mañana viernes a las 9:00 a.m. en Juan Díaz."), true);
 assert.equal(afirmaCitaAgendada("¿Le agendo para mañana a las 10?"), false);
 assert.equal(afirmaCitaAgendada("¿Qué día le viene bien?"), false);
 assert.match(mensajeSiCitaNoQuedo(), /no pude dejar la cita/i);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-22",
+    textosCliente: ["Sucursal de Panamá, sería para el domingo la cita", "A las 9 am"],
+    textosTodos: ["La cita queda el domingo 22 de diciembre a las 9:00 a.m. en Juan Díaz."],
+    hoy: "2026-12-18",
+  }),
+  "2026-12-20",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-23",
+    textosCliente: ["Lo que puedo decirle como puede ser 23"],
+    textosTodos: ["Listo, el lunes 23 de diciembre en Juan Díaz."],
+    hoy: "2026-12-18",
+  }),
+  "2026-12-23",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-21",
+    textosCliente: ["Perfecto mañana alas 9 estaría bien"],
+    textosTodos: ["mañana sábado a las 9 en Juan Díaz"],
+    hoy: "2026-12-18",
+  }),
+  "2026-12-19",
+);
+assert.equal(
+  corregirFechaEnTexto("La cita queda el domingo 22 de diciembre a las 9:00 a.m. en Juan Díaz.", "2026-12-18", [
+    "sería para el domingo la cita",
+  ]),
+  "La cita queda el domingo 20 a las 9:00 a.m. en Juan Díaz.",
+);
+assert.equal(
+  pedidoDesdeChat({
+    hoy: "2026-12-18",
+    nombre: "Allison",
+    lugar: "Panamá",
+    historial: [
+      { direccion: "in", texto: "Juan Díaz" },
+      { direccion: "in", texto: "10am" },
+      { direccion: "out", texto: "Listo, mañana sábado a las 10 de la mañana en Juan Díaz." },
+      { direccion: "in", texto: "Panamá" },
+    ],
+  })?.fecha,
+  "2026-12-19",
+);
+assert.equal(validarHorario("juan_diaz", "2026-12-19", "13:00")?.includes("12:00"), true);
 
 console.log("CRM comercial: clasificación, citas, piloto y resultados OK");
