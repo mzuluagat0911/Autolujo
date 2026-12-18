@@ -40,9 +40,12 @@ import {
   afirmaCitaAgendada,
   clienteHablaDeOtraCosa,
   convieneEsperarOtroMensaje,
+  corregirFechaEnTexto,
   esSaludoCorto,
+  fechaCitaCoherente,
   mensajeSaludoConCita,
   mensajeSiCitaNoQuedo,
+  pedidoDesdeChat,
   preguntaPorElDiaDeLaCita,
   repiteCitaPorDuda,
   textoDeLaCitaAbierta,
@@ -50,7 +53,7 @@ import {
 import { esDocumentoRequisito, guardarFotoComercial } from "@/lib/comercial/documento";
 import { textoInventario } from "@/lib/comercial/inventario";
 import { notaPanapass } from "@/lib/comercial/panapass-consulta";
-import { sedePorId, textoSedes } from "@/lib/comercial/sedes";
+import { sedeDesdeTexto, sedePorId, textoSedes, validarHorario } from "@/lib/comercial/sedes";
 import { aplicarPedidoCita, citaAbierta } from "@/lib/comercial/citas";
 import { enviarVideoSede, pideUbicacion, sedesParaVideo } from "@/lib/comercial/video-sede";
 import {
@@ -527,16 +530,22 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     ) {
       continue;
     }
+    const textosCliente = historial.filter((m) => m.direccion === "in").map((m) => m.texto);
+    const textosTodos = historial.map((m) => m.texto);
+    salida = corregirFechaEnTexto(salida, hoyPanama(), textosCliente);
     let agendo = false;
-    if (guardado.conversacionId && r.cita && r.cita.accion !== "ninguna") {
+    const guardarCita = async (pedido: NonNullable<typeof r.cita>) => {
+      if (!guardado.conversacionId) return;
       const hilo = await hiloComercial(guardado.conversacionId);
       const aplicada = await aplicarPedidoCita({
         conversacionId: guardado.conversacionId,
         waNumero: from,
-        pedido: r.cita,
+        pedido,
         anuncio: anuncio ?? hilo.chat?.anuncio ?? null,
         campanaId: campana.campanaId ?? hilo.chat?.campanaId ?? null,
         textoCliente: ultimo,
+        textosCliente,
+        textosTodos,
       });
       if (aplicada.agendo && aplicada.mensaje) {
         salida = aplicada.mensaje;
@@ -544,6 +553,9 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       } else if (aplicada.mensaje && !clienteHablaDeOtraCosa(ultimo)) {
         salida = aplicada.mensaje;
       }
+    };
+    if (guardado.conversacionId && r.cita && r.cita.accion !== "ninguna") {
+      await guardarCita(r.cita);
     }
     // El texto del modelo puede decir que la cita quedó aunque la ficha no la haya guardado.
     if (guardado.conversacionId && !agendo && afirmaCitaAgendada(salida)) {
@@ -552,23 +564,33 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         contexto,
         mensaje: salida,
       }).catch(() => null);
-      if (otra && otra.accion !== "ninguna") {
+      if (otra && otra.accion !== "ninguna") await guardarCita(otra);
+      if (!agendo) {
         const hilo = await hiloComercial(guardado.conversacionId);
-        const aplicada = await aplicarPedidoCita({
-          conversacionId: guardado.conversacionId,
-          waNumero: from,
-          pedido: otra,
-          anuncio: anuncio ?? hilo.chat?.anuncio ?? null,
-          campanaId: campana.campanaId ?? hilo.chat?.campanaId ?? null,
-          textoCliente: ultimo,
+        const delChat = pedidoDesdeChat({
+          historial,
+          hoy: hoyPanama(),
+          nombre: hilo.chat?.nombre ?? null,
+          lugar: hilo.chat?.lugar ?? null,
         });
-        if (aplicada.agendo && aplicada.mensaje) {
-          salida = aplicada.mensaje;
-          agendo = true;
-        }
+        if (delChat) await guardarCita(delChat);
       }
       const abiertaAhora = agendo ? true : await citaAbierta(guardado.conversacionId).catch(() => null);
       if (!abiertaAhora) salida = mensajeSiCitaNoQuedo();
+    }
+    if (!agendo && afirmaCitaAgendada(salida)) {
+      const sede = sedeDesdeTexto(salida) ?? sedeDesdeTexto(textosTodos.join(" "));
+      const hora = salida.match(/\b(\d{1,2}):(\d{2})\b/);
+      const fecha = fechaCitaCoherente({
+        fecha: null,
+        textosCliente,
+        textosTodos,
+        hoy: hoyPanama(),
+      });
+      if (sede && hora && fecha) {
+        const fuera = validarHorario(sede, fecha, `${hora[1].padStart(2, "0")}:${hora[2]}`);
+        if (fuera) salida = fuera;
+      }
     }
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, salida))) {
       salida = mensajeSiSeRepite();
@@ -616,14 +638,62 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       const historial = guardado.conversacionId
         ? await historialParaLucia(guardado.conversacionId)
         : [{ direccion: "in" as const, texto: texto.trim() }];
+      const contexto = await contextoParaLucia(guardado.conversacionId, msg, texto);
       const r = await responderComercial({
         historial: historial.length > 0 ? historial : [{ direccion: "in", texto: texto.trim() }],
-        contexto: await contextoParaLucia(guardado.conversacionId, msg, texto),
+        contexto,
       });
+      let salida = sinBienvenidaRepetida(mensajeNaturalLucia(r.mensaje, texto, { hayHistorial: true }), historial);
+      const textosCliente = historial.filter((m) => m.direccion === "in").map((m) => m.texto);
+      const textosTodos = historial.map((m) => m.texto);
+      salida = corregirFechaEnTexto(salida, hoyPanama(), textosCliente);
+      let agendo = false;
+      if (decision.envia && guardado.conversacionId && r.cita && r.cita.accion !== "ninguna") {
+        const hilo = await hiloComercial(guardado.conversacionId);
+        const aplicada = await aplicarPedidoCita({
+          conversacionId: guardado.conversacionId,
+          waNumero: from,
+          pedido: r.cita,
+          anuncio: hilo.chat?.anuncio ?? null,
+          campanaId: hilo.chat?.campanaId ?? null,
+          textoCliente: texto,
+          textosCliente,
+          textosTodos,
+        });
+        if (aplicada.agendo && aplicada.mensaje) {
+          salida = aplicada.mensaje;
+          agendo = true;
+        }
+      }
+      if (decision.envia && guardado.conversacionId && !agendo && afirmaCitaAgendada(salida)) {
+        const delChat = pedidoDesdeChat({
+          historial,
+          hoy: hoyPanama(),
+        });
+        if (delChat) {
+          const hilo = await hiloComercial(guardado.conversacionId);
+          const aplicada = await aplicarPedidoCita({
+            conversacionId: guardado.conversacionId,
+            waNumero: from,
+            pedido: delChat,
+            anuncio: hilo.chat?.anuncio ?? null,
+            campanaId: hilo.chat?.campanaId ?? null,
+            textoCliente: texto,
+            textosCliente,
+            textosTodos,
+          });
+          if (aplicada.agendo && aplicada.mensaje) {
+            salida = aplicada.mensaje;
+            agendo = true;
+          }
+        }
+        const abiertaAhora = agendo ? true : await citaAbierta(guardado.conversacionId).catch(() => null);
+        if (!abiertaAhora) salida = mensajeSiCitaNoQuedo();
+      }
       await entregarRespuestaComercial(
         from,
         guardado.conversacionId,
-        sinBienvenidaRepetida(mensajeNaturalLucia(r.mensaje, texto, { hayHistorial: true }), historial),
+        salida,
         decision.envia,
       );
       if (decision.envia && guardado.conversacionId) {

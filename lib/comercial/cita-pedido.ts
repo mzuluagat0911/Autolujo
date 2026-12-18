@@ -1,6 +1,6 @@
-import { fechaConDia, sumarDias } from "@/lib/cartera/fecha";
+import { diaSemana, fechaConDia, sumarDias } from "@/lib/cartera/fecha";
 import { nombreDeWhatsApp } from "./lead";
-import { sedePorId } from "./sedes";
+import { sedeDesdeTexto, sedePorId, type SedeId } from "./sedes";
 
 /** Celular legible. Panamá en 8 dígitos; el resto con su código de país. */
 export function telefonoVisible(wa: string, celular: string | null): string {
@@ -160,11 +160,217 @@ export function textoDeLaCitaAbierta(opts: {
   return `${cabeza} ${cuando}, a las ${horaComercial(opts.hora)}, en ${sede}. Ahí lo esperamos.`;
 }
 
+const DIAS_NOMBRE: Record<string, number> = {
+  domingo: 0,
+  lunes: 1,
+  martes: 2,
+  miercoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sabado: 6,
+};
+
+const DIAS_TEXTO = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+function diaDicho(textos: string[]): { dow: number; otro: boolean } | null {
+  let ultimo: { dow: number; otro: boolean } | null = null;
+  for (const texto of textos) {
+    const t = plano(texto);
+    if (/\botro domingo\b/.test(t)) {
+      ultimo = { dow: 0, otro: true };
+      continue;
+    }
+    let mejor: { dow: number; idx: number } | null = null;
+    for (const [nombre, dow] of Object.entries(DIAS_NOMBRE)) {
+      const idx = t.search(new RegExp(`\\b${nombre}\\b`));
+      if (idx >= 0 && (!mejor || idx >= mejor.idx)) mejor = { dow, idx };
+    }
+    if (mejor) ultimo = { dow: mejor.dow, otro: false };
+  }
+  return ultimo;
+}
+
+function numeroDiaDicho(textos: string[]): number | null {
+  let ultimo: number | null = null;
+  for (const texto of textos) {
+    const t = plano(texto);
+    if (/24 de diciembre/.test(t) && /sector|junta|vivo|calle|lugar/.test(t)) continue;
+    const m =
+      t.match(/\b(?:el|dia|ser)\s+(\d{1,2})\b/)
+      ?? t.match(/\b(\d{1,2})\s+de\s+(?:diciembre|enero|noviembre)\b/)
+      ?? t.match(/^(\d{1,2})$/);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 31) ultimo = n;
+  }
+  return ultimo;
+}
+
+function fechaConNumero(hoy: string, dia: number): string | null {
+  const anio = Number(hoy.slice(0, 4));
+  const mes = Number(hoy.slice(5, 7));
+  const cand = `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+  if (cand >= hoy && cand.slice(8) === String(dia).padStart(2, "0")) return cand;
+  const siguiente = mes === 12 ? `${anio + 1}-01-${String(dia).padStart(2, "0")}` : `${anio}-${String(mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+  return siguiente >= hoy ? siguiente : null;
+}
+
+function proximaFechaDeDia(hoy: string, dow: number, saltarPrimera: boolean): string {
+  let vistas = 0;
+  for (let i = 0; i <= 21; i++) {
+    const fecha = sumarDias(hoy, i);
+    if (diaSemana(fecha) !== dow) continue;
+    if (saltarPrimera && vistas === 0) {
+      vistas += 1;
+      continue;
+    }
+    return fecha;
+  }
+  return hoy;
+}
+
+/** Si el día de la semana y el número no coinciden, vale lo que dijo el cliente. */
+export function fechaCitaCoherente(opts: {
+  fecha: string | null;
+  textosCliente: string[];
+  textosTodos: string[];
+  hoy: string;
+}): string | null {
+  const numeroCliente = numeroDiaDicho(opts.textosCliente);
+  if (numeroCliente) {
+    const porNumero = fechaConNumero(opts.hoy, numeroCliente);
+    if (porNumero) return porNumero;
+  }
+  const dicho = diaDicho(opts.textosCliente) ?? diaDicho(opts.textosTodos);
+  if (dicho) {
+    const esperada = proximaFechaDeDia(opts.hoy, dicho.dow, dicho.otro);
+    if (!opts.fecha || diaSemana(opts.fecha) !== dicho.dow) return esperada;
+    if (dicho.otro && opts.fecha !== esperada) return esperada;
+  }
+  const cliente = opts.textosCliente.map(plano).join(" ");
+  if (/\bhoy\b/.test(cliente) && !dicho) return opts.hoy;
+  if (/\bmanana\b/.test(cliente) && !dicho) return sumarDias(opts.hoy, 1);
+  if (opts.fecha && /^\d{4}-\d{2}-\d{2}$/.test(opts.fecha) && opts.fecha >= opts.hoy) return opts.fecha;
+  return opts.fecha;
+}
+
+/** Corrige "domingo 22" cuando ese número no cae en domingo. */
+export function corregirFechaEnTexto(texto: string, hoy: string, textosCliente: string[]): string {
+  return texto.replace(
+    /\b(domingo|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado)\s+(\d{1,2})(?:\s+de\s+[a-záéíóú]+)?/gi,
+    (todo, diaNombre: string, numero: string) => {
+      const dow = DIAS_NOMBRE[plano(diaNombre)];
+      const fechaNumero = fechaConNumero(hoy, Number(numero));
+      if (dow == null || !fechaNumero) return todo;
+      if (diaSemana(fechaNumero) === dow) return todo;
+      const clienteAceptoNumero = numeroDiaDicho(textosCliente) === Number(numero);
+      if (clienteAceptoNumero) {
+        return `${DIAS_TEXTO[diaSemana(fechaNumero)]} ${Number(numero)}`;
+      }
+      const correcta = proximaFechaDeDia(hoy, dow, /\botro domingo\b/.test(plano(textosCliente.join(" "))) && dow === 0);
+      return `${DIAS_TEXTO[dow]} ${Number(correcta.slice(8))}`;
+    },
+  );
+}
+
+function horaDicha(textos: string[]): string | null {
+  let ultima: string | null = null;
+  for (const texto of textos) {
+    const t = plano(texto);
+    const tarde = /tarde|p\.?\s*m/.test(t);
+    const manana = /manana|a\.?\s*m/.test(t);
+    const m =
+      t.match(/\b(\d{1,2})[:.](\d{2})\b/)
+      ?? t.match(/\b(\d{1,2})\s*(?:a\.?\s*m\.?|p\.?\s*m\.?|am|pm)\b/)
+      ?? t.match(/\ba las (\d{1,2})\b/)
+      ?? t.match(/\blas (\d{1,2})\b/);
+    if (!m) continue;
+    let hora = Number(m[1]);
+    const minuto = m[2] ? Number(m[2]) : 0;
+    if (hora > 23 || minuto > 59) continue;
+    if (tarde && hora < 12) hora += 12;
+    if (manana && hora === 12) hora = 0;
+    if (!tarde && !manana && hora >= 1 && hora <= 6) hora += 12;
+    ultima = `${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`;
+  }
+  return ultima;
+}
+
+function nombreDicho(textosCliente: string[]): string | null {
+  for (let i = textosCliente.length - 1; i >= 0; i--) {
+    const t = textosCliente[i].trim();
+    const m = t.match(/(?:me llamo|mi nombre(?: es)?|soy)\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .]{1,60})/i);
+    if (m) return m[1].trim();
+    if (
+      /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .]{2,50}$/.test(t)
+      && t.split(/\s+/).length >= 2
+      && t.split(/\s+/).length <= 5
+      && !sedeDesdeTexto(t)
+      && !/panama|panamá|colon|colón|chorrera|arraijan|pedregal|tocumen/i.test(t)
+    ) {
+      return t;
+    }
+  }
+  return null;
+}
+
+function lugarDicho(textosCliente: string[]): string | null {
+  for (let i = textosCliente.length - 1; i >= 0; i--) {
+    const t = textosCliente[i].trim();
+    if (t.length < 3 || t.length > 60) continue;
+    if (/\?|cita|agend|hora|sabado|sábado|domingo|lunes/.test(plano(t))) continue;
+    if (sedeDesdeTexto(t) && t.split(/\s+/).length <= 3) return t;
+    if (/panama|panamá|colon|colón|chorrera|arraijan|arraiján|tocumen|pedregal|san miguelito|villa zaita|24 de diciembre/i.test(t)) {
+      return t;
+    }
+  }
+  return null;
+}
+
+/** Si el chat ya cerró sede, día, hora, nombre y lugar, arma el pedido sin esperar otra ficha. */
+export function pedidoDesdeChat(opts: {
+  historial: { direccion: "in" | "out"; texto: string }[];
+  hoy: string;
+  nombre?: string | null;
+  lugar?: string | null;
+}): {
+  accion: "agendar";
+  nombre: string;
+  sede: SedeId;
+  fecha: string;
+  hora: string;
+  lugar: string;
+  celular: null;
+} | null {
+  const textosCliente = opts.historial.filter((m) => m.direccion === "in").map((m) => m.texto);
+  const textosTodos = opts.historial.map((m) => m.texto);
+  let sede: SedeId | null = null;
+  for (const texto of textosTodos) {
+    const dicha = sedeDesdeTexto(texto);
+    if (dicha) sede = dicha;
+  }
+  const fecha = fechaCitaCoherente({
+    fecha: null,
+    textosCliente,
+    textosTodos,
+    hoy: opts.hoy,
+  });
+  const hora = horaDicha(textosTodos);
+  const nombre = (opts.nombre ?? "").trim() || nombreDicho(textosCliente) || "";
+  const lugar = (opts.lugar ?? "").trim() || lugarDicho(textosCliente) || "";
+  if (!sede || !fecha || !hora || nombre.length < 2 || lugar.length < 2) return null;
+  return { accion: "agendar", nombre, sede, fecha, hora, lugar, celular: null };
+}
+
 /** El texto le dice al cliente que la visita ya quedó. Una pregunta no cuenta. */
 export function afirmaCitaAgendada(texto: string): boolean {
   const t = texto.toLowerCase();
-  if (/\?/.test(t) && !/qued[oó] agend|cita queda|la esperamos|lo esperamos/.test(t)) return false;
-  return /qued[oó] agend|cita queda|la esperamos|lo esperamos|ya qued[oó] agend/.test(t);
+  const afirma =
+    /qued[oó] agend|cita queda|la esperamos|lo esperamos|te esperamos|ya qued[oó] agend|cita confirmada|se la dejo confirmada|se la dejo para|quedamos el|nos vemos/.test(
+      t,
+    );
+  if (/\?/.test(t) && !afirma) return false;
+  return afirma;
 }
 
 /** Si el chat dijo que la cita quedó y no se guardó, no se manda esa confirmación. */
