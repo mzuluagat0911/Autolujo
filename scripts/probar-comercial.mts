@@ -6,7 +6,9 @@ import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRe
 import { avisoCitaPendiente } from "../lib/comercial/avisos-cita.ts";
 import {
   ajustarMensajeDeCita,
+  afirmaCitaAgendada,
   esDudaSuelta,
+  mensajeSiCitaNoQuedo,
   convieneEsperarOtroMensaje,
   esSaludoCorto,
   franjaHoraria,
@@ -705,5 +707,11 @@ assert.equal(
   ).includes("en punto"),
   false,
 );
+
+assert.equal(afirmaCitaAgendada("Sí, quedó agendado para mañana sábado a las 10 de la mañana en Juan Díaz."), true);
+assert.equal(afirmaCitaAgendada("Perfecto, la esperamos mañana sábado a las 10 de la mañana en Juan Díaz."), true);
+assert.equal(afirmaCitaAgendada("¿Le agendo para mañana a las 10?"), false);
+assert.equal(afirmaCitaAgendada("¿Qué día le viene bien?"), false);
+assert.match(mensajeSiCitaNoQuedo(), /no pude dejar la cita/i);
 
 console.log("CRM comercial: clasificación, citas, piloto y resultados OK");

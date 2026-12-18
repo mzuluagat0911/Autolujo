@@ -160,6 +160,18 @@ export function textoDeLaCitaAbierta(opts: {
   return `${cabeza} ${cuando}, a las ${horaComercial(opts.hora)}, en ${sede}. Ahí lo esperamos.`;
 }
 
+/** El texto le dice al cliente que la visita ya quedó. Una pregunta no cuenta. */
+export function afirmaCitaAgendada(texto: string): boolean {
+  const t = texto.toLowerCase();
+  if (/\?/.test(t) && !/qued[oó] agend|cita queda|la esperamos|lo esperamos/.test(t)) return false;
+  return /qued[oó] agend|cita queda|la esperamos|lo esperamos|ya qued[oó] agend/.test(t);
+}
+
+/** Si el chat dijo que la cita quedó y no se guardó, no se manda esa confirmación. */
+export function mensajeSiCitaNoQuedo(): string {
+  return "Todavía no pude dejar la cita en la agenda. ¿Me confirma la sede, el día, la hora, su nombre y de qué lugar es?";
+}
+
 /** Si la cita es hoy, no puede decir mañana. Y no ofrece moverla si no se lo pidieron. */
 export function ajustarMensajeDeCita(
   texto: string,
