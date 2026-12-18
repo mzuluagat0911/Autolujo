@@ -272,6 +272,8 @@ CITA (campo cita; el mensaje y el campo tienen que coincidir):
 - Cuando tengas sede, fecha, hora, nombre y lugar, accion = agendar. No digas que alguien más va a
   confirmar la hora: el sistema manda el texto de la cita. Tu mensaje puede ser breve, del estilo
   "Listo, se la dejo".
+- La fecha YYYY-MM-DD sale de PRÓXIMOS DÍAS. Si el cliente dice sábado, usa el sábado de esa lista.
+  Si el número y el día de la semana no coinciden, vale el día de la semana que dijo el cliente.
 - Si dice que sí confirma la cita que ya tiene, accion = confirmar. Solo esa vez.
 - Si la cita ya quedó y pregunta otra cosa, accion = ninguna. Responde esa pregunta. No vuelvas
   a decir que la cita quedó confirmada.
@@ -408,12 +410,13 @@ async function generarMensaje(system: string, messages: MensajeModelo[]) {
   }
 }
 
-async function generarFicha(system: string, messages: MensajeModelo[]) {
+async function generarFicha(system: string, messages: MensajeModelo[], extra = "") {
+  const instruccion = `${system}\n\nEste turno solo clasifica el lead y la cita. No redactes el WhatsApp.${extra ? `\n${extra}` : ""}`;
   try {
     const { object } = await generateObject({
       model: modeloComercial(),
       schema: FichaComercial,
-      system: `${system}\n\nEste turno solo clasifica el lead y la cita. No redactes el WhatsApp.`,
+      system: instruccion,
       messages: messages.slice(-12),
       maxOutputTokens: 1200,
       temperature: 0.2,
@@ -427,7 +430,7 @@ async function generarFicha(system: string, messages: MensajeModelo[]) {
     const { object } = await generateObject({
       model: modeloComercialFallback(),
       schema: FichaComercial,
-      system: `${system}\n\nEste turno solo clasifica el lead y la cita. No redactes el WhatsApp.`,
+      system: instruccion,
       messages: messages.slice(-12),
       maxOutputTokens: 1200,
       temperature: 0.1,
@@ -438,6 +441,28 @@ async function generarFicha(system: string, messages: MensajeModelo[]) {
     console.error("[lucia] ficha, modelo de respaldo:", e instanceof Error ? e.message : e);
     return null;
   }
+}
+
+/** El WhatsApp ya dijo que la cita quedó. Vuelve a leer el chat para poder guardarla. */
+export async function reclasificarCitaConfirmada(opts: {
+  historial: Turno[];
+  contexto?: string;
+  mensaje: string;
+}): Promise<RespuestaComercial["cita"]> {
+  const messages = [
+    ...opts.historial.map((m) => ({
+      role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
+      content: m.texto,
+    })),
+    { role: "assistant" as const, content: opts.mensaje },
+  ];
+  const system = opts.contexto ? `${SISTEMA}\n\nCONTEXTO:\n${opts.contexto}` : SISTEMA;
+  const ficha = await generarFicha(
+    system,
+    messages,
+    "El último mensaje de Lucía ya le dijo al cliente que la cita quedó. Si en el chat ya están la sede, el día, la hora, el nombre y el lugar, accion = agendar y completa esos datos. La fecha sale de PRÓXIMOS DÍAS.",
+  );
+  return ficha?.cita ?? FICHA_QUIETA.cita;
 }
 
 /**

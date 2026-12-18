@@ -31,7 +31,7 @@ import {
 import { responderAgente } from "@/lib/ai/agente";
 import { exClienteSinContratoActivo, marcarChatExCliente } from "@/lib/cartera/ex-clientes-cobro";
 import { hablaDeChoque, reportarChoqueDesdeChat } from "@/lib/seguros/datos";
-import { responderComercial } from "@/lib/ai/agente-comercial";
+import { reclasificarCitaConfirmada, responderComercial } from "@/lib/ai/agente-comercial";
 import { textoConArchivo } from "@/lib/comercial/archivo";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "@/lib/comercial/bienvenida";
 import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRepite } from "@/lib/comercial/voz";
@@ -547,7 +547,27 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     }
     // El texto del modelo puede decir que la cita quedó aunque la ficha no la haya guardado.
     if (guardado.conversacionId && !agendo && afirmaCitaAgendada(salida)) {
-      const abiertaAhora = await citaAbierta(guardado.conversacionId).catch(() => null);
+      const otra = await reclasificarCitaConfirmada({
+        historial: historial.length > 0 ? historial : [{ direccion: "in", texto: texto.trim() }],
+        contexto,
+        mensaje: salida,
+      }).catch(() => null);
+      if (otra && otra.accion !== "ninguna") {
+        const hilo = await hiloComercial(guardado.conversacionId);
+        const aplicada = await aplicarPedidoCita({
+          conversacionId: guardado.conversacionId,
+          waNumero: from,
+          pedido: otra,
+          anuncio: anuncio ?? hilo.chat?.anuncio ?? null,
+          campanaId: campana.campanaId ?? hilo.chat?.campanaId ?? null,
+          textoCliente: ultimo,
+        });
+        if (aplicada.agendo && aplicada.mensaje) {
+          salida = aplicada.mensaje;
+          agendo = true;
+        }
+      }
+      const abiertaAhora = agendo ? true : await citaAbierta(guardado.conversacionId).catch(() => null);
       if (!abiertaAhora) salida = mensajeSiCitaNoQuedo();
     }
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, salida))) {
@@ -795,12 +815,22 @@ function datosCampana(msg: WhatsAppMessage): {
 }
 
 /** Inventario, sedes, campaña y cita abierta. Lucía no inventa lo que no está aquí. */
+function proximosDiasCita(hoy: string): string {
+  const lineas = ["PRÓXIMOS DÍAS (la fecha de la cita sale de aquí):"];
+  for (let i = 0; i <= 10; i++) {
+    const fecha = sumarDias(hoy, i);
+    lineas.push(`- ${fechaConDia(fecha)} (${fecha})`);
+  }
+  return lineas.join("\n");
+}
+
 async function contextoParaLucia(conversacionId: string | null, msg: WhatsAppMessage, dicho = ""): Promise<string> {
   const campana = datosCampana(msg);
   const hoy = hoyPanama();
   const ahora = horaPanama();
   const partes = [
     `Hoy en Panamá: ${fechaConDia(hoy)} (${hoy}). Hora ${ahora}.`,
+    proximosDiasCita(hoy),
     textoJornadaHoy(hoy) ?? "",
     textoSedes(hoy),
     await textoInventario(),
