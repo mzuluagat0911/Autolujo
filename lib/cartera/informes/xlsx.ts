@@ -597,6 +597,7 @@ function hojaMeta(wb: ExcelJS.Workbook, datos: DatosInformes) {
     "Diferencia_Meta",
     "%Diferencia_Meta",
     "FLOTA X MES",
+    "Nivel",
   ].forEach((h, i) => {
     ws.getCell(1, i + 1).value = h;
   });
@@ -625,6 +626,7 @@ function hojaMeta(wb: ExcelJS.Workbook, datos: DatosInformes) {
   ws.getCell(2, 10).value = { formula: "G2-H2" };
   ws.getCell(2, 10).numFmt = "0.00%";
   ws.getCell(2, 11).value = m.flota;
+  ws.getCell(2, 12).value = "100%";
 
   ws.getCell(3, 1).value = new Date(`${m.mes}T12:00:00Z`);
   ws.getCell(3, 1).numFmt = "yyyy-mm-dd";
@@ -646,12 +648,13 @@ function hojaMeta(wb: ExcelJS.Workbook, datos: DatosInformes) {
   ws.getCell(3, 10).value = { formula: "G3-H3" };
   ws.getCell(3, 10).numFmt = "0.00%";
   ws.getCell(3, 11).value = m.flota;
+  ws.getCell(3, 12).value = "95%";
 
   ws.getCell(11, 1).value = "Debemos tener los valores al 100% y al 95% por mes";
 
-  pintarRango(ws, 1, 1, 1, 11, COLOR.amarillo, { bold: true, center: true, wrap: true });
-  caja(ws, 1, 1, 3, 11, "thin");
-  for (let c = 1; c <= 11; c++) {
+  pintarRango(ws, 1, 1, 1, 12, COLOR.amarillo, { bold: true, center: true, wrap: true });
+  caja(ws, 1, 1, 3, 12, "thin");
+  for (let c = 1; c <= 12; c++) {
     ws.getColumn(c).width = c === 1 ? 13 : c === 5 || c === 6 ? 15 : 13;
   }
 }

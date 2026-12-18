@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { diasLaboradosMeta } from "../lib/cartera/informes/meta-dias.ts";
 import { acumularRecaudo } from "../lib/cartera/informes/recaudo.ts";
 import type { PagoInforme } from "../lib/cartera/informe-mes.ts";
 
@@ -72,5 +73,10 @@ const kw = acumularRecaudo([
 ]).find((f) => f.etiqueta === "EXCLIENTE KW")!;
 assert.equal(kw.cuentas, 30);
 assert.equal(kw.acuerdos, 0);
+
+assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-18", "2026-12-18"), 15);
+assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-17", "2026-12-18"), 15);
+assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-18", "2026-12-19"), 16);
+assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-01", "2026-12-01"), 0);
 
 console.log("Recaudo de exclientes: columnas OK");
