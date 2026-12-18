@@ -422,6 +422,20 @@ async function generarFicha(system: string, messages: MensajeModelo[]) {
     return object;
   } catch (e) {
     console.error("[lucia] ficha:", e instanceof Error ? e.message : e);
+  }
+  try {
+    const { object } = await generateObject({
+      model: modeloComercialFallback(),
+      schema: FichaComercial,
+      system: `${system}\n\nEste turno solo clasifica el lead y la cita. No redactes el WhatsApp.`,
+      messages: messages.slice(-12),
+      maxOutputTokens: 1200,
+      temperature: 0.1,
+      providerOptions: SIN_RAZONAMIENTO,
+    });
+    return object;
+  } catch (e) {
+    console.error("[lucia] ficha, modelo de respaldo:", e instanceof Error ? e.message : e);
     return null;
   }
 }

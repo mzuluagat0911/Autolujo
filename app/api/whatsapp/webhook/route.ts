@@ -37,10 +37,12 @@ import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienven
 import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRepite } from "@/lib/comercial/voz";
 import {
   ajustarMensajeDeCita,
+  afirmaCitaAgendada,
   clienteHablaDeOtraCosa,
   convieneEsperarOtroMensaje,
   esSaludoCorto,
   mensajeSaludoConCita,
+  mensajeSiCitaNoQuedo,
   preguntaPorElDiaDeLaCita,
   repiteCitaPorDuda,
   textoDeLaCitaAbierta,
@@ -542,6 +544,11 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       } else if (aplicada.mensaje && !clienteHablaDeOtraCosa(ultimo)) {
         salida = aplicada.mensaje;
       }
+    }
+    // El texto del modelo puede decir que la cita quedó aunque la ficha no la haya guardado.
+    if (guardado.conversacionId && !agendo && afirmaCitaAgendada(salida)) {
+      const abiertaAhora = await citaAbierta(guardado.conversacionId).catch(() => null);
+      if (!abiertaAhora) salida = mensajeSiCitaNoQuedo();
     }
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, salida))) {
       salida = mensajeSiSeRepite();
