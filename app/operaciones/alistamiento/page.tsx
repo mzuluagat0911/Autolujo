@@ -1,18 +1,13 @@
 import Link from "next/link";
-import { EmptyState, PageHeader, PageShell, StatusChip } from "@/components/kit";
+import { PageHeader, PageShell } from "@/components/kit";
 import { finMes, hoyPanama, inicioMes, sumarDias } from "@/lib/cartera/fecha";
-import { CONCEPTOS_ALISTAMIENTO, etiquetaConcepto, type ConceptoAlistamiento } from "@/lib/operaciones/alistamiento-formato";
+import { CONCEPTOS_ALISTAMIENTO, type ConceptoAlistamiento } from "@/lib/operaciones/alistamiento-formato";
 import { listarAlistamientos } from "@/lib/operaciones/alistamiento";
+import { ListaAlistamientos } from "./lista";
 
 export const dynamic = "force-dynamic";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
-
-function fecha(iso: string) {
-  const [y, m, d] = iso.split("-");
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y}`;
-}
 
 function rangoSemana(hoy: string): { desde: string; hasta: string } {
   const dow = new Date(`${hoy}T12:00:00Z`).getUTCDay(); // 0=dom..6=sáb
@@ -76,15 +71,14 @@ export default async function AlistamientoPage({
     hasta = finMes(hoy);
   }
 
-  const filas = await listarAlistamientos({ desde, hasta, concepto, q });
+  const filas = await listarAlistamientos({ desde, hasta, concepto });
   const base: SearchParams = {
     concepto: concepto ?? undefined,
-    q: q || undefined,
     periodo: periodo === "todas" ? undefined : periodo,
     desde: desdeRaw ?? undefined,
     hasta: hastaRaw ?? undefined,
   };
-  const hayFiltros = Boolean(concepto || q || periodo !== "todas" || desdeRaw || hastaRaw);
+  const hayFiltros = Boolean(concepto || periodo !== "todas" || desdeRaw || hastaRaw);
   const presetActivo = desdeRaw || hastaRaw ? "rango" : periodo;
 
   return (
@@ -153,16 +147,6 @@ export default async function AlistamientoPage({
               className="rounded-lg bg-surface px-3 py-2 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-ink/20"
             />
           </label>
-          <label className="flex min-w-[220px] flex-1 flex-col gap-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Buscar</span>
-            <input
-              type="search"
-              name="q"
-              defaultValue={q}
-              placeholder="Carro, encargado o conductor…"
-              className="rounded-lg bg-surface px-3 py-2 text-sm ring-1 ring-line outline-none placeholder:text-faint focus:ring-2 focus:ring-ink/20"
-            />
-          </label>
           <button
             type="submit"
             className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-black"
@@ -179,67 +163,9 @@ export default async function AlistamientoPage({
           )}
         </form>
 
-        <p className="text-sm text-muted">
-          <span className="font-medium tabular-nums text-ink">{filas.length}</span>{" "}
-          {filas.length === 1 ? "formato" : "formatos"}
-          {hayFiltros ? " con estos filtros" : ""}
-        </p>
       </div>
 
-      {filas.length === 0 ? (
-        <div className="mt-8">
-          {hayFiltros ? (
-            <EmptyState title="Ningún formato coincide" hint="Probá otro tipo, fecha o búsqueda." />
-          ) : (
-            <EmptyState
-              title="Todavía no hay formatos"
-              hint="El primero se llena cuando llega un carro, antes de pasarlo a mecánica."
-            />
-          )}
-        </div>
-      ) : (
-        <div className="mt-6 overflow-x-auto rounded-xl ring-1 ring-line">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line text-left text-[11px] uppercase tracking-[0.1em] text-muted">
-                <th className="px-4 py-3 font-medium">Fecha</th>
-                <th className="px-4 py-3 font-medium">Carro</th>
-                <th className="px-4 py-3 font-medium">Concepto</th>
-                <th className="px-4 py-3 font-medium">Encargado</th>
-                <th className="px-4 py-3 font-medium">Novedades</th>
-                <th className="px-4 py-3 font-medium" />
-              </tr>
-            </thead>
-            <tbody>
-              {filas.map((f) => (
-                <tr key={f.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3 tabular-nums">{fecha(f.fecha)}</td>
-                  <td className="px-4 py-3 font-medium tabular-nums">{f.carro}</td>
-                  <td className="px-4 py-3">{etiquetaConcepto(f.concepto)}</td>
-                  <td className="px-4 py-3 text-muted">{f.encargado}</td>
-                  <td className="px-4 py-3">
-                    {f.novedades > 0 ? (
-                      <StatusChip tone="warn">{f.novedades}</StatusChip>
-                    ) : (
-                      <StatusChip tone="good">OK</StatusChip>
-                    )}
-                    {f.multaAseo && (
-                      <span className="ml-2">
-                        <StatusChip tone="crit">Aseo $10</StatusChip>
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <Link href={`/operaciones/alistamiento/${f.id}`} className="font-medium underline-offset-2 hover:underline">
-                      Abrir
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ListaAlistamientos filas={filas} qInicial={q} hayFiltros={hayFiltros} />
     </PageShell>
   );
 }
