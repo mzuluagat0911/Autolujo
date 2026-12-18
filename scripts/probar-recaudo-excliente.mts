@@ -74,9 +74,10 @@ const kw = acumularRecaudo([
 assert.equal(kw.cuentas, 30);
 assert.equal(kw.acuerdos, 0);
 
-assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-18", "2026-12-18"), 15);
+assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-18", "2026-12-18"), 16);
 assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-17", "2026-12-18"), 15);
 assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-18", "2026-12-19"), 16);
-assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-01", "2026-12-01"), 0);
+assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-01", "2026-12-01"), 1);
+assert.equal(diasLaboradosMeta("2026-12-01", "2026-12-20", "2026-12-20"), 17);
 
 console.log("Recaudo de exclientes: columnas OK");

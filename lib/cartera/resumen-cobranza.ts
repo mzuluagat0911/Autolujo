@@ -169,9 +169,10 @@ export async function resumenCobranzaHoy(): Promise<ResumenCobranza> {
   const refLetra = diaLetraReferencia(hoy);
 
   const diasHabilesMes = diasHabilesEnRango(mesInicio, mesFin);
-  const ayer = sumarDias(hoy, -1);
+  // El recaudo de hoy ya entra en el acumulado. El día hábil de hoy también.
+  const topeDias = hoy > mesFin ? mesFin : hoy;
   const diasHabilesTranscurridos =
-    ayer < mesInicio ? 0 : diasHabilesEnRango(mesInicio, ayer > mesFin ? mesFin : ayer);
+    topeDias < mesInicio ? 0 : diasHabilesEnRango(mesInicio, topeDias);
 
   const [estimadaDiaria, recaudadoMtd, flota, metaMes] = await Promise.all([
     metaDiariaEstimada(refLetra),
