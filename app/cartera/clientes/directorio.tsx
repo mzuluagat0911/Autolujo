@@ -47,7 +47,67 @@ export type ClienteFila = {
 type Filtro = "todos" | "activos" | "inactivos" | "por_terminar";
 type EmpresaFiltro = "todas" | "AL" | "KW" | "GD";
 type CarroFiltro = "todos" | "activos";
+type OrdenCol = "nombre" | "carro" | "trato" | "cedula" | "whatsapp" | "cuotas" | "score";
+
+function cmpTexto(a: string, b: string, asc: boolean): number {
+  const va = a.trim();
+  const vb = b.trim();
+  if (!va && !vb) return 0;
+  if (!va) return 1;
+  if (!vb) return -1;
+  const r = va.localeCompare(vb, "es", { numeric: true, sensitivity: "base" });
+  return asc ? r : -r;
+}
+
+function cmpNum(a: number | null, b: number | null, asc: boolean): number {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return asc ? a - b : b - a;
+}
 type PanelAlta = null | "contrato" | "solo";
+
+function Cabecera({
+  col,
+  label,
+  orden,
+  asc,
+  onClick,
+}: {
+  col: OrdenCol;
+  label: string;
+  orden: OrdenCol;
+  asc: boolean;
+  onClick: (col: OrdenCol) => void;
+}) {
+  const activo = orden === col;
+  const flecha = activo ? (asc ? " ↑" : " ↓") : "";
+  const numerica = col === "cuotas" || col === "score";
+  const title = !activo
+    ? "Ordenar"
+    : numerica
+      ? asc
+        ? "Menor primero. Clic para invertir."
+        : "Mayor primero. Clic para invertir."
+      : asc
+        ? "A → Z. Clic para invertir."
+        : "Z → A. Clic para invertir.";
+  return (
+    <th className="px-5 py-3 text-left font-medium whitespace-nowrap">
+      <button
+        type="button"
+        onClick={() => onClick(col)}
+        className={`inline-flex items-center gap-0.5 uppercase tracking-[0.12em] transition-colors hover:text-ink ${
+          activo ? "text-ink" : "text-muted"
+        }`}
+        title={title}
+      >
+        {label}
+        <span className="tabular-nums text-[10px]">{flecha || " ↕"}</span>
+      </button>
+    </th>
+  );
+}
 
 export function ClientesDirectorio({
   clientes,
@@ -70,7 +130,18 @@ export function ClientesDirectorio({
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [empresa, setEmpresa] = useState<EmpresaFiltro>("todas");
   const [carroFiltro, setCarroFiltro] = useState<CarroFiltro>("todos");
+  const [orden, setOrden] = useState<OrdenCol>("nombre");
+  const [asc, setAsc] = useState(true);
   const [alta, setAlta] = useState<PanelAlta>(null);
+
+  function clickCabecera(col: OrdenCol) {
+    if (orden === col) {
+      setAsc((v) => !v);
+      return;
+    }
+    setOrden(col);
+    setAsc(col !== "score");
+  }
 
   const contadores = useMemo(() => {
     let activos = 0;
@@ -114,9 +185,29 @@ export function ClientesDirectorio({
         .toLowerCase();
       return blob.includes(needle);
     });
-    if (filtro !== "por_terminar") return lista;
-    return [...lista].sort((a, b) => (a.plan?.faltan ?? 0) - (b.plan?.faltan ?? 0));
-  }, [clientes, q, filtro, empresa, carroFiltro]);
+    return [...lista].sort((a, b) => {
+      switch (orden) {
+        case "carro":
+          return cmpTexto(a.carros[0]?.etiqueta ?? "", b.carros[0]?.etiqueta ?? "", asc);
+        case "trato":
+          return cmpTexto(
+            a.genero ? etiquetaGenero(a.genero) : "",
+            b.genero ? etiquetaGenero(b.genero) : "",
+            asc,
+          );
+        case "cedula":
+          return cmpTexto(a.cedula ?? "", b.cedula ?? "", asc);
+        case "whatsapp":
+          return cmpTexto(a.whatsapp ?? "", b.whatsapp ?? "", asc);
+        case "cuotas":
+          return cmpNum(a.plan?.faltan ?? null, b.plan?.faltan ?? null, asc);
+        case "score":
+          return cmpNum(a.score_financiero, b.score_financiero, asc);
+        default:
+          return cmpTexto(a.nombre, b.nombre, asc);
+      }
+    });
+  }, [clientes, q, filtro, empresa, carroFiltro, orden, asc]);
 
   return (
     <PageShell>
@@ -237,7 +328,14 @@ export function ClientesDirectorio({
                 { id: "inactivos", label: "Inactivos", count: contadores.inactivos },
               ],
               active: filtro,
-              onChip: (id) => setFiltro(id as Filtro),
+              onChip: (id) => {
+                const siguiente = id as Filtro;
+                setFiltro(siguiente);
+                if (siguiente === "por_terminar") {
+                  setOrden("cuotas");
+                  setAsc(true);
+                }
+              },
             },
             {
               chips: [
@@ -302,14 +400,14 @@ export function ClientesDirectorio({
           <div className="overflow-x-auto rounded-xl ring-1 ring-line">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line bg-surface text-left text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
-                  <th className="px-5 py-3">Nombre</th>
-                  <th className="px-5 py-3">Carro</th>
-                  <th className="px-5 py-3">Trato</th>
-                  <th className="px-5 py-3">Cédula</th>
-                  <th className="px-5 py-3">WhatsApp</th>
-                  <th className="px-5 py-3">Cuotas del plan</th>
-                  <th className="px-5 py-3">Score</th>
+                <tr className="border-b border-line bg-surface text-left text-[11px] font-medium text-muted">
+                  <Cabecera col="nombre" label="Nombre" orden={orden} asc={asc} onClick={clickCabecera} />
+                  <Cabecera col="carro" label="Carro" orden={orden} asc={asc} onClick={clickCabecera} />
+                  <Cabecera col="trato" label="Trato" orden={orden} asc={asc} onClick={clickCabecera} />
+                  <Cabecera col="cedula" label="Cédula" orden={orden} asc={asc} onClick={clickCabecera} />
+                  <Cabecera col="whatsapp" label="WhatsApp" orden={orden} asc={asc} onClick={clickCabecera} />
+                  <Cabecera col="cuotas" label="Cuotas del plan" orden={orden} asc={asc} onClick={clickCabecera} />
+                  <Cabecera col="score" label="Score" orden={orden} asc={asc} onClick={clickCabecera} />
                   <th className="px-5 py-3" />
                 </tr>
               </thead>
