@@ -1,15 +1,7 @@
 // Lee la respuesta del cliente al aviso de taller y, si confirma, deja la cita en la agenda.
 
-import { diaSemana, fechaConDia, hoyPanama, sumarDias } from "@/lib/cartera/fecha";
-import { esFeriadoNacional, feriadoNacional } from "@/lib/comercial/feriados";
-import { normalizarTelefono } from "@/lib/cartera/telefono";
-import { createServerSupabase } from "@/lib/supabase/server";
-import { crearCitaTaller, etiquetaTipoCita, type TipoCitaTaller } from "./agenda";
-import { etiquetaSedeTaller } from "./sede-entrega";
-import { guardarMensajeMantenimiento } from "./chats";
-import { phoneIdMantenimiento } from "./whatsapp";
-import { idMensajeEnviado } from "@/lib/comercial/entrega";
-import { sendText } from "@/lib/whatsapp/client";
+import { diaSemana, hoyPanama, sumarDias } from "@/lib/cartera/fecha";
+import { esFeriadoNacional } from "@/lib/comercial/feriados";
 
 const MESES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -143,130 +135,8 @@ export function leerConfirmacion(texto: string, hoy: string, fechaPropuesta: str
   return { tipo: "no_clara" };
 }
 
-function pareceDeCita(texto: string): boolean {
-  return /cita|hora|d[ií]a|fecha|venir|puedo|mañana|manana|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|confir/i.test(texto);
-}
-
-type Propuesta = {
-  id: string;
-  vehiculo_id: string;
-  cliente_id: string | null;
-  wa_numero: string;
-  tipo: TipoCitaTaller;
-  fecha: string;
-  hora_texto: string | null;
-  sucursal: string | null;
-  trabajo: string | null;
-  monto_cliente: number | null;
-};
-
-async function responder(wa: string, texto: string) {
-  const phoneId = phoneIdMantenimiento();
-  if (!phoneId) return;
-  let enviado: unknown;
-  try {
-    enviado = await sendText(wa, texto, phoneId);
-  } catch (e) {
-    console.error("[cita-taller] respuesta", e instanceof Error ? e.message : e);
-    return;
-  }
-  await guardarMensajeMantenimiento({
-    waNumero: wa,
-    texto,
-    direccion: "out",
-    waMessageId: idMensajeEnviado(enviado),
-  });
-}
-
-/** Si el mensaje confirma, mueve o rechaza una propuesta abierta, actualiza la agenda. */
+/** El WhatsApp de taller entra por el agente: ficha, decisión y luego la frase. */
 export async function atenderRespuestaCita(input: { waNumero: string; texto: string }): Promise<void> {
-  const wa = normalizarTelefono(input.waNumero);
-  const texto = input.texto.trim();
-  if (!wa || !texto || texto.startsWith("[")) return;
-
-  const sb = createServerSupabase();
-  const { data, error } = await sb
-    .from("propuestas_cita_taller")
-    .select("id, vehiculo_id, cliente_id, wa_numero, tipo, fecha, hora_texto, sucursal, trabajo, monto_cliente")
-    .eq("wa_numero", wa)
-    .eq("estado", "enviada")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) {
-    if (!/propuestas_cita_taller|schema cache/i.test(error.message)) {
-      console.error("[cita-taller] propuesta", error.message);
-    }
-    return;
-  }
-  if (!data) return;
-  const prop = data as Propuesta;
-  const fechaProp = String(prop.fecha).slice(0, 10);
-  const lectura = leerConfirmacion(texto, hoyPanama(), fechaProp);
-  if (lectura.tipo === "no_clara") {
-    if (!pareceDeCita(texto)) return;
-    const cuando = fechaConDia(fechaProp);
-    const hora = prop.hora_texto ? ` a las ${prop.hora_texto}` : "";
-    await responder(wa, `¿Me confirma si puede venir el ${cuando}${hora}? Si prefiere otro día, escríbalo.`);
-    return;
-  }
-
-  if (lectura.tipo === "rechaza") {
-    await sb
-      .from("propuestas_cita_taller")
-      .update({ estado: "rechazada", updated_at: new Date().toISOString() })
-      .eq("id", prop.id);
-    await responder(wa, "Entendido. No dejamos la cita. Cuando pueda, nos escribe y la coordinamos.");
-    return;
-  }
-
-  const pedida = lectura.tipo === "mueve" ? lectura.fecha : fechaProp;
-  const festivo = feriadoNacional(pedida);
-  const fecha = fechaAbiertaTaller(pedida);
-  const hora = lectura.tipo === "mueve" && lectura.hora ? lectura.hora : prop.hora_texto;
-  const { data: ya } = await sb
-    .from("citas_taller")
-    .select("id")
-    .eq("vehiculo_id", prop.vehiculo_id)
-    .eq("tipo", prop.tipo)
-    .eq("fecha", fecha)
-    .in("estado", ["programada", "llego", "hecha"])
-    .limit(1)
-    .maybeSingle();
-  let citaId = (ya as { id: string } | null)?.id ?? null;
-  if (!citaId) {
-    const creada = await crearCitaTaller({
-      vehiculoId: prop.vehiculo_id,
-      clienteId: prop.cliente_id,
-      tipo: prop.tipo,
-      fecha,
-      horaTexto: hora,
-      sucursal: prop.sucursal === "juan_diaz" || prop.sucursal === "chorrera" ? prop.sucursal : null,
-      trabajo: prop.trabajo,
-      montoCliente: prop.monto_cliente,
-      comentario: "Confirmada por WhatsApp.",
-    });
-    if (!creada.ok) {
-      console.error("[cita-taller] crear", creada.msg);
-      await responder(wa, "Recibí su mensaje. Néstor le confirma la cita en un momento.");
-      return;
-    }
-    citaId = creada.id;
-  }
-
-  await sb
-    .from("propuestas_cita_taller")
-    .update({ estado: "confirmada", cita_id: citaId, fecha, hora_texto: hora, updated_at: new Date().toISOString() })
-    .eq("id", prop.id);
-
-  const sede = etiquetaSedeTaller(prop.sucursal);
-  const cuando = fechaConDia(fecha);
-  const aLas = hora ? ` a las ${hora}` : "";
-  const aviso = festivo
-    ? `El ${fechaConDia(pedida)} es ${festivo} y el taller no abre. `
-    : "";
-  await responder(
-    wa,
-    `${aviso}Listo. Quedó agendada su ${etiquetaTipoCita(prop.tipo).toLowerCase()} para el ${cuando}${aLas}, en ${sede}.`,
-  );
+  const { atenderMensajeTaller } = await import("./agente-taller/atender");
+  await atenderMensajeTaller(input);
 }

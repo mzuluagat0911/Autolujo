@@ -25,6 +25,11 @@ export const MODELO_COMERCIAL_FALLBACK =
 // investigar un carro, y Flash se queda corto.
 export const MODELO_ASISTENTE =
   process.env.AI_MODEL_ASISTENTE ?? "anthropic/claude-sonnet-5.5";
+// TALLER = WhatsApp de mantenimiento (+507 6623-6501). Haiku redacta corto
+// y respeta la ficha. Flash entra solo si Haiku no arma la frase.
+export const MODELO_TALLER = process.env.AI_MODEL_TALLER ?? "anthropic/claude-haiku-4.5";
+export const MODELO_TALLER_FALLBACK =
+  process.env.AI_MODEL_TALLER_FALLBACK ?? "google/gemini-2.5-flash";
 
 /** Modelo para leer comprobantes (visión) — barato por defecto. */
 export function modeloVision() {
@@ -54,4 +59,14 @@ export function modeloComercialFallback() {
 /** Modelo del asistente interno del equipo. Perilla aparte vía AI_MODEL_ASISTENTE. */
 export function modeloAsistente() {
   return openrouter(MODELO_ASISTENTE);
+}
+
+/** Modelo del WhatsApp de taller. Perilla aparte vía AI_MODEL_TALLER. */
+export function modeloTaller() {
+  return openrouter(MODELO_TALLER);
+}
+
+/** Si Haiku no redacta, habla Flash. No toca cobranza ni al asistente. */
+export function modeloTallerFallback() {
+  return openrouter(MODELO_TALLER_FALLBACK);
 }
