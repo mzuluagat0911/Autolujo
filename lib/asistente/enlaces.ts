@@ -21,7 +21,7 @@ export const PANTALLAS_ASISTENTE: { href: string; label: string }[] = [
   { href: "/operaciones/agenda", label: "Agenda" },
   { href: "/operaciones/conversaciones", label: "Conversaciones del taller" },
   { href: "/operaciones/hoja-vida", label: "Hoja de vida" },
-  { href: "/operaciones/alistamiento", label: "Revisión y alistamiento" },
+  { href: "/operaciones/alistamiento", label: "Movimiento diario de vehículos" },
   { href: "/operaciones/mantenimiento", label: "Mantenimiento" },
   { href: "/operaciones/chapisteria", label: "Chapistería" },
   { href: "/operaciones/licencias", label: "Licencias" },

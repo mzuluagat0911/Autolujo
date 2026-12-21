@@ -1,10 +1,13 @@
-// Hoja de revisión y alistamiento. Se llena antes de un mantenimiento,
-// una revisión o una entrega. Cada punto va en OK o con la novedad escrita.
+// Movimiento diario de vehículos. Antes se llamaba revisión y alistamiento.
+// Un ingreso puede traer varias novedades: revisión, mantenimiento, entrega,
+// mecánica u otros. Cada punto del formato va en OK o con la novedad escrita.
 
 export const CONCEPTOS_ALISTAMIENTO = [
   { id: "revision", label: "Revisión" },
   { id: "mantenimiento", label: "Mantenimiento" },
   { id: "entrega", label: "Entrega" },
+  { id: "mecanica", label: "Mecánica" },
+  { id: "otros", label: "Otros" },
 ] as const;
 
 export type ConceptoAlistamiento = (typeof CONCEPTOS_ALISTAMIENTO)[number]["id"];
@@ -67,12 +70,16 @@ export type Alistamiento = {
   v: 1;
   intentoId?: string;
   concepto: ConceptoAlistamiento;
+  /** Todas las novedades de ese ingreso. Los formatos viejos traen solo `concepto`. */
+  conceptos?: ConceptoAlistamiento[];
   conductor: string;
   encargado: string;
   transmision: "manual" | "automatico";
   aseo: number;
   multaAseo: boolean;
   observacion: string;
+  diagnostico?: string;
+  detalleOtros?: string;
   items: ItemAlistamiento[];
   fotos: FotoAlistamiento[];
 };
@@ -81,22 +88,66 @@ export function etiquetaConcepto(id: string): string {
   return CONCEPTOS_ALISTAMIENTO.find((c) => c.id === id)?.label ?? id;
 }
 
+export function conceptoValido(v: string): v is ConceptoAlistamiento {
+  return CONCEPTOS_ALISTAMIENTO.some((c) => c.id === v);
+}
+
+export function leerConceptos(raw: unknown, fallback?: string | null): ConceptoAlistamiento[] {
+  const lista = Array.isArray(raw) ? raw : [];
+  const out: ConceptoAlistamiento[] = [];
+  for (const item of lista) {
+    const id = String(item ?? "").trim();
+    if (!conceptoValido(id) || out.includes(id)) continue;
+    out.push(id);
+  }
+  if (out.length === 0 && fallback && conceptoValido(fallback)) out.push(fallback);
+  return out;
+}
+
+export function conceptosDe(a: Pick<Alistamiento, "concepto" | "conceptos">): ConceptoAlistamiento[] {
+  return leerConceptos(a.conceptos, a.concepto);
+}
+
+export function etiquetasConceptos(a: Pick<Alistamiento, "concepto" | "conceptos">): string {
+  return conceptosDe(a).map(etiquetaConcepto).join(" · ");
+}
+
+export function pideChecklist(conceptos: readonly ConceptoAlistamiento[]): boolean {
+  return conceptos.some((c) => c === "revision" || c === "mantenimiento" || c === "entrega");
+}
+
 export function parseAlistamiento(detalle: string | null): Alistamiento | null {
   if (!detalle) return null;
   try {
     const raw = JSON.parse(detalle) as Alistamiento;
     if (raw?.v !== 1 || !raw.concepto || !Array.isArray(raw.items)) return null;
-    return raw;
+    const conceptos = leerConceptos(raw.conceptos, raw.concepto);
+    if (conceptos.length === 0) return null;
+    return { ...raw, concepto: conceptos[0]!, conceptos };
   } catch {
     return null;
   }
 }
 
+export function novedadesDe(a: Alistamiento): string[] {
+  const deLista = a.items
+    .filter((i) => !i.ok)
+    .map((i) => {
+      const label = ITEMS_ALISTAMIENTO.find((x) => x.id === i.id)?.label ?? i.id;
+      return `${label}: ${i.nota || "novedad"}`;
+    });
+  const extra = [
+    a.diagnostico?.trim() ? `Mecánica: ${a.diagnostico.trim()}` : "",
+    a.detalleOtros?.trim() ? `Otros: ${a.detalleOtros.trim()}` : "",
+  ].filter(Boolean);
+  return [...deLista, ...extra];
+}
+
 /** Una línea para el panel. El id interno y las rutas de las fotos no salen. */
 export function resumenAlistamiento(a: Alistamiento): string {
-  const novedades = a.items.filter((i) => !i.ok);
+  const novedades = novedadesDe(a);
   const bits = [
-    etiquetaConcepto(a.concepto),
+    etiquetasConceptos(a),
     a.conductor.trim(),
     a.encargado.trim() ? `Encargado ${a.encargado.trim()}` : "",
     novedades.length === 0
@@ -108,14 +159,9 @@ export function resumenAlistamiento(a: Alistamiento): string {
 
 /** Texto para la hoja de vida. Las fotos se ven en el formato, no como rutas. */
 export function textoAlistamiento(a: Alistamiento): string {
-  const novedades = a.items
-    .filter((i) => !i.ok)
-    .map((i) => {
-      const label = ITEMS_ALISTAMIENTO.find((x) => x.id === i.id)?.label ?? i.id;
-      return `${label}: ${i.nota || "novedad"}`;
-    });
+  const novedades = novedadesDe(a);
   const lineas = [
-    `${etiquetaConcepto(a.concepto)}. Transmisión ${a.transmision === "manual" ? "manual" : "automática"}.`,
+    `${etiquetasConceptos(a)}. Transmisión ${a.transmision === "manual" ? "manual" : "automática"}.`,
     a.conductor ? `Conductor: ${a.conductor}` : "",
     a.encargado ? `Encargado: ${a.encargado}` : "",
     `Aseo ${a.aseo}/10${a.multaAseo ? ". Multa de $10 por aseo." : ""}`,
@@ -123,4 +169,8 @@ export function textoAlistamiento(a: Alistamiento): string {
     a.observacion ? a.observacion : "",
   ];
   return lineas.filter(Boolean).join("\n");
+}
+
+export function tituloMovimiento(a: Alistamiento): string {
+  return `Movimiento diario · ${etiquetasConceptos(a)}`;
 }

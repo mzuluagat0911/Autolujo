@@ -6,7 +6,11 @@ import { hoyPanama } from "@/lib/cartera/fecha";
 import {
   FOTOS_ALISTAMIENTO,
   ITEMS_ALISTAMIENTO,
+  conceptoValido,
+  leerConceptos,
+  pideChecklist,
   type Alistamiento,
+  type ConceptoAlistamiento,
   type FotoAlistamiento,
 } from "@/lib/operaciones/alistamiento-formato";
 import {
@@ -14,7 +18,6 @@ import {
   alistamientoDe,
   borrarAlistamiento,
   buscarAlistamientoDuplicado,
-  conceptoValido,
   eliminarAlistamientoConMotivo,
   guardarAlistamiento,
   ponerFotosAlistamiento,
@@ -30,6 +33,13 @@ async function exigirOperaciones() {
 
 function pathValido(p: string): boolean {
   return p.startsWith("alistamiento/") && !p.includes("..");
+}
+
+function conceptosDeForm(formData: FormData): ConceptoAlistamiento[] {
+  const marcados = leerConceptos(formData.getAll("conceptos").map((x) => String(x)));
+  if (marcados.length) return marcados;
+  const uno = String(formData.get("concepto") ?? "").trim();
+  return conceptoValido(uno) ? [uno] : [];
 }
 
 export async function subirFotoAlistamientoAction(formData: FormData) {
@@ -69,7 +79,8 @@ export async function guardarAlistamientoAction(formData: FormData) {
 
   const intentoId = String(formData.get("intento_id") ?? "").trim().slice(0, 64);
   const vehiculoId = String(formData.get("vehiculo_id") ?? "").trim();
-  const concepto = String(formData.get("concepto") ?? "").trim();
+  const conceptos = conceptosDeForm(formData);
+  const concepto = conceptos[0];
   const conductor = String(formData.get("conductor") ?? "").trim();
   const encargado = String(formData.get("encargado") ?? "").trim();
   const transmision = String(formData.get("transmision") ?? "").trim();
@@ -77,10 +88,18 @@ export async function guardarAlistamientoAction(formData: FormData) {
   const kmRaw = String(formData.get("km") ?? "").trim().replace(",", ".");
   const aseo = Number(String(formData.get("aseo") ?? "").trim());
   const observacion = String(formData.get("observacion") ?? "").trim();
+  const diagnostico = String(formData.get("diagnostico") ?? "").trim();
+  const detalleOtros = String(formData.get("detalle_otros") ?? "").trim();
 
   if (!vehiculoId) return { ok: false as const, msg: "Elegí el carro." };
-  if (!conceptoValido(concepto)) return { ok: false as const, msg: "Elegí si es revisión, mantenimiento o entrega." };
-  if (encargado.length < 2) return { ok: false as const, msg: "Falta quién hace la revisión." };
+  if (!concepto) return { ok: false as const, msg: "Marcá al menos un concepto." };
+  if (conceptos.includes("mecanica") && diagnostico.length < 2) {
+    return { ok: false as const, msg: "En Mecánica escribí la novedad, el diagnóstico o la reparación." };
+  }
+  if (conceptos.includes("otros") && detalleOtros.length < 2) {
+    return { ok: false as const, msg: "En Otros escribí qué se le hizo al carro." };
+  }
+  if (encargado.length < 2) return { ok: false as const, msg: "Falta quién registra el movimiento." };
   if (transmision !== "manual" && transmision !== "automatico") {
     return { ok: false as const, msg: "Marcá si la transmisión es manual o automática." };
   }
@@ -92,7 +111,9 @@ export async function guardarAlistamientoAction(formData: FormData) {
     return { ok: false as const, msg: "El kilometraje no es válido." };
   }
 
+  const conChecklist = pideChecklist(conceptos);
   const items = ITEMS_ALISTAMIENTO.map((item) => {
+    if (!conChecklist) return { id: item.id, ok: true, nota: "" };
     const ok = formData.get(`ok_${item.id}`) === "on";
     const nota = String(formData.get(`nota_${item.id}`) ?? "").trim();
     return { id: item.id, ok, nota };
@@ -173,12 +194,15 @@ export async function guardarAlistamientoAction(formData: FormData) {
     v: 1,
     ...(intentoId ? { intentoId } : {}),
     concepto,
+    conceptos,
     conductor,
     encargado,
     transmision,
     aseo: Math.round(aseo),
     multaAseo: formData.get("multa_aseo") === "on",
     observacion,
+    ...(diagnostico ? { diagnostico } : {}),
+    ...(detalleOtros ? { detalleOtros } : {}),
     items,
     fotos: pendientesPorSubir.length === 0 ? fotosYaListas : [],
   };
@@ -239,7 +263,7 @@ export async function eliminarAlistamientoAction(input: {
 
   const id = String(input.id ?? "").trim();
   const motivo = String(input.motivo ?? "").trim();
-  if (!id) return { ok: false as const, msg: "Falta el identificador del formato." };
+  if (!id) return { ok: false as const, msg: "Falta el identificador del movimiento." };
   if (motivo.length < 5) {
     return { ok: false as const, msg: "Escribí el motivo de la eliminación (mínimo 5 caracteres)." };
   }
@@ -265,12 +289,13 @@ export async function actualizarAlistamientoAction(formData: FormData) {
   if (!gate.ok) return { ok: false as const, msg: gate.msg };
 
   const id = String(formData.get("id") ?? "").trim();
-  if (!id) return { ok: false as const, msg: "Falta el identificador del formato." };
+  if (!id) return { ok: false as const, msg: "Falta el identificador del movimiento." };
   const existente = await alistamientoDe(id);
-  if (!existente) return { ok: false as const, msg: "Ese alistamiento ya no existe." };
+  if (!existente) return { ok: false as const, msg: "Ese movimiento ya no existe." };
 
   const vehiculoId = String(formData.get("vehiculo_id") ?? "").trim();
-  const concepto = String(formData.get("concepto") ?? "").trim();
+  const conceptos = conceptosDeForm(formData);
+  const concepto = conceptos[0];
   const conductor = String(formData.get("conductor") ?? "").trim();
   const encargado = String(formData.get("encargado") ?? "").trim();
   const transmision = String(formData.get("transmision") ?? "").trim();
@@ -278,10 +303,18 @@ export async function actualizarAlistamientoAction(formData: FormData) {
   const kmRaw = String(formData.get("km") ?? "").trim().replace(",", ".");
   const aseo = Number(String(formData.get("aseo") ?? "").trim());
   const observacion = String(formData.get("observacion") ?? "").trim();
+  const diagnostico = String(formData.get("diagnostico") ?? "").trim();
+  const detalleOtros = String(formData.get("detalle_otros") ?? "").trim();
 
   if (!vehiculoId) return { ok: false as const, msg: "Elegí el carro." };
-  if (!conceptoValido(concepto)) return { ok: false as const, msg: "Elegí si es revisión, mantenimiento o entrega." };
-  if (encargado.length < 2) return { ok: false as const, msg: "Falta quién hace la revisión." };
+  if (!concepto) return { ok: false as const, msg: "Marcá al menos un concepto." };
+  if (conceptos.includes("mecanica") && diagnostico.length < 2) {
+    return { ok: false as const, msg: "En Mecánica escribí la novedad, el diagnóstico o la reparación." };
+  }
+  if (conceptos.includes("otros") && detalleOtros.length < 2) {
+    return { ok: false as const, msg: "En Otros escribí qué se le hizo al carro." };
+  }
+  if (encargado.length < 2) return { ok: false as const, msg: "Falta quién registra el movimiento." };
   if (transmision !== "manual" && transmision !== "automatico") {
     return { ok: false as const, msg: "Marcá si la transmisión es manual o automática." };
   }
@@ -293,7 +326,9 @@ export async function actualizarAlistamientoAction(formData: FormData) {
     return { ok: false as const, msg: "El kilometraje no es válido." };
   }
 
+  const conChecklist = pideChecklist(conceptos);
   const items = ITEMS_ALISTAMIENTO.map((item) => {
+    if (!conChecklist) return { id: item.id, ok: true, nota: "" };
     const ok = formData.get(`ok_${item.id}`) === "on";
     const nota = String(formData.get(`nota_${item.id}`) ?? "").trim();
     return { id: item.id, ok, nota };
@@ -340,12 +375,15 @@ export async function actualizarAlistamientoAction(formData: FormData) {
     v: 1,
     ...(existente.ficha.intentoId ? { intentoId: existente.ficha.intentoId } : {}),
     concepto,
+    conceptos,
     conductor,
     encargado,
     transmision,
     aseo: Math.round(aseo),
     multaAseo: formData.get("multa_aseo") === "on",
     observacion,
+    ...(diagnostico ? { diagnostico } : {}),
+    ...(detalleOtros ? { detalleOtros } : {}),
     items,
     fotos,
   };

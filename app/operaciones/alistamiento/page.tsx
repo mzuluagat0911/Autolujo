@@ -85,21 +85,21 @@ export default async function AlistamientoPage({
     <PageShell>
       <PageHeader
         eyebrow="Operaciones"
-        title="Revisión y alistamiento"
-        subtitle="El formato de antes del mantenimiento. Queda en la hoja de vida del carro, con las fotos."
+        title="Movimiento diario de vehículos"
+        subtitle="Novedades y actividades de los carros que entran. Cada registro queda en la hoja de vida."
         action={
           <Link
             href="/operaciones/alistamiento/nuevo"
             className="rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black"
           >
-            Nuevo formato
+            Nuevo movimiento
           </Link>
         }
       />
 
       <div className="mt-8 space-y-4 rounded-xl bg-surface p-4 ring-1 ring-line">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Tipo</span>
+          <span className="mr-1 text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Concepto</span>
           <Link href={enlace(base, { concepto: undefined })} className={chipClase(!concepto)}>
             Todos
           </Link>
