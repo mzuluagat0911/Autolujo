@@ -746,6 +746,49 @@ assert.equal(
   "2026-12-19",
 );
 assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-21",
+    textosCliente: ["De chorrera", "Hoy"],
+    textosTodos: [
+      "Letra desde $25 diarios en el Hyundai Grand i10 2020, de lunes a sábado.",
+      "Hoy",
+    ],
+    hoy: "2026-12-21",
+  }),
+  "2026-12-21",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-26",
+    textosCliente: ["Hoy", "Hoy no se podría", "Y en la tarde ?"],
+    textosTodos: [
+      "de lunes a sábado",
+      "Hoy",
+      "Listo, Josè Hervey. Queda el sábado 26 de diciembre a las 09:00 en La Chorrera.",
+      "Y en la tarde ?",
+    ],
+    hoy: "2026-12-21",
+  }),
+  "2026-12-21",
+);
+assert.equal(
+  pedidoDesdeChat({
+    hoy: "2026-12-21",
+    nombre: "Jose Hervey",
+    lugar: "La Chorrera",
+    historial: [
+      { direccion: "in", texto: "De chorrera" },
+      {
+        direccion: "out",
+        texto: "Letra desde $25 diarios en el Hyundai Grand i10 2020, de lunes a sábado.",
+      },
+      { direccion: "in", texto: "Hoy" },
+      { direccion: "out", texto: "¿A qué hora? 09:00" },
+    ],
+  })?.fecha,
+  "2026-12-21",
+);
+assert.equal(
   corregirFechaEnTexto("La cita queda el domingo 22 de diciembre a las 9:00 a.m. en Juan Díaz.", "2026-12-18", [
     "sería para el domingo la cita",
   ]),
@@ -766,5 +809,7 @@ assert.equal(
   "2026-12-19",
 );
 assert.equal(validarHorario("juan_diaz", "2026-12-19", "13:00")?.includes("12:00"), true);
+assert.equal(validarHorario("chorrera", "2026-12-21", "13:00"), null);
+assert.equal(validarHorario("chorrera", "2026-12-26", "13:00")?.includes("12:00"), true);
 
 console.log("CRM comercial: clasificación, citas, piloto y resultados OK");

@@ -172,10 +172,17 @@ const DIAS_NOMBRE: Record<string, number> = {
 
 const DIAS_TEXTO = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
+/** "de lunes a sábado" es el horario de la letra o de la sede, no el día de la cita. */
+function sinRangosDeHorario(texto: string): string {
+  return texto
+    .replace(/\b(?:de\s+)?lunes\s+a\s+sabados?\b/g, " ")
+    .replace(/\b(?:de\s+)?lunes\s+a\s+viernes\b/g, " ");
+}
+
 function diaDicho(textos: string[]): { dow: number; otro: boolean } | null {
   let ultimo: { dow: number; otro: boolean } | null = null;
   for (const texto of textos) {
-    const t = plano(texto);
+    const t = sinRangosDeHorario(plano(texto));
     if (/\botro domingo\b/.test(t)) {
       ultimo = { dow: 0, otro: true };
       continue;
@@ -229,6 +236,39 @@ function proximaFechaDeDia(hoy: string, dow: number, saltarPrimera: boolean): st
   return hoy;
 }
 
+type SenalDia =
+  | { tipo: "numero"; dia: number }
+  | { tipo: "dow"; dow: number; otro: boolean }
+  | { tipo: "hoy" }
+  | { tipo: "manana" };
+
+/** El último día que nombró ese mensaje. Un "sábado" viejo no pisa un "hoy" posterior. */
+function senalDiaDelTexto(texto: string): SenalDia | null {
+  const numero = numeroDiaDicho([texto]);
+  if (numero) return { tipo: "numero", dia: numero };
+  const dicho = diaDicho([texto]);
+  if (dicho) return { tipo: "dow", dow: dicho.dow, otro: dicho.otro };
+  const t = plano(texto);
+  if (/\bhoy\b/.test(t)) return { tipo: "hoy" };
+  if (/\bmanana\b/.test(t)) return { tipo: "manana" };
+  return null;
+}
+
+function ultimaSenalDia(textos: string[]): SenalDia | null {
+  for (let i = textos.length - 1; i >= 0; i--) {
+    const senal = senalDiaDelTexto(textos[i]);
+    if (senal) return senal;
+  }
+  return null;
+}
+
+function fechaDeSenal(senal: SenalDia, hoy: string): string | null {
+  if (senal.tipo === "hoy") return hoy;
+  if (senal.tipo === "manana") return sumarDias(hoy, 1);
+  if (senal.tipo === "numero") return fechaConNumero(hoy, senal.dia);
+  return proximaFechaDeDia(hoy, senal.dow, senal.otro);
+}
+
 /** Si el día de la semana y el número no coinciden, vale lo que dijo el cliente. */
 export function fechaCitaCoherente(opts: {
   fecha: string | null;
@@ -236,20 +276,19 @@ export function fechaCitaCoherente(opts: {
   textosTodos: string[];
   hoy: string;
 }): string | null {
-  const numeroCliente = numeroDiaDicho(opts.textosCliente);
-  if (numeroCliente) {
-    const porNumero = fechaConNumero(opts.hoy, numeroCliente);
-    if (porNumero) return porNumero;
+  const delCliente = ultimaSenalDia(opts.textosCliente);
+  if (delCliente) {
+    const fecha = fechaDeSenal(delCliente, opts.hoy);
+    if (fecha) return fecha;
   }
-  const dicho = diaDicho(opts.textosCliente) ?? diaDicho(opts.textosTodos);
-  if (dicho) {
-    const esperada = proximaFechaDeDia(opts.hoy, dicho.dow, dicho.otro);
-    if (!opts.fecha || diaSemana(opts.fecha) !== dicho.dow) return esperada;
-    if (dicho.otro && opts.fecha !== esperada) return esperada;
+  // Si el cliente no nombró el día, vale el sábado que Lucía ya le confirmó.
+  // "de lunes a sábado" de la bienvenida no cuenta: es el horario, no la cita.
+  const deLucia = ultimaSenalDia(opts.textosTodos);
+  if (deLucia?.tipo === "dow") {
+    const esperada = proximaFechaDeDia(opts.hoy, deLucia.dow, deLucia.otro);
+    if (!opts.fecha || diaSemana(opts.fecha) !== deLucia.dow) return esperada;
+    if (deLucia.otro && opts.fecha !== esperada) return esperada;
   }
-  const cliente = opts.textosCliente.map(plano).join(" ");
-  if (/\bhoy\b/.test(cliente) && !dicho) return opts.hoy;
-  if (/\bmanana\b/.test(cliente) && !dicho) return sumarDias(opts.hoy, 1);
   if (opts.fecha && /^\d{4}-\d{2}-\d{2}$/.test(opts.fecha) && opts.fecha >= opts.hoy) return opts.fecha;
   return opts.fecha;
 }
