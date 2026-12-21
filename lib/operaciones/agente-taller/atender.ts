@@ -157,6 +157,30 @@ async function escribirCita(
   const previa = (ya as { id: string } | null)?.id ?? null;
   if (previa) return { ok: true, id: previa };
 
+  const { data: abierta } = await sb
+    .from("citas_taller")
+    .select("id, estado")
+    .eq("vehiculo_id", aviso.vehiculoId)
+    .eq("tipo", aviso.tipo)
+    .in("estado", ["programada", "llego"])
+    .order("fecha", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const abiertaId = (abierta as { id: string; estado: string } | null)?.id ?? null;
+  if (abiertaId) {
+    if ((abierta as { estado: string }).estado === "programada") {
+      await sb
+        .from("citas_taller")
+        .update({
+          fecha,
+          hora_texto: hora,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", abiertaId);
+    }
+    return { ok: true, id: abiertaId };
+  }
+
   const creada = await crearCitaTaller({
     vehiculoId: aviso.vehiculoId,
     clienteId: aviso.clienteId,
