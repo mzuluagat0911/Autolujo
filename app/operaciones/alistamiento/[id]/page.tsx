@@ -4,6 +4,7 @@ import { PageHeader, PageShell, StatusChip } from "@/components/kit";
 import {
   ITEMS_ALISTAMIENTO,
   etiquetasConceptos,
+  etiquetaTransmision,
   pideChecklist,
   textoAlistamiento,
 } from "@/lib/operaciones/alistamiento-formato";
@@ -57,11 +58,11 @@ export default async function AlistamientoDetallePage({
         </div>
         <div>
           <dt className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Encargado</dt>
-          <dd className="mt-1 text-sm">{a.encargado}</dd>
+          <dd className="mt-1 text-sm">{a.encargado || "—"}</dd>
         </div>
         <div>
           <dt className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Transmisión</dt>
-          <dd className="mt-1 text-sm">{a.transmision === "manual" ? "Manual" : "Automática"}</dd>
+          <dd className="mt-1 text-sm">{etiquetaTransmision(a.transmision) || "—"}</dd>
         </div>
         <div>
           <dt className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Aseo</dt>

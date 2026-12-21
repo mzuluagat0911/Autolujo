@@ -9,6 +9,7 @@ import {
   ITEMS_ALISTAMIENTO,
   conceptosDe,
   pideChecklist,
+  soloOtros,
   type Alistamiento,
   type ConceptoAlistamiento,
 } from "@/lib/operaciones/alistamiento-formato";
@@ -148,6 +149,7 @@ export function FormAlistamiento({
   const [guardando, setGuardando] = useState(false);
 
   const carro = useMemo(() => carros.find((c) => c.id === carroId) ?? null, [carros, carroId]);
+  const soloNota = soloOtros(conceptos);
   const grupos = useMemo(() => {
     const orden: string[] = [];
     for (const item of ITEMS_ALISTAMIENTO) {
@@ -528,11 +530,16 @@ export function FormAlistamiento({
               </label>
             ))}
           </div>
+          {soloNota && (
+            <p className="mt-2 text-xs text-muted">
+              Transmisión, conductor, encargado y kilometraje se pueden dejar vacíos.
+            </p>
+          )}
         </div>
         <Select
           label="Transmisión"
           name="transmision"
-          required
+          required={!soloNota}
           placeholder="Manual o automática"
           value={transmision}
           onChange={(e) => setTransmision(e.target.value)}
@@ -551,7 +558,7 @@ export function FormAlistamiento({
         <Field
           label="Encargado"
           name="encargado"
-          required
+          required={!soloNota}
           value={encargado}
           onChange={(e) => setEncargado(e.target.value)}
           placeholder="Quién registra el movimiento"
@@ -568,7 +575,7 @@ export function FormAlistamiento({
           label="Kilometraje"
           name="km"
           type="number"
-          required
+          required={!soloNota}
           min={0}
           value={km}
           onChange={(e) => setKm(e.target.value)}

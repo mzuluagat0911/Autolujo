@@ -74,7 +74,7 @@ export type Alistamiento = {
   conceptos?: ConceptoAlistamiento[];
   conductor: string;
   encargado: string;
-  transmision: "manual" | "automatico";
+  transmision: "manual" | "automatico" | "";
   aseo: number;
   multaAseo: boolean;
   observacion: string;
@@ -114,6 +114,17 @@ export function etiquetasConceptos(a: Pick<Alistamiento, "concepto" | "conceptos
 
 export function pideChecklist(conceptos: readonly ConceptoAlistamiento[]): boolean {
   return conceptos.some((c) => c === "revision" || c === "mantenimiento" || c === "entrega");
+}
+
+/** Un sticker o una nota suelta: no hay visita que exija transmisión, encargado ni km. */
+export function soloOtros(conceptos: readonly ConceptoAlistamiento[]): boolean {
+  return conceptos.length === 1 && conceptos[0] === "otros";
+}
+
+export function etiquetaTransmision(v: string): string {
+  if (v === "manual") return "Manual";
+  if (v === "automatico") return "Automática";
+  return "";
 }
 
 export function parseAlistamiento(detalle: string | null): Alistamiento | null {
@@ -161,7 +172,9 @@ export function resumenAlistamiento(a: Alistamiento): string {
 export function textoAlistamiento(a: Alistamiento): string {
   const novedades = novedadesDe(a);
   const lineas = [
-    `${etiquetasConceptos(a)}. Transmisión ${a.transmision === "manual" ? "manual" : "automática"}.`,
+    etiquetaTransmision(a.transmision)
+      ? `${etiquetasConceptos(a)}. Transmisión ${a.transmision === "manual" ? "manual" : "automática"}.`
+      : `${etiquetasConceptos(a)}.`,
     a.conductor ? `Conductor: ${a.conductor}` : "",
     a.encargado ? `Encargado: ${a.encargado}` : "",
     `Aseo ${a.aseo}/10${a.multaAseo ? ". Multa de $10 por aseo." : ""}`,
