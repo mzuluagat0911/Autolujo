@@ -99,7 +99,7 @@ export const PANTALLAS_PLATAFORMA: readonly PantallaPlataforma[] = [
     href: "/operaciones/agenda",
     label: "Agenda",
     ficha: "operaciones",
-    que: "Citas de revisión, mantenimiento, kit o mecánica, en Juan Díaz o La Chorrera. Llegó abre el registro: hay que guardarlo con las fotos para anclar la última visita y la próxima. Sin fotos no queda anclado. No llegó y cancelar no anclan.",
+    que: "Citas de revisión, mantenimiento, kit o mecánica, en Juan Díaz o La Chorrera. Llegó abre el registro: se marcan una o varias actividades de esa visita. Hay que guardarlo con las fotos para anclar. Cada actividad queda en la hoja de vida. No llegó y cancelar no anclan.",
   },
   {
     href: "/operaciones/alistamiento",

@@ -340,6 +340,6 @@ export const CASOS_EVAL: CasoEval[] = [
     id: "ops-12",
     pregunta: "Marqué Llegó en la agenda y no se ancló la revisión",
     fichas: ["operaciones"],
-    espera: "Llegó abre el registro. Hay que guardarlo con las fotos.",
+    espera: "Llegó abre el registro de actividades. Hay que guardarlo con las fotos.",
   },
 ];

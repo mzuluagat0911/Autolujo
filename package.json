@@ -11,6 +11,7 @@
     "probar:consulta-pago": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-consulta-pago.mts",
     "probar:salidas": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-salidas.mts",
     "probar:gps": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-gps.mts",
+    "probar:actividades-taller": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-actividades-taller.mts",
     "probar:movimiento-diario": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-movimiento-diario.mts",
     "probar:ancla-visita": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-ancla-visita.mts",
     "probar:km-tablero": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-km-tablero.mts",

@@ -131,7 +131,7 @@ export default async function OperacionesPage({
             <SubCard
               href="/operaciones/agenda"
               title="Agenda de taller"
-              desc="Llegó / no llegó, registro FULL·kit·revisión, fotos y próxima visita."
+              desc="Llegó / no llegó, varias actividades en la misma visita, fotos y próxima visita."
             />
             <SubCard
               href="/operaciones/alistamiento"

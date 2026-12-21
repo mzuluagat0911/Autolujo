@@ -14,6 +14,11 @@ import {
 } from "@/lib/operaciones/agenda";
 import type { SedeTaller } from "@/lib/operaciones/sede-entrega";
 import {
+  actividadesDeFormData,
+  visitaPideFotos,
+  visitaPideKm,
+} from "@/lib/operaciones/actividades-taller";
+import {
   completarRegistroTaller,
   FOTOS_MINIMAS,
   guardarRegistroTaller,
@@ -130,11 +135,16 @@ export async function cerrarCitaAction(formData: FormData) {
 
   const files = formData.getAll("fotos").filter((x): x is File => x instanceof File && x.size > 0);
   const stickerIdx = Number(String(formData.get("sticker_idx") ?? "-1"));
-  const esFull = c.tipo === "mantenimiento_6000";
-  if (esFull && num(formData, "km") == null) {
+  const actividades = actividadesDeFormData(formData);
+  if (actividades.length === 0) {
+    return { ok: false as const, msg: "Marcá al menos una actividad." };
+  }
+  const pideKm = visitaPideKm(actividades);
+  const pideFotos = visitaPideFotos(actividades);
+  if (pideKm && num(formData, "km") == null) {
     return { ok: false as const, msg: "Falta el kilometraje del tablero." };
   }
-  if (!esFull && files.length < FOTOS_MINIMAS) {
+  if (pideFotos && files.length < FOTOS_MINIMAS) {
     return { ok: false as const, msg: `Subí al menos ${FOTOS_MINIMAS} fotos.` };
   }
   if (files.some((f) => f.size > 4_000_000)) {
@@ -155,7 +165,7 @@ export async function cerrarCitaAction(formData: FormData) {
       );
       fotoPaths = await subirFotosRegistro(tempKey, buffers);
     } catch (e) {
-      if (!esFull) {
+      if (pideFotos) {
         const m = e instanceof Error ? e.message : "";
         return {
           ok: false as const,
@@ -177,6 +187,7 @@ export async function cerrarCitaAction(formData: FormData) {
     vehiculoId: c.vehiculo_id,
     clienteId: c.cliente_id,
     tipo: c.tipo,
+    actividades,
     fecha: String(c.fecha).slice(0, 10),
     sucursal: c.sucursal,
     km: num(formData, "km"),

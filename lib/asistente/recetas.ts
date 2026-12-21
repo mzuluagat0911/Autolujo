@@ -270,7 +270,7 @@ export async function citasDeCarro(carro: string) {
   if (ec) return { error: "No pude leer la agenda." };
   return {
     oficial: true,
-    nota: "Citas de la agenda. Llegó abre el registro; sin fotos la revisión no queda anclada.",
+    nota: "Citas de la agenda. Llegó abre el registro de actividades; sin fotos la revisión no queda anclada.",
     carro: hallados.contratos[0]?.etiqueta ?? carro,
     citas: data ?? [],
   };
