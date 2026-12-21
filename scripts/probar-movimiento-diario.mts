@@ -63,6 +63,11 @@ ok("etiquetas de las dos novedades", etiquetasConceptos(ficha) === "Otros · Mec
 ok("las dos novedades quedan en el texto", novedadesDe(ficha).length === 2);
 ok("mecánica y otros no piden el checklist", !pideChecklist(["otros", "mecanica"]));
 ok("revisión sí pide el checklist", pideChecklist(["revision", "mecanica"]));
+ok(
+  "revisión y mantenimiento del mismo ingreso se leen juntos",
+  conceptosDe({ concepto: "revision", conceptos: ["revision", "mantenimiento"] }).join(",") ===
+    "revision,mantenimiento",
+);
 ok("título de hoja de vida", tituloMovimiento(ficha) === "Movimiento diario · Otros · Mecánica");
 ok("resumen nombra las dos", resumenAlistamiento(ficha).includes("Otros · Mecánica"));
 ok(

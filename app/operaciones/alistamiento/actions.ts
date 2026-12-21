@@ -247,6 +247,9 @@ export async function guardarAlistamientoAction(formData: FormData) {
   revalidatePath(`/operaciones/alistamiento/${guardado.id}`);
   revalidatePath("/operaciones/hoja-vida");
   revalidatePath(`/operaciones/hoja-vida/${vehiculoId}`);
+  revalidatePath("/operaciones/agenda");
+  revalidatePath("/operaciones/mantenimiento");
+  revalidatePath("/operaciones");
   return { ok: true as const, id: guardado.id, duplicado: false as const };
 }
 
@@ -398,6 +401,9 @@ export async function actualizarAlistamientoAction(formData: FormData) {
   revalidatePath(`/operaciones/alistamiento/${id}`);
   revalidatePath("/operaciones/hoja-vida");
   revalidatePath(`/operaciones/hoja-vida/${existente.vehiculoId}`);
+  revalidatePath("/operaciones/agenda");
+  revalidatePath("/operaciones/mantenimiento");
+  revalidatePath("/operaciones");
   if (vehiculoId !== existente.vehiculoId) {
     revalidatePath(`/operaciones/hoja-vida/${vehiculoId}`);
   }

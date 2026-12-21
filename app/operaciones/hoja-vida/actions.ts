@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { TIPOS_EVENTO, type TipoEventoHv, type EventoHv } from "@/lib/operaciones/hoja-vida";
+import { anclarVisitaCarro } from "@/lib/operaciones/ancla-visita";
 
 export type AccionResultado = { ok: boolean; error?: string };
 
@@ -68,23 +69,26 @@ function revalidar(vehiculoId: string) {
   revalidatePath("/operaciones/hoja-vida");
   revalidatePath(`/operaciones/hoja-vida/${vehiculoId}`);
   revalidatePath("/operaciones");
+  revalidatePath("/operaciones/agenda");
+  revalidatePath("/operaciones/mantenimiento");
   revalidatePath("/cartera/vehiculos");
 }
 
-/** Si el evento es mantenimiento, actualiza el ancla del carro. */
+/** Revisión o mantenimiento en la hoja de vida actualizan el carro y cierran la cita abierta. */
 async function syncAnclaMantenimiento(
   vehiculoId: string,
   tipo: TipoEventoHv,
   fecha: string,
   km: number | null,
 ) {
-  if (tipo !== "mantenimiento") return;
-  const sb = createServerSupabase();
-  const patch: Record<string, string | number | null> = {
-    fecha_ultimo_mantenimiento: fecha,
-  };
-  if (km != null) patch.km_ultimo_mantenimiento = Math.round(km);
-  await sb.from("vehiculos").update(patch).eq("id", vehiculoId);
+  if (tipo !== "mantenimiento" && tipo !== "revision") return;
+  await anclarVisitaCarro({
+    vehiculoId,
+    fecha,
+    km,
+    revision: tipo === "revision",
+    mantenimiento: tipo === "mantenimiento",
+  });
 }
 
 export async function crearEvento(fd: FormData): Promise<AccionResultado> {
