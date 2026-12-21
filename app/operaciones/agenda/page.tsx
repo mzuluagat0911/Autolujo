@@ -29,7 +29,7 @@ export default async function AgendaTallerPage() {
       <PageHeader
         eyebrow="Operaciones"
         title="Agenda de taller"
-        subtitle="Confirmá llegada, registrá el FULL/kit/revisión con fotos y anclá la próxima. La sede sale de la entrega del contrato."
+        subtitle="Confirmá llegada y registrá todas las actividades de esa visita. Quedan en la hoja de vida y anclan revisión, mantenimiento y kit."
         action={
           <Link
             href="/operaciones/conversaciones"

@@ -5,6 +5,16 @@ import { hoyPanama, sumarDias } from "@/lib/cartera/fecha";
 import { DIAS_REVISION_MENSUAL } from "./alertas";
 import { etiquetaSedeTaller, type SedeTaller } from "./sede-entrega";
 import type { TipoCitaTaller } from "./agenda";
+import {
+  actividadDeTipoCita,
+  etiquetasActividades,
+  leerActividades,
+  tipoRegistroDeVisita,
+  visitaPideFotos,
+  visitaPideKit,
+  visitaPideKm,
+  type ActividadTaller,
+} from "./actividades-taller";
 import { extensionFoto, tipoFoto } from "./foto-archivo";
 
 export const ITEMS_FULL = [
@@ -37,7 +47,9 @@ export type InputRegistroTaller = {
   citaId?: string | null;
   vehiculoId: string;
   clienteId?: string | null;
-  tipo: TipoCitaTaller | "atf";
+  tipo: TipoCitaTaller | "atf" | "cambio_aceite" | "chapisteria" | "otro";
+  /** Lo hecho en esta visita. Si viene vacío, se usa el tipo de la cita. */
+  actividades?: ActividadTaller[];
   fecha: string;
   sucursal: SedeTaller;
   km?: number | null;
@@ -133,12 +145,22 @@ export async function guardarRegistroTaller(
   const km = input.km != null && Number.isFinite(input.km) ? Math.round(Number(input.km)) : null;
   const fotos = input.fotoPaths ?? [];
   const llegoYTrabajo = asistencia === "llego";
+  const actividades = leerActividades(input.actividades);
+  const hechas = actividades.length ? actividades : [actividadDeTipoCita(tipo)];
+  const tipoRegistro = tipoRegistroDeVisita(tipo, hechas);
 
-  if (llegoYTrabajo && tipo === "mantenimiento_6000" && km == null) {
+  if (llegoYTrabajo && hechas.length === 0) {
+    return { ok: false, msg: "Marcá al menos una actividad." };
+  }
+  if (llegoYTrabajo && hechas.includes("otro") && !input.comentario?.trim() && !input.trabajo?.trim()) {
+    return { ok: false, msg: "En Otros, escribí qué se le hizo al carro." };
+  }
+
+  if (llegoYTrabajo && visitaPideKm(hechas) && km == null) {
     return { ok: false, msg: "Falta el kilometraje del tablero." };
   }
 
-  if (llegoYTrabajo && tipo === "kit_tiempos") {
+  if (llegoYTrabajo && visitaPideKit(hechas)) {
     if (input.transmision !== "manual" && input.transmision !== "automatico") {
       return { ok: false, msg: "Indicá si el kit es manual o automático." };
     }
@@ -150,10 +172,8 @@ export async function guardarRegistroTaller(
     }
   }
 
-  if (llegoYTrabajo && (tipo === "revision_mensual" || tipo === "atf" || tipo === "mecanica")) {
-    if (fotos.length < FOTOS_MINIMAS) {
-      return { ok: false, msg: `Subí al menos ${FOTOS_MINIMAS} fotos.` };
-    }
+  if (llegoYTrabajo && visitaPideFotos(hechas) && fotos.length < FOTOS_MINIMAS) {
+    return { ok: false, msg: `Subí al menos ${FOTOS_MINIMAS} fotos.` };
   }
 
   const sb = createServerSupabase();
@@ -173,7 +193,8 @@ export async function guardarRegistroTaller(
       cita_id: input.citaId ?? null,
       vehiculo_id: vehiculoId,
       cliente_id: input.clienteId ?? null,
-      tipo,
+      tipo: tipoRegistro,
+      actividades: hechas,
       fecha,
       sucursal,
       km,
@@ -205,6 +226,9 @@ export async function guardarRegistroTaller(
     .single();
 
   if (error || !reg) {
+    if (/actividades|registros_taller_tipo_check/i.test(error?.message ?? "")) {
+      return { ok: false, msg: "Falta aplicar la migración 0074 (actividades de la visita)." };
+    }
     if (/registros_taller|schema cache/i.test(error?.message ?? "")) {
       return { ok: false, msg: "Falta aplicar la migración 0059 (registros de taller)." };
     }
@@ -225,20 +249,25 @@ export async function guardarRegistroTaller(
     }
   }
 
-  // Anclas + hoja de vida solo si llegó y se atendió
+  // Anclas + hoja de vida solo si llegó y se atendió. Cada actividad deja su evento.
   if (llegoYTrabajo) {
     const lugar = etiquetaSedeTaller(sucursal);
     const detalle = input.comentario?.trim() || null;
+    const origen = input.origen ?? "agenda_web";
 
-    if (tipo === "revision_mensual") {
+    async function borrarRegistro() {
+      await sb.from("registros_taller_fotos").delete().eq("registro_id", registroId);
+      await sb.from("registros_taller").delete().eq("id", registroId);
+    }
+
+    if (hechas.includes("revision")) {
       proximaFecha = sumarDias(fecha, DIAS_REVISION_MENSUAL);
       const { error: anclaErr } = await sb
         .from("vehiculos")
         .update({ fecha_ultima_revision: fecha })
         .eq("id", vehiculoId);
       if (anclaErr) {
-        await sb.from("registros_taller_fotos").delete().eq("registro_id", registroId);
-        await sb.from("registros_taller").delete().eq("id", registroId);
+        await borrarRegistro();
         return {
           ok: false,
           msg: `El registro no ancló la revisión: ${anclaErr.message}. Volvé a guardar.`,
@@ -252,18 +281,19 @@ export async function guardarRegistroTaller(
         detalle: detalle || "Revisión mensual atendida",
         lugar,
         km,
-        origen: input.origen ?? "agenda_web",
+        origen,
       });
       if (evErr) {
         console.error("[registro-taller] evento revisión", evErr.message);
       }
-    } else if (tipo === "mantenimiento_6000") {
+    }
+
+    if (hechas.includes("mantenimiento")) {
       const patch: Record<string, unknown> = { fecha_ultimo_mantenimiento: fecha };
       if (km != null) patch.km_ultimo_mantenimiento = km;
       const { error: anclaErr } = await sb.from("vehiculos").update(patch).eq("id", vehiculoId);
       if (anclaErr) {
-        await sb.from("registros_taller_fotos").delete().eq("registro_id", registroId);
-        await sb.from("registros_taller").delete().eq("id", registroId);
+        await borrarRegistro();
         return {
           ok: false,
           msg: `El FULL no ancló el km/fecha: ${anclaErr.message}. Volvé a guardar.`,
@@ -281,9 +311,11 @@ export async function guardarRegistroTaller(
         lugar,
         km,
         valor: montoCobrado,
-        origen: input.origen ?? "agenda_web",
+        origen,
       });
-    } else if (tipo === "kit_tiempos") {
+    }
+
+    if (hechas.includes("kit")) {
       if (km != null) await anclarKitHecho(sb, vehiculoId, fecha, km);
       await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
@@ -296,31 +328,62 @@ export async function guardarRegistroTaller(
         lugar,
         km,
         valor: input.montoClienteKit != null ? r2(Number(input.montoClienteKit)) : precioLista,
-        origen: input.origen ?? "agenda_web",
+        origen,
       });
-    } else if (tipo === "atf") {
+    }
+
+    if (hechas.includes("atf")) {
       await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
         fecha,
         tipo: "mantenimiento",
         titulo: "Aceite ATF (50.000)",
-        detalle: detalle || "ATF + filtro",
+        detalle: detalle || input.trabajo?.trim() || "ATF + filtro",
         lugar,
         km,
         valor: montoCobrado,
-        origen: input.origen ?? "agenda_web",
+        origen,
       });
-    } else {
+    }
+
+    if (hechas.includes("cambio_aceite")) {
+      await sb.from("vehiculo_eventos").insert({
+        vehiculo_id: vehiculoId,
+        fecha,
+        tipo: "mantenimiento",
+        titulo: "Cambio de aceite",
+        detalle: detalle || input.trabajo?.trim() || "Cambio de aceite",
+        lugar,
+        km,
+        origen,
+      });
+    }
+
+    if (hechas.includes("chapisteria")) {
+      await sb.from("vehiculo_eventos").insert({
+        vehiculo_id: vehiculoId,
+        fecha,
+        tipo: "chapisteria",
+        titulo: "Chapistería",
+        detalle: (detalle || input.trabajo?.trim() || "Trabajo de chapistería").slice(0, 500),
+        lugar,
+        km,
+        valor: input.costoEdison ?? null,
+        origen,
+      });
+    }
+
+    if (hechas.includes("otro")) {
       await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
         fecha,
         tipo: "novedad",
-        titulo: "Cita mecánica",
+        titulo: tipo === "mecanica" && hechas.length === 1 ? "Cita mecánica" : "Otros",
         detalle: (detalle || input.trabajo || "Trabajo de taller").slice(0, 500),
         lugar,
         km,
         valor: input.costoEdison ?? null,
-        origen: input.origen ?? "agenda_web",
+        origen,
       });
     }
 
@@ -351,12 +414,13 @@ export async function guardarRegistroTaller(
   const multa = input.avisoCarteraMulta
     ? " Aviso a Cartera por multa marcado."
     : "";
+  const hechasTxt = etiquetasActividades(hechas);
   const msg = llegoYTrabajo
     ? proximaFecha
-      ? `Registro guardado. Próxima revisión ~ ${proximaFecha.split("-").reverse().join("/")}.${multa}`
-      : tipo === "mantenimiento_6000"
-        ? `FULL guardado. Próximo por km GPS.${multa}`
-        : `Registro guardado.${multa}`
+      ? `${hechasTxt}. Quedó en la hoja de vida. Próxima revisión ~ ${proximaFecha.split("-").reverse().join("/")}.${multa}`
+      : hechas.includes("mantenimiento")
+        ? `${hechasTxt}. Quedó en la hoja de vida. El próximo FULL sale por km.${multa}`
+        : `${hechasTxt}. Quedó en la hoja de vida.${multa}`
     : `Asistencia registrada (${asistencia}).${multa}`;
 
   return { ok: true, id: registroId, msg, proximaFecha };
@@ -597,6 +661,7 @@ export async function listarRegistrosDelDia(fecha = hoyPanama()): Promise<{
   filas: {
     id: string;
     tipo: string;
+    actividades: string[];
     carro: string;
     sucursal: string;
     km: number | null;
@@ -606,14 +671,26 @@ export async function listarRegistrosDelDia(fecha = hoyPanama()): Promise<{
   error: string | null;
 }> {
   const sb = createServerSupabase();
-  const { data, error } = await sb
+  const conActividades = await sb
     .from("registros_taller")
     .select(
-      "id, tipo, sucursal, km, aviso_cartera_multa, created_at, vehiculo:vehiculos(numero, empresa:empresas(codigo))",
+      "id, tipo, actividades, sucursal, km, aviso_cartera_multa, created_at, vehiculo:vehiculos(numero, empresa:empresas(codigo))",
     )
     .eq("fecha", fecha)
     .order("created_at", { ascending: false })
     .limit(100);
+  const lectura =
+    conActividades.error && /actividades/i.test(conActividades.error.message)
+      ? await sb
+          .from("registros_taller")
+          .select(
+            "id, tipo, sucursal, km, aviso_cartera_multa, created_at, vehiculo:vehiculos(numero, empresa:empresas(codigo))",
+          )
+          .eq("fecha", fecha)
+          .order("created_at", { ascending: false })
+          .limit(100)
+      : conActividades;
+  const { data, error } = lectura;
   if (error) {
     if (/registros_taller|schema cache/i.test(error.message)) {
       return { filas: [], error: "Falta aplicar la migración 0059." };
@@ -633,6 +710,7 @@ export async function listarRegistrosDelDia(fecha = hoyPanama()): Promise<{
     return {
       id: String(r.id),
       tipo: String(r.tipo),
+      actividades: leerActividades(r.actividades),
       carro: etiquetaCarroUi(emp, v?.numero ?? "?"),
       sucursal: etiquetaSedeTaller(String(r.sucursal)),
       km: r.km != null ? Number(r.km) : null,

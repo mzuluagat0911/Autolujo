@@ -19,6 +19,15 @@ import {
   type TipoCitaTaller,
 } from "@/lib/operaciones/agenda";
 import {
+  ACTIVIDADES_TALLER,
+  actividadDeTipoCita,
+  etiquetasActividades,
+  visitaPideFotos,
+  visitaPideKit,
+  visitaPideKm,
+  type ActividadTaller,
+} from "@/lib/operaciones/actividades-taller";
+import {
   FOTOS_MINIMAS,
   ITEMS_FULL,
   ITEMS_KIT_DEFAULT,
@@ -41,7 +50,10 @@ import { SelectCarroAgenda } from "./select-carro";
 
 type PeriodoAgenda = "esta_semana" | "siguiente_semana" | "este_mes" | "fecha";
 
-function mensajeGuardado(tipo: string): string {
+function mensajeGuardado(actividades: readonly string[], tipo: string): string {
+  if (actividades.length) {
+    return `${etiquetasActividades(actividades)}. Quedó en la hoja de vida y se actualizaron los controles.`;
+  }
   if (tipo === "mantenimiento_6000") {
     return "Mantenimiento guardado. Quedó en la hoja de vida y el carro sale al día en Mantenimiento.";
   }
@@ -122,6 +134,7 @@ export function AgendaVista({
     sucursal: string;
     km: number | null;
     avisoMulta: boolean;
+    actividades?: string[];
   }[];
 }) {
   const [citas, setCitas] = useState(iniciales);
@@ -143,6 +156,7 @@ export function AgendaVista({
   const [registroError, setRegistroError] = useState<string | null>(null);
   const [modoRegistro, setModoRegistro] = useState<"nuevo" | "editar">("nuevo");
   const [ficha, setFicha] = useState<FichaRegistroTaller | null>(null);
+  const [actividadesSel, setActividadesSel] = useState<ActividadTaller[]>([]);
   const [citaGuardada, setCitaGuardada] = useState<{
     carro: string;
     tipo: string;
@@ -205,6 +219,7 @@ export function AgendaVista({
     setRegistroError(null);
     setModoRegistro("nuevo");
     setFicha(null);
+    setActividadesSel([]);
     if (!sel) {
       setNotas([]);
       return;
@@ -255,14 +270,16 @@ export function AgendaVista({
       }
       setCitas((prev) => prev.map((c) => (c.id === sel ? { ...c, estado } : c)));
       setNotas(await cargarNotasCita(sel));
-      // Llegó solo marca asistencia. La revisión (y el resto) anclan al guardar el registro.
+      // Llegó marca asistencia. Las actividades anclan al registrar la gestión.
       if (estado === "llego") {
         setAviso(
-          "Marcada como llegó. Completá el registro (fotos) para que quede en el informe y la hoja de vida.",
+          "Marcada como llegó. Marcá las actividades de esta visita para que queden en la hoja de vida.",
         );
         setModoRegistro("nuevo");
         setFicha(null);
         setRegistroError(null);
+        const tipo = citas.find((c) => c.id === sel)?.tipo ?? "";
+        setActividadesSel(tipo ? [actividadDeTipoCita(tipo)] : []);
         setRegistroAbierto(true);
         return;
       }
@@ -298,7 +315,7 @@ export function AgendaVista({
       }
       const tipo = citas.find((c) => c.id === sel)?.tipo ?? "";
       setRegistroError(null);
-      setRegistroOk(modoRegistro === "editar" ? r.msg : mensajeGuardado(tipo));
+      setRegistroOk(modoRegistro === "editar" ? r.msg : mensajeGuardado(actividadesSel, tipo));
       if (modoRegistro === "editar") setFicha(await cargarRegistroCita(sel));
       setAviso(null);
       setCitas((prev) =>
@@ -451,7 +468,9 @@ export function AgendaVista({
                 {atendidosHoy.map((a) => (
                   <tr key={a.id} className="border-b border-line last:border-0">
                     <td className="px-4 py-3 font-semibold tabular-nums text-ink">{a.carro}</td>
-                    <td className="px-4 py-3 text-muted">{etiquetaTipoCita(a.tipo)}</td>
+                    <td className="px-4 py-3 text-muted">
+                      {a.actividades?.length ? etiquetasActividades(a.actividades) : etiquetaTipoCita(a.tipo)}
+                    </td>
                     <td className="px-4 py-3 text-muted">{a.sucursal}</td>
                     <td className="px-4 py-3 tabular-nums text-muted">
                       {a.km != null ? `${a.km.toLocaleString("es-PA")}` : "—"}
@@ -648,17 +667,16 @@ export function AgendaVista({
                           setModoRegistro("nuevo");
                           setFicha(null);
                           setRegistroError(null);
+                          setActividadesSel([actividadDeTipoCita(elegida.tipo)]);
                           setRegistroAbierto(true);
                         }}
                         className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                       >
-                        {elegida.tipo === "mantenimiento_6000"
-                          ? "Registrar mantenimiento"
-                          : `Registrar ${etiquetaTipoCita(elegida.tipo).toLowerCase()}`}
+                        Registrar actividades
                       </button>
                       <p className="mt-2 text-xs text-muted">
-                        Sin este paso la revisión no ancla la próxima ni sale del informe. Al guardar
-                        queda en la hoja de vida.
+                        En la misma visita se pueden marcar varias: mantenimiento, revisión, kit,
+                        aceite, chapistería u otros. Sin este paso no ancla ni sale del informe.
                       </p>
                     </div>
                   )}
@@ -706,11 +724,7 @@ export function AgendaVista({
                               Listo
                             </p>
                             <h3 className="mt-1 text-lg font-semibold text-ink">
-                              {modoRegistro === "editar"
-                                ? "Datos agregados"
-                                : elegida.tipo === "mantenimiento_6000"
-                                  ? "Mantenimiento guardado"
-                                  : "Registro guardado"}
+                              {modoRegistro === "editar" ? "Datos agregados" : "Actividades guardadas"}
                             </h3>
                             <p className="mt-2 text-sm text-muted">{registroOk}</p>
                             <button
@@ -733,13 +747,13 @@ export function AgendaVista({
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
-                            {modoRegistro === "editar" ? "Completar" : "Registro"} · {etiquetaTipoCita(elegida.tipo)}
+                            {modoRegistro === "editar" ? "Completar" : "Registrar actividades realizadas"}
                           </p>
                           <h3 className="mt-1 text-lg font-semibold text-ink">{elegida.carro}</h3>
                           <p className="mt-1 text-xs text-muted">
                             {modoRegistro === "editar"
                               ? "Se suma a este mantenimiento. No abre otro evento."
-                              : "El alistamiento queda como está. Este registro es el otro evento."}
+                              : "Marcá todo lo que se le hizo en esta visita. Cada actividad queda en la hoja de vida."}
                           </p>
                         </div>
                         <button
@@ -752,17 +766,49 @@ export function AgendaVista({
                           ✕
                         </button>
                       </div>
+                      {modoRegistro === "nuevo" && (
+                        <div className="space-y-2.5 rounded-lg bg-surface-2 p-3 ring-1 ring-line">
+                          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                            Actividades
+                          </p>
+                          {ACTIVIDADES_TALLER.map((act) => (
+                            <label key={act.id} className="flex items-center gap-2.5 text-sm text-ink">
+                              <input
+                                type="checkbox"
+                                name="actividades"
+                                value={act.id}
+                                checked={actividadesSel.includes(act.id)}
+                                onChange={(e) => {
+                                  setActividadesSel((prev) =>
+                                    e.target.checked
+                                      ? prev.includes(act.id)
+                                        ? prev
+                                        : [...prev, act.id]
+                                      : prev.filter((id) => id !== act.id),
+                                  );
+                                }}
+                                className="size-4 rounded border-line text-ink"
+                              />
+                              {act.label}
+                            </label>
+                          ))}
+                        </div>
+                      )}
+
                       <Field
                         label="Km del tablero"
                         name="km"
-                        required={elegida.tipo === "mantenimiento_6000" && modoRegistro === "nuevo"}
+                        required={
+                          modoRegistro === "editar" ||
+                          (modoRegistro === "nuevo" && visitaPideKm(actividadesSel))
+                        }
                         defaultValue={
                           modoRegistro === "editar" ? (ficha?.km ?? elegida.kmAlAtender ?? "") : ""
                         }
                         placeholder="Ej. 88523"
                       />
 
-                      {elegida.tipo === "mantenimiento_6000" && (
+                      {(modoRegistro === "editar" || actividadesSel.includes("mantenimiento")) && (
                         <div className="space-y-2.5 rounded-lg bg-surface-2 p-3 ring-1 ring-line">
                           <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
                             FULL
@@ -834,7 +880,7 @@ export function AgendaVista({
                         </div>
                       )}
 
-                      {elegida.tipo === "kit_tiempos" && (
+                      {modoRegistro === "nuevo" && visitaPideKit(actividadesSel) && (
                         <div className="space-y-2.5 rounded-lg bg-surface-2 p-3 ring-1 ring-line">
                           <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
                             Kit de tiempos
@@ -873,15 +919,18 @@ export function AgendaVista({
                         </div>
                       )}
 
-                      {(elegida.tipo === "mecanica" || elegida.tipo === "atf") && (
+                      {modoRegistro === "nuevo" &&
+                        actividadesSel.some((a) =>
+                          a === "atf" || a === "cambio_aceite" || a === "chapisteria" || a === "otro",
+                        ) && (
                         <Field
                           label="Trabajo"
                           name="trabajo"
-                          placeholder={elegida.tipo === "atf" ? "ATF + filtro…" : "Trabajo realizado"}
+                          placeholder="Qué se le hizo, además de lo marcado"
                         />
                       )}
 
-                      {elegida.tipo === "mecanica" && (
+                      {modoRegistro === "nuevo" && actividadesSel.includes("otro") && elegida.tipo === "mecanica" && (
                         <Select
                           label="¿Queda operativo?"
                           name="operativo"
@@ -902,7 +951,7 @@ export function AgendaVista({
 
                       <label className="flex flex-col gap-1.5">
                         <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
-                          {elegida.tipo === "mantenimiento_6000"
+                            {modoRegistro === "editar" || !visitaPideFotos(actividadesSel)
                             ? modoRegistro === "editar"
                               ? `Fotos${ficha?.fotos ? ` · ya hay ${ficha.fotos}` : ""}`
                               : "Fotos"
@@ -913,7 +962,7 @@ export function AgendaVista({
                           name="fotos"
                           accept="image/*"
                           multiple
-                          required={elegida.tipo !== "mantenimiento_6000"}
+                          required={modoRegistro === "nuevo" && visitaPideFotos(actividadesSel)}
                           onChange={(e) => setFotoCount(e.target.files?.length ?? 0)}
                           className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
                         />
@@ -922,7 +971,8 @@ export function AgendaVista({
                           {fotoCount > 0 ? ` ${fotoCount} lista${fotoCount === 1 ? "" : "s"}.` : ""}
                         </span>
                       </label>
-                      {fotoCount > 0 && elegida.tipo === "mantenimiento_6000" && (
+                      {fotoCount > 0 &&
+                        (modoRegistro === "editar" || actividadesSel.includes("mantenimiento")) && (
                         <label className="flex flex-col gap-1.5">
                           <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
                             Nº foto del sticker
@@ -938,7 +988,7 @@ export function AgendaVista({
                           <input type="hidden" name="sticker_idx" value={stickerIdx} />
                         </label>
                       )}
-                      {elegida.tipo !== "mantenimiento_6000" && (
+                      {modoRegistro === "nuevo" && !actividadesSel.includes("mantenimiento") && (
                         <input type="hidden" name="sticker_idx" value="-1" />
                       )}
 
@@ -957,20 +1007,19 @@ export function AgendaVista({
                         rows={2}
                         defaultValue={modoRegistro === "editar" ? (ficha?.comentario ?? "") : ""}
                         placeholder="Novedades…"
+                        required={modoRegistro === "nuevo" && actividadesSel.includes("otro")}
                       />
                       {registroError && <p className="text-sm text-rojo">{registroError}</p>}
                       <button
                         type="submit"
-                        disabled={pending}
+                        disabled={pending || (modoRegistro === "nuevo" && actividadesSel.length === 0)}
                         className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                       >
                         {pending
                           ? "Guardando…"
                           : modoRegistro === "editar"
                             ? "Guardar datos"
-                            : elegida.tipo === "mantenimiento_6000"
-                              ? "Guardar mantenimiento"
-                              : "Guardar registro"}
+                            : "Registrar gestión"}
                       </button>
                     </form>
                         )}
