@@ -21,6 +21,7 @@ import {
 import {
   completarRegistroTaller,
   FOTOS_MINIMAS,
+  mensajeFotosMinimas,
   guardarRegistroTaller,
   leerRegistroDeCita,
   listarRegistrosDelDia,
@@ -145,7 +146,7 @@ export async function cerrarCitaAction(formData: FormData) {
     return { ok: false as const, msg: "Falta el kilometraje del tablero." };
   }
   if (pideFotos && files.length < FOTOS_MINIMAS) {
-    return { ok: false as const, msg: `Subí al menos ${FOTOS_MINIMAS} fotos.` };
+    return { ok: false as const, msg: mensajeFotosMinimas() };
   }
   if (files.some((f) => f.size > 4_000_000)) {
     return { ok: false as const, msg: "Una foto pesa demasiado. Volvé a tomarla desde el celular." };

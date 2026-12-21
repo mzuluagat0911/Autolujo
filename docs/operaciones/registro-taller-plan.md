@@ -9,7 +9,7 @@ Documento alineado con respuestas del equipo (25 nov 2026).
 
 | Tipo | Disparador | Qué guarda hoy | Qué falta (a construir) |
 |---|---|---|---|
-| **Revisión mensual** | ~cada 30 días | Ancla `fecha_ultima_revision` | Check-list + fotos (mín. 5) |
+| **Revisión mensual** | ~cada 30 días | Ancla `fecha_ultima_revision` | Check-list + fotos (mín. 1, las que hagan falta) |
 | **FULL 6.000 km** | Desde ~5.000 km | Ancla fecha + km | Ítems fijos + promo en sucursal + sticker + fotos |
 | **Kit de tiempos** | 100k / luego 60k | Evento hoja de vida | Auto/manual, precio lista, monto cliente caso a caso |
 | **ATF 50.000** | 50k | Solo alerta en informe | Cita y registro **aparte** |
@@ -37,7 +37,7 @@ Documento alineado con respuestas del equipo (25 nov 2026).
 | Asistencia | Sí | Llegó / No llegó / Cancelada |
 | Km (GPS / sistema) | Sí | Preferir km plataforma/GPS; odómetro solo si aporta |
 | Comentario | No | |
-| Fotos | Sí (mín. **5** si llegó y se trabajó) | Incluye **foto del sticker** cuando aplique FULL |
+| Fotos | Sí (mín. **1** si la visita las pide; se pueden subir las que hagan falta) | Incluye **foto del sticker** cuando aplique FULL |
 | Costo interno Edison | No | Mismo formulario, espacio interno |
 | Quién / origen | Sí | `whatsapp_nestor` \| `agenda_web` |
 
@@ -52,7 +52,7 @@ Si **no llegó** o **carro sucio** y corresponde multa $10:
 
 - Check-list: **el mismo en Juan Díaz y La Chorrera**.
 - Ítems exactos del check-list: *aún por detallar* (solo confirmamos que no cambia por sede).
-- Fotos: mínimo 5.
+- Fotos: mínimo 1, y se pueden subir las que hagan falta.
 - Ancla: `fecha_ultima_revision` → próxima ~+30 días.
 - Novedades → si hace falta, cita mecánica aparte.
 
@@ -72,9 +72,9 @@ Si **no llegó** o **carro sucio** y corresponde multa $10:
 | Km (GPS) | Sí | Ancla próximo FULL |
 | Promo gratis | Sí | Se decide **en sucursal al llegar**; no todos tienen promo. No asumir desde el contrato a ciegas. |
 | Monto cobrado | Sí | $0 si promo; si no, precio FULL acordado ($60 plantilla actual u otro) |
-| Sticker pegado | Sí | + **foto del sticker** (cuenta dentro de las 5) |
+| Sticker pegado | Sí | + **foto del sticker** |
 | Limpio / multa | Si aplica | Flag → avisar Cartera |
-| Fotos | Sí | Mín. 5 |
+| Fotos | No | Se pueden subir, sin tope de 5 |
 
 ### C) Kit de tiempos — cerrado (precios)
 
@@ -90,14 +90,14 @@ Si **no llegó** o **carro sucio** y corresponde multa $10:
 | **Monto que asume el cliente** | Sí | **Caso a caso** (no fijo $73) |
 | Ítems hechos | Sí | Lista plantilla + extras / diferidos |
 | Km (GPS) | Sí | |
-| Fotos | Sí | Mín. 5 |
+| Fotos | Sí | Mín. 1, las que hagan falta |
 
 Actualizar plantilla WA / tarifario código: auto era 232 → **234**.
 
 ### D) Aceite ATF (50.000) — cerrado
 
 - **Cita aparte** (no se mezcla con el kit).
-- Mismos comunes + ATF/filtro hechos + cobro + fotos (mín. 5).
+- Mismos comunes + ATF/filtro hechos + cobro + fotos (mín. 1, las que hagan falta).
 
 ### E) Mecánica
 
@@ -119,7 +119,7 @@ Actualizar plantilla WA / tarifario código: auto era 232 → **234**.
 | 7 | Multa $10 | Si se cobra → **informar a Cartera**. |
 | 8 | Sticker | **Foto del sticker.** |
 | 9 | WA Néstor | **Después.** |
-| 10 | Fotos | **5.** |
+| 10 | Fotos | **Mínimo 1, las que hagan falta.** |
 | 11 | Sedes faltantes | **Te deben la lista completa.** |
 | 12 | Edison | **Mismo formulario**, espacio para ese registro. |
 | 13 | Informe atendidos ayer | **Sí**, sale de estos cierres. |
@@ -153,7 +153,7 @@ Cliente en el mismo WA: solo agenda. Nunca `registro_taller`.
 ### Fase 1 — Modelo + UI plataforma
 - [x] `registros_taller` (+ fotos storage) — migración **0059**
 - [x] Form al “Marcar hecha” por tipo (FULL fijo, kit 212/234 + monto cliente, ATF, Edison)
-- [x] Mín. 5 fotos; FULL exige foto sticker
+- [x] Mín. 1 foto, las que hagan falta; FULL exige foto sticker cuando hay fotos
 - [x] Flag multa → aviso Cartera (sin auto-cargo)
 - [x] Anclas + hoja de vida
 - [x] Bloque “Atendidos hoy” en Agenda
@@ -176,8 +176,8 @@ Cliente en el mismo WA: solo agenda. Nunca `registro_taller`.
 
 ## 7. Criterio de listo
 
-1. FULL en web: 3 filtros + 4 cuartos + líquidos, 5 fotos (una sticker), ancla km GPS.  
-2. Kit: manual 212 / auto 234 + monto cliente libre + 5 fotos.  
+1. FULL en web: 3 filtros + 4 cuartos + líquidos, fotos si las hay (una del sticker), ancla km GPS.  
+2. Kit: manual 212 / auto 234 + monto cliente libre + mínimo 1 foto, las que hagan falta.  
 3. ATF como visita aparte.  
 4. Multa → Cartera avisada, no cargo fantasma.  
 5. Néstor por WA (cuando haya número) = mismo registro.  
@@ -187,5 +187,5 @@ Cliente en el mismo WA: solo agenda. Nunca `registro_taller`.
 
 ## 8. Próximo paso de producto
 
-Arrancar **Fase 1** con lo ya cerrado (FULL + kit + ATF + Edison + 5 fotos + flag Cartera).  
+Arrancar **Fase 1** con lo ya cerrado (FULL + kit + ATF + Edison + fotos + flag Cartera).  
 En paralelo: check-list mensual, sedes y WA Néstor.

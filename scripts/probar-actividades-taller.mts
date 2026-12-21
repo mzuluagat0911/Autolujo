@@ -57,8 +57,10 @@ ok(
 
 ok("FULL o kit piden km", visitaPideKm(["mantenimiento"]) && visitaPideKm(["kit"]));
 ok("solo revisión no pide km", !visitaPideKm(["revision", "cambio_aceite"]));
-ok("solo FULL no pide las 5 fotos", !visitaPideFotos(["mantenimiento"]));
+ok("solo FULL no pide fotos", !visitaPideFotos(["mantenimiento"]));
 ok("revisión pide fotos", visitaPideFotos(["mantenimiento", "revision"]));
+ok("kit pide fotos", visitaPideFotos(["kit"]));
+ok("aceite ATF pide fotos", visitaPideFotos(["atf"]));
 ok("kit pide datos de kit", visitaPideKit(["kit", "revision"]));
 
 if (fallos) {

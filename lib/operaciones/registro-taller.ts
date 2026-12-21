@@ -41,7 +41,12 @@ export const ITEMS_KIT_DEFAULT = [
 
 export const PRECIO_KIT_MANUAL = 212;
 export const PRECIO_KIT_AUTO = 234;
-export const FOTOS_MINIMAS = 5;
+export const FOTOS_MINIMAS = 1;
+
+export function mensajeFotosMinimas(deKit = false): string {
+  const fotos = FOTOS_MINIMAS === 1 ? "1 foto" : `${FOTOS_MINIMAS} fotos`;
+  return deKit ? `Subí al menos ${fotos} del kit.` : `Subí al menos ${fotos}.`;
+}
 
 const BUCKET = "comprobantes";
 
@@ -170,12 +175,12 @@ export async function guardarRegistroTaller(
       return { ok: false, msg: "Indicá cuánto asume el cliente del kit." };
     }
     if (fotos.length < FOTOS_MINIMAS) {
-      return { ok: false, msg: `Subí al menos ${FOTOS_MINIMAS} fotos del kit.` };
+      return { ok: false, msg: mensajeFotosMinimas(true) };
     }
   }
 
   if (llegoYTrabajo && visitaPideFotos(hechas) && fotos.length < FOTOS_MINIMAS) {
-    return { ok: false, msg: `Subí al menos ${FOTOS_MINIMAS} fotos.` };
+    return { ok: false, msg: mensajeFotosMinimas() };
   }
 
   const sb = createServerSupabase();
