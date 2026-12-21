@@ -52,7 +52,8 @@ export default async function OperacionesPage({
     listarHechosMantenimiento(rango.desde, rango.hasta),
   ]);
 
-  const licCrit = lic.items.filter((i) => i.nivel === "vencido" || i.nivel === "rojo").length;
+  const licActivas = lic.items.filter((i) => i.activo);
+  const licCrit = licActivas.filter((i) => i.nivel === "vencido" || i.nivel === "rojo").length;
   const mantVenc = mant.items.filter((i) => i.estado === "vencido").length;
   const kitCrit = kit.items.filter((i) => i.estado === "vencido" || i.estado === "pronto").length;
   const revCrit = rev.items.filter((i) => i.nivel === "vencido" || i.nivel === "rojo").length;
@@ -84,7 +85,7 @@ export default async function OperacionesPage({
           label="Licencias urgentes"
           value={licCrit}
           tone={licCrit > 0 ? "crit" : "good"}
-          hint={lic.disponible ? `${lic.items.length} con fecha` : "Sin datos aún"}
+          hint={lic.disponible ? `${licActivas.length} con contrato` : "Sin datos aún"}
         />
         <Kpi
           label={`FULL ≥ ${KM_MANTENIMIENTO.toLocaleString("es-PA")} km`}

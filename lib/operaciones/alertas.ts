@@ -67,6 +67,8 @@ export type LicenciaItem = {
   nivel: NivelSemaforo;
   carro: string | null;
   vehiculoId: string | null;
+  /** Contrato vigente. Sin eso, la licencia es de alguien que ya no está en la flota. */
+  activo: boolean;
 };
 
 /** Mapa cliente_id → carro del contrato activo. */
@@ -127,6 +129,7 @@ export async function licenciasSemaforo(): Promise<{ disponible: boolean; items:
         nivel: nivelPorDias(dias),
         carro: carro?.etiqueta ?? null,
         vehiculoId: carro?.vehiculoId ?? null,
+        activo: carro != null,
       };
     })
     .sort((a, b) => a.dias - b.dias);
