@@ -35,9 +35,9 @@ export async function textoInventario(): Promise<string> {
     contratos: ContratoMini[] | null;
   }[];
   const texto = filas.length === 0
-    ? "DISPONIBLES: no hay una lista para nombrar. No inventes un carro y NUNCA digas que no tenemos carros ni que no hay carros por entregar. Si preguntan cuáles hay, invítalo a la visita y di que en la sede confirman el modelo y el año."
+    ? "DISPONIBLES: no hay una lista para nombrar. No inventes un carro y NUNCA digas que no tenemos carros ni que no hay carros por entregar. Di que el carro depende de disponibilidad y que en la visita confirman el modelo y el año. Los carros llegan todos los días."
     : [
-      "DISPONIBLES (estado por entregar; solo estos se pueden ofrecer):",
+      "DISPONIBLES (referencia interna; NO digas que ese carro ya está en la sede ni que lo tenemos apartado):",
       ...filas.map((v) => {
         const nombre = [v.marca, v.modelo].filter(Boolean).join(" ") || "sedán";
         const anio = v.anio ?? "año por confirmar";
@@ -45,7 +45,8 @@ export async function textoInventario(): Promise<string> {
         const precio = letra != null ? `letra $${Math.round(letra)}` : "letra según el carro, entre $25 y $35";
         return `- ${v.numero}: ${nombre} ${anio}, ${precio}`;
       }),
-      "Si preguntan por otro modelo que no está en esta lista, no lo ofrezcas: dile que está sujeto a lo que haya en sede.",
+      "Da los valores. El vehículo depende de disponibilidad y se confirma en la visita. Los carros llegan todos los días.",
+      "Si preguntan por otro modelo, no digas que no lo tenemos. Di que manejamos Hyundai Grand i10 y Kia Soluto, según disponibilidad, y que en la visita le confirman el carro.",
       "Todavía no hay fotos cargadas. No prometas ni describas una foto.",
     ].join("\n");
   inventarioMemo = { at: Date.now(), texto };

@@ -5,6 +5,7 @@ import { idMensajeEnviado } from "./entrega";
 import { enviosAutomaticos, modoAgente, numeroEnPiloto } from "./piloto";
 import { plantillaAunNoLista, plantillaSeguimiento } from "./plantillas";
 import { INTENTO_ARCHIVO, textoSeguimientoLead } from "./lead";
+import { lugarFueraDeZona } from "./voz";
 import {
   archivarLeadSinRespuesta,
   programarSiguienteSeguimiento,
@@ -28,6 +29,7 @@ type ConversacionSeguimiento = {
   ultimo_entrante_at: string | null;
   modo_atencion: string;
   cerrado_at: string | null;
+  lugar: string | null;
 };
 
 const ETAPA_SIN_SEGUIMIENTO = new Set(["cita", "visito", "ganado", "perdido"]);
@@ -44,6 +46,12 @@ export async function ejecutarSeguimientosComercial(): Promise<{
   }
   const sb = createServerSupabase();
   const ahora = new Date().toISOString();
+  const haceDiezMin = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  await sb
+    .from("seguimientos_comercial")
+    .update({ estado: "pendiente", updated_at: ahora })
+    .eq("estado", "enviando")
+    .lt("updated_at", haceDiezMin);
   const { data, error } = await sb
     .from("seguimientos_comercial")
     .select("id, conversacion_id, intento")
@@ -57,7 +65,7 @@ export async function ejecutarSeguimientosComercial(): Promise<{
   const ids = [...new Set(seguimientos.map((s) => s.conversacion_id))];
   const { data: conversaciones } = await sb
     .from("conversaciones_comercial")
-    .select("id, wa_numero, nombre, proxima_accion, etapa, temperatura, ultimo_entrante_at, modo_atencion, cerrado_at")
+    .select("id, wa_numero, nombre, proxima_accion, etapa, temperatura, ultimo_entrante_at, modo_atencion, cerrado_at, lugar")
     .in("id", ids);
   const porId = new Map(
     ((conversaciones ?? []) as ConversacionSeguimiento[]).map((c) => [c.id, c]),
@@ -85,8 +93,10 @@ export async function ejecutarSeguimientosComercial(): Promise<{
   for (const seguimiento of seguimientos) {
     const c = porId.get(seguimiento.conversacion_id);
     if (c && !numeroEnPiloto(c.wa_numero)) continue;
+    const fueraDeZona =
+      lugarFueraDeZona(c?.lugar ?? "") || /fuera de (zona|cobertura)/i.test(c?.proxima_accion ?? "");
     const sinSeguimiento =
-      ETAPA_SIN_SEGUIMIENTO.has(c?.etapa ?? "") || conCita.has(seguimiento.conversacion_id);
+      ETAPA_SIN_SEGUIMIENTO.has(c?.etapa ?? "") || conCita.has(seguimiento.conversacion_id) || fueraDeZona;
     if (!c || c.modo_atencion === "humano" || c.cerrado_at || sinSeguimiento || seguimiento.intento > INTENTO_ARCHIVO) {
       await sb
         .from("seguimientos_comercial")

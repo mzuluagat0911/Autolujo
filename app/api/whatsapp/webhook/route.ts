@@ -34,7 +34,14 @@ import { hablaDeChoque, reportarChoqueDesdeChat } from "@/lib/seguros/datos";
 import { reclasificarCitaConfirmada, responderComercial } from "@/lib/ai/agente-comercial";
 import { textoConArchivo } from "@/lib/comercial/archivo";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "@/lib/comercial/bienvenida";
-import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRepite } from "@/lib/comercial/voz";
+import {
+  clienteSeRetira,
+  lugarFueraDeZona,
+  MENSAJE_ASESOR,
+  mensajeNaturalLucia,
+  mensajeSiFallaLucia,
+  mensajeSiSeRepite,
+} from "@/lib/comercial/voz";
 import {
   ajustarMensajeDeCita,
   afirmaCitaAgendada,
@@ -617,7 +624,16 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       }
       if (r.pasar_a_humano) await marcarEscaladaComercial(guardado.conversacionId, r.motivo);
       if (optOut) await cerrarLeadSinContacto(guardado.conversacionId);
-      if (
+      const sinSeguimiento =
+        clienteSeRetira(ultimo) ||
+        lugarFueraDeZona(ultimo) ||
+        /no tenemos cobertura/i.test(salida);
+      if (sinSeguimiento) {
+        await cancelarSeguimientosComercial(
+          guardado.conversacionId,
+          clienteSeRetira(ultimo) ? "El lead no quiso seguir." : "El lead quedó fuera de zona.",
+        );
+      } else if (
         enviado &&
         !optOut &&
         !r.pasar_a_humano &&
