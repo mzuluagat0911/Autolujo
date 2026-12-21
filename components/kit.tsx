@@ -290,12 +290,12 @@ export function FiltersBar({
   const shell =
     variant === "bare"
       ? "flex flex-col gap-2"
-      : "flex flex-col gap-3 rounded-xl bg-surface p-3 ring-1 ring-line sm:flex-row sm:flex-wrap sm:items-center";
+      : "flex flex-col gap-3 rounded-xl bg-surface p-3 ring-1 ring-line lg:flex-row lg:flex-wrap lg:items-center";
 
   return (
     <div className={`${shell} ${className}`}>
       {search && (
-        <label className="relative block min-w-0 flex-1 sm:max-w-md">
+        <label className="relative block min-w-0 flex-1 lg:max-w-md">
           <span className="sr-only">Buscar</span>
           <input
             value={search.value}
@@ -322,7 +322,7 @@ export function FiltersBar({
         <ChipRow key={i} group={g} />
       ))}
       {actions && (
-        <div className={`flex flex-wrap items-center gap-2 ${variant === "card" ? "sm:ml-auto" : ""}`}>
+        <div className={`flex flex-wrap items-center gap-2 ${variant === "card" ? "lg:ml-auto" : ""}`}>
           {actions}
         </div>
       )}
