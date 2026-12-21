@@ -5,6 +5,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { hoyPanama } from "@/lib/cartera/fecha";
 import { listarEventos } from "../actions";
+import { KmTableroHoja } from "@/components/km-tablero-editor";
 import { FormNuevoEvento, TimelineEventos } from "../editor";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,11 @@ export default async function HojaVidaCarroPage({
       <PageHeader
         eyebrow="Hoja de vida"
         title={etiquetaCarroUi(emp, veh.numero)}
-        subtitle={[ficha || null, veh.placa ? `Placa ${veh.placa}` : null]
+        subtitle={[
+          ficha || null,
+          veh.placa ? `Placa ${veh.placa}` : null,
+          veh.km_actual != null ? `${Number(veh.km_actual).toLocaleString("es-PA")} km` : null,
+        ]
           .filter(Boolean)
           .join(" · ")}
         action={
@@ -72,6 +77,11 @@ export default async function HojaVidaCarroPage({
           </div>
         }
       />
+
+      <section className="mt-8 rounded-xl bg-surface p-5 ring-1 ring-line">
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Kilometraje</h2>
+        <KmTableroHoja vehiculoId={id} kmActual={veh.km_actual == null ? null : Number(veh.km_actual)} />
+      </section>
 
       <section className="mt-8">
         <h2 className="mb-3 text-lg font-semibold tracking-tight">Agregar evento</h2>

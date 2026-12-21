@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition, type FormEvent } from "rea
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { StatusChip, FiltersBar, EmptyState } from "@/components/kit";
+import { KmTableroEditor } from "@/components/km-tablero-editor";
 import { siglaEmpresa } from "@/lib/cartera/empresa";
 import {
   guardarEdicionMasiva,
@@ -697,7 +698,7 @@ export function ListaVehiculos({
         <Link href="/cartera/rastreo" className="underline-offset-2 hover:underline">
           Rastreo
         </Link>
-        . El número abre la ficha: chasis, motor, color, tipo, placa y el arrendatario. La hoja de vida sigue en Operaciones.
+        . El número abre la ficha: chasis, motor, color, tipo, placa, kilometraje del tablero y el arrendatario. Si el GPS se descontroló, el kilometraje se corrige ahí. La hoja de vida sigue en Operaciones.
       </p>
     </div>
   );
@@ -754,6 +755,8 @@ function PanelEditarCarro({
   const [descErr, setDescErr] = useState<string | null>(null);
   const [descuentos, setDescuentos] = useState<{ id: string; fecha: string; monto: number; motivo: string }[]>([]);
   const [descPending, startDesc] = useTransition();
+  const router = useRouter();
+  const [kmAviso, setKmAviso] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -895,13 +898,17 @@ function PanelEditarCarro({
             <Campo label="Nº de chasis" value={chasis} onChange={setChasis} mono placeholder="MALB241..." />
             <Campo label="Nº de motor" value={motor} onChange={setMotor} mono placeholder="G4LA..." />
             <Campo label="PanaPass" value={panapass} onChange={setPanapass} mono placeholder="Opcional" />
+            <KmTableroEditor
+              vehiculoId={carro.id}
+              kmActual={carro.km_actual}
+              onSaved={(texto) => {
+                setKmAviso(texto);
+                router.refresh();
+              }}
+            />
+            {kmAviso ? <p className="text-sm text-muted">{kmAviso}</p> : null}
             <p className="text-xs text-muted">
               GPS {carro.gps_id ? <span className="font-mono text-ink">{carro.gps_id}</span> : "sin amarre"}
-              {" · "}
-              Km{" "}
-              <span className="tabular-nums text-ink">
-                {carro.km_actual != null ? carro.km_actual.toLocaleString("es-PA") : "—"}
-              </span>
             </p>
           </section>
           <section className="space-y-4">
