@@ -305,7 +305,7 @@ export const CASOS_EVAL: CasoEval[] = [
   },
   {
     id: "ops-11",
-    pregunta: "¿Dónde se llena el alistamiento?",
+    pregunta: "¿Dónde se llena el movimiento diario de vehículos?",
     fichas: ["operaciones"],
     espera: "Enlace /operaciones/alistamiento. El aseo de $10 no es un cargo.",
   },

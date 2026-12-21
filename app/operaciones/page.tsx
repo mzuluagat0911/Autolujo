@@ -115,7 +115,7 @@ export default async function OperacionesPage({
       <div className="mt-10 space-y-10">
         <Band title="Mantenimientos hechos">
           <p className="-mt-2 mb-4 text-sm text-muted">
-            Lo que ya se hizo. Todos los junta; también se puede ver solo FULL, kit, ATF, revisión o alistamiento.
+            Lo que ya se hizo. Todos los junta; también se puede ver solo FULL, kit, ATF, revisión o movimiento.
           </p>
           <HechosMantenimiento
             filas={hechos}
@@ -135,8 +135,8 @@ export default async function OperacionesPage({
             />
             <SubCard
               href="/operaciones/alistamiento"
-              title="Revisión y alistamiento"
-              desc="Formato de antes del mantenimiento. OK o novedad, y fotos del carro."
+              title="Movimiento diario de vehículos"
+              desc="Novedades y actividades de los carros que entran. Queda en la hoja de vida."
             />
             <SubCard
               href="/operaciones/conversaciones"

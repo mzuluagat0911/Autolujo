@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { EmptyState, FiltersBar, StatusChip } from "@/components/kit";
-import { etiquetaConcepto } from "@/lib/operaciones/alistamiento-formato";
 import type { FilaAlistamiento } from "@/lib/operaciones/alistamiento";
 
 function fecha(iso: string) {
@@ -41,18 +40,18 @@ export function ListaAlistamientos({
           <p className="text-sm text-muted">
             <span className="font-medium tabular-nums text-ink">{visibles.length}</span>
             {q.trim() ? ` de ${filas.length}` : ""}{" "}
-            {visibles.length === 1 ? "formato" : "formatos"}
+            {visibles.length === 1 ? "registro" : "registros"}
           </p>
         }
       />
 
       {visibles.length === 0 ? (
         <EmptyState
-          title={filas.length === 0 && !hayFiltros ? "Todavía no hay formatos" : "Ningún formato coincide"}
+          title={filas.length === 0 && !hayFiltros ? "Todavía no hay movimientos" : "Ningún movimiento coincide"}
           hint={
             filas.length === 0 && !hayFiltros
-              ? "El primero se llena cuando llega un carro, antes de pasarlo a mecánica."
-              : "Probá otro carro, tipo o fecha."
+              ? "El primero se llena cuando entra un carro a la empresa."
+              : "Probá otro carro, concepto o fecha."
           }
         />
       ) : (
@@ -73,7 +72,7 @@ export function ListaAlistamientos({
                 <tr key={f.id} className="border-b border-line last:border-0">
                   <td className="px-4 py-3 tabular-nums">{fecha(f.fecha)}</td>
                   <td className="px-4 py-3 font-medium tabular-nums">{f.carro}</td>
-                  <td className="px-4 py-3">{etiquetaConcepto(f.concepto)}</td>
+                  <td className="px-4 py-3">{f.concepto}</td>
                   <td className="px-4 py-3 text-muted">{f.encargado}</td>
                   <td className="px-4 py-3">
                     {f.novedades > 0 ? (

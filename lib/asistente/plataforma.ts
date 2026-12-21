@@ -103,9 +103,9 @@ export const PANTALLAS_PLATAFORMA: readonly PantallaPlataforma[] = [
   },
   {
     href: "/operaciones/alistamiento",
-    label: "Revisión y alistamiento",
+    label: "Movimiento diario de vehículos",
     ficha: "operaciones",
-    que: "Revisión de antes de un mantenimiento, un kit o una entrega, con fotos. El aseo de $10 es una marca: no crea un cargo. No reemplaza el cierre de la cita.",
+    que: "Novedades y actividades de los carros que entran: revisión, mantenimiento, entrega, mecánica u otros. Se pueden marcar varias en el mismo ingreso. Queda en la hoja de vida. El aseo de $10 es una marca: no crea un cargo. No reemplaza el cierre de la cita.",
   },
   {
     href: "/operaciones/conversaciones",

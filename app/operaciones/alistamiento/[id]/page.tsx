@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader, PageShell, StatusChip } from "@/components/kit";
-import { ITEMS_ALISTAMIENTO, etiquetaConcepto, textoAlistamiento } from "@/lib/operaciones/alistamiento-formato";
+import {
+  ITEMS_ALISTAMIENTO,
+  etiquetasConceptos,
+  pideChecklist,
+  textoAlistamiento,
+} from "@/lib/operaciones/alistamiento-formato";
 import { alistamientoDe } from "@/lib/operaciones/alistamiento";
 import { CarruselFotos } from "./carrusel";
 import { EliminarAlistamiento } from "./eliminar";
@@ -28,7 +33,7 @@ export default async function AlistamientoDetallePage({
     <PageShell width="form">
       <PageHeader
         eyebrow="Operaciones"
-        title={`${fila.carro} · ${etiquetaConcepto(a.concepto)}`}
+        title={`${fila.carro} · ${etiquetasConceptos(a)}`}
         subtitle={`${fecha(fila.fecha)}${fila.km != null ? ` · ${fila.km.toLocaleString("es-PA")} km` : ""}${fila.placa ? ` · placa ${fila.placa}` : ""}`}
         action={
           <div className="flex items-center gap-3">
@@ -67,6 +72,21 @@ export default async function AlistamientoDetallePage({
         </div>
       </dl>
 
+      {a.diagnostico && (
+        <div className="mt-6 rounded-xl bg-surface p-5 ring-1 ring-line">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Mecánica</p>
+          <p className="mt-2 whitespace-pre-wrap text-sm">{a.diagnostico}</p>
+        </div>
+      )}
+
+      {a.detalleOtros && (
+        <div className="mt-6 rounded-xl bg-surface p-5 ring-1 ring-line">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Otros</p>
+          <p className="mt-2 whitespace-pre-wrap text-sm">{a.detalleOtros}</p>
+        </div>
+      )}
+
+      {pideChecklist(a.conceptos ?? [a.concepto]) && (
       <ul className="mt-6 divide-y divide-line rounded-xl ring-1 ring-line">
         {ITEMS_ALISTAMIENTO.map((item) => {
           const punto = a.items.find((i) => i.id === item.id);
@@ -82,6 +102,7 @@ export default async function AlistamientoDetallePage({
           );
         })}
       </ul>
+      )}
 
       {a.observacion && (
         <p className="mt-6 whitespace-pre-wrap text-sm text-muted">{a.observacion}</p>

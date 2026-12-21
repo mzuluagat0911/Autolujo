@@ -9,12 +9,14 @@ import {
   actividadDeTipoCita,
   etiquetasActividades,
   leerActividades,
+  tipoRegistroDeActividad,
   tipoRegistroDeVisita,
   visitaPideFotos,
   visitaPideKit,
   visitaPideKm,
   type ActividadTaller,
 } from "./actividades-taller";
+import { cerrarCitasAbiertas } from "./ancla-visita";
 import { extensionFoto, tipoFoto } from "./foto-archivo";
 
 export const ITEMS_FULL = [
@@ -177,6 +179,15 @@ export async function guardarRegistroTaller(
   }
 
   const sb = createServerSupabase();
+  if (input.citaId) {
+    const { data: ya } = await sb
+      .from("registros_taller")
+      .select("id")
+      .eq("cita_id", input.citaId)
+      .limit(1)
+      .maybeSingle();
+    if (ya) return { ok: false, msg: "Esa cita ya tiene el registro guardado." };
+  }
   let proximaFecha: string | null = null;
   const transmision = input.transmision ?? null;
   const precioLista = transmision ? precioListaKit(transmision) : null;
@@ -408,6 +419,27 @@ export async function guardarRegistroTaller(
         ok: false,
         msg: `Registro guardado, pero la cita no pasó a hecha: ${citaErr.message}. Revisá la agenda.`,
       };
+    }
+    if (asistencia === "llego") {
+      const tiposCerrar = new Set<string>([tipo]);
+      for (const actividad of hechas) {
+        const tipoActividad = tipoRegistroDeActividad(actividad);
+        if (
+          tipoActividad === "revision_mensual" ||
+          tipoActividad === "mantenimiento_6000" ||
+          tipoActividad === "kit_tiempos" ||
+          tipoActividad === "atf"
+        ) {
+          tiposCerrar.add(tipoActividad);
+        }
+      }
+      if (tipo === "mecanica") tiposCerrar.add("mecanica");
+      await cerrarCitasAbiertas({
+        vehiculoId,
+        tipos: [...tiposCerrar],
+        km,
+        exceptoId: input.citaId,
+      });
     }
   }
 
