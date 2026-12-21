@@ -955,7 +955,7 @@ export function AgendaVista({
                             ? modoRegistro === "editar"
                               ? `Fotos${ficha?.fotos ? ` · ya hay ${ficha.fotos}` : ""}`
                               : "Fotos"
-                            : `Fotos (mín. ${FOTOS_MINIMAS})`}
+                            : `Fotos (mín. ${FOTOS_MINIMAS}, las que hagan falta)`}
                         </span>
                         <input
                           type="file"
