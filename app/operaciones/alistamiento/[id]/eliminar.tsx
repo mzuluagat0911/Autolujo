@@ -38,7 +38,7 @@ export function EliminarAlistamiento({ id, carro }: { id: string; carro: string 
       router.push("/operaciones/alistamiento");
       router.refresh();
     } catch {
-      setError("No se pudo eliminar el formato. Intentá de nuevo.");
+      setError("No se pudo eliminar el movimiento. Intentá de nuevo.");
       setEliminando(false);
     }
   }
@@ -54,7 +54,7 @@ export function EliminarAlistamiento({ id, carro }: { id: string; carro: string 
           }}
           className="rounded-lg px-3.5 py-2 text-sm font-medium text-rojo ring-1 ring-rojo/30 transition hover:bg-rojo/5"
         >
-          Eliminar alistamiento
+          Eliminar movimiento
         </button>
       </div>
     );
@@ -62,12 +62,12 @@ export function EliminarAlistamiento({ id, carro }: { id: string; carro: string 
 
   return (
     <div className="mt-10 rounded-xl bg-surface p-5 ring-1 ring-rojo/30">
-      <h2 className="text-sm font-semibold text-rojo">Eliminar alistamiento de {carro}</h2>
+      <h2 className="text-sm font-semibold text-rojo">Eliminar movimiento de {carro}</h2>
 
       {paso === "motivo" ? (
         <div className="mt-3 space-y-3">
           <p className="text-sm text-muted">
-            Contanos por qué se va a eliminar este formato (por ejemplo: duplicado o carro equivocado).
+            Contanos por qué se va a eliminar este movimiento (por ejemplo: duplicado o carro equivocado).
           </p>
           <textarea
             rows={3}

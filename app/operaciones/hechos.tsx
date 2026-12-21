@@ -11,7 +11,7 @@ const ETIQUETA: Record<ClaseHecho, string> = {
   kit: "Kit",
   atf: "ATF",
   revision: "Revisión",
-  alistamiento: "Alistamiento",
+  alistamiento: "Movimiento",
   otro: "Otro",
 };
 
@@ -113,7 +113,7 @@ export function HechosMantenimiento({
               { id: "kit", label: "Kit", count: contadores.kit },
               { id: "atf", label: "ATF", count: contadores.atf },
               { id: "revision", label: "Revisión", count: contadores.revision },
-              { id: "alistamiento", label: "Alistamiento", count: contadores.alistamiento },
+              { id: "alistamiento", label: "Movimiento", count: contadores.alistamiento },
               ...(contadores.otro > 0
                 ? [{ id: "otro", label: "Otro", count: contadores.otro }]
                 : []),
@@ -141,7 +141,7 @@ export function HechosMantenimiento({
       {grupos.length === 0 ? (
         <EmptyState
           title="Nada en este periodo"
-          hint="No hay mantenimientos, revisiones ni alistamientos en estas fechas."
+          hint="No hay mantenimientos, revisiones ni movimientos en estas fechas."
         />
       ) : (
         <div className="space-y-6">

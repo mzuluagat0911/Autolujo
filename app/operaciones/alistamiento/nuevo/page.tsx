@@ -13,11 +13,11 @@ export default async function NuevoAlistamientoPage() {
     <PageShell width="form">
       <PageHeader
         eyebrow="Operaciones"
-        title="Revisión y alistamiento"
-        subtitle="Antes de un mantenimiento, una revisión o una entrega. OK si está bien. Si no, escribí la novedad y subí la foto."
+        title="Movimiento diario de vehículos"
+        subtitle="Marcá todas las novedades de ese ingreso. Quedan en la hoja de vida del carro."
         action={
           <Link href="/operaciones/alistamiento" className="text-sm font-medium underline-offset-2 hover:underline">
-            Ver formatos
+            Ver movimientos
           </Link>
         }
       />

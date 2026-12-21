@@ -23,7 +23,7 @@ const PALABRAS: { ficha: FichaId; re: RegExp }[] = [
   },
   {
     ficha: "operaciones",
-    re: /\b(mantenim|kit\s*de\s*tiempos|\bkit\b|atf|licencia|placa|revisado|chapist|hoja\s*de\s*vida|od[oó]metro|kilometr|kmdesde|atrasokm|informe\s*de\s*la\s*semana|n[eé]stor|amalia|alistamiento|agenda|lleg[oó]|anclar)/i,
+    re: /\b(mantenim|kit\s*de\s*tiempos|\bkit\b|atf|licencia|placa|revisado|chapist|hoja\s*de\s*vida|od[oó]metro|kilometr|kmdesde|atrasokm|informe\s*de\s*la\s*semana|n[eé]stor|amalia|alistamiento|movimiento\s*diario|agenda|lleg[oó]|anclar)/i,
   },
   {
     ficha: "comercial",

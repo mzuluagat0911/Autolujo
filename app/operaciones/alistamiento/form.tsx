@@ -7,7 +7,10 @@ import {
   CONCEPTOS_ALISTAMIENTO,
   FOTOS_ALISTAMIENTO,
   ITEMS_ALISTAMIENTO,
+  conceptosDe,
+  pideChecklist,
   type Alistamiento,
+  type ConceptoAlistamiento,
 } from "@/lib/operaciones/alistamiento-formato";
 import type { CarroAlistamiento } from "@/lib/operaciones/alistamiento";
 import { fotoParaSubir, mensajeFotoCliente } from "@/lib/operaciones/foto-cliente";
@@ -40,6 +43,9 @@ type Borrador = {
   intentoId: string;
   carroId: string;
   concepto: string;
+  conceptos: string[];
+  diagnostico: string;
+  detalleOtros: string;
   transmision: string;
   conductor: string;
   encargado: string;
@@ -103,7 +109,11 @@ export function FormAlistamiento({
   const esEdicion = Boolean(inicial);
   const [intentoId, setIntentoId] = useState<string>(() => inicial?.ficha.intentoId || nuevoIntentoId());
   const [carroId, setCarroId] = useState(inicial?.vehiculoId ?? "");
-  const [concepto, setConcepto] = useState<string>(inicial?.ficha.concepto ?? "");
+  const [conceptos, setConceptos] = useState<ConceptoAlistamiento[]>(() =>
+    inicial ? conceptosDe(inicial.ficha) : [],
+  );
+  const [diagnostico, setDiagnostico] = useState(inicial?.ficha.diagnostico ?? "");
+  const [detalleOtros, setDetalleOtros] = useState(inicial?.ficha.detalleOtros ?? "");
   const [transmision, setTransmision] = useState<string>(inicial?.ficha.transmision ?? "");
   const [conductor, setConductor] = useState(inicial?.ficha.conductor ?? "");
   const [encargado, setEncargado] = useState(inicial?.ficha.encargado ?? "");
@@ -160,10 +170,18 @@ export function FormAlistamiento({
       if (raw) {
         const b = JSON.parse(raw) as Partial<Borrador>;
         const fresco = typeof b.guardadoEn === "number" && Date.now() - b.guardadoEn < 24 * 60 * 60 * 1000;
-        if (fresco && (b.carroId || b.encargado || b.km || Object.keys(b.fotosBase ?? {}).length > 0)) {
+          if (fresco && (b.carroId || b.encargado || b.km || Object.keys(b.fotosBase ?? {}).length > 0)) {
           if (b.intentoId) setIntentoId(b.intentoId);
           if (b.carroId) setCarroId(b.carroId);
-          if (b.concepto) setConcepto(b.concepto);
+          if (Array.isArray(b.conceptos) && b.conceptos.length) {
+            setConceptos(b.conceptos.filter((c): c is ConceptoAlistamiento =>
+              CONCEPTOS_ALISTAMIENTO.some((x) => x.id === c),
+            ));
+          } else if (b.concepto && CONCEPTOS_ALISTAMIENTO.some((x) => x.id === b.concepto)) {
+            setConceptos([b.concepto as ConceptoAlistamiento]);
+          }
+          if (typeof b.diagnostico === "string") setDiagnostico(b.diagnostico);
+          if (typeof b.detalleOtros === "string") setDetalleOtros(b.detalleOtros);
           if (b.transmision) setTransmision(b.transmision);
           if (typeof b.conductor === "string") setConductor(b.conductor);
           if (typeof b.encargado === "string") setEncargado(b.encargado);
@@ -211,7 +229,10 @@ export function FormAlistamiento({
       const borrador: Borrador = {
         intentoId,
         carroId,
-        concepto,
+        concepto: conceptos[0] ?? "",
+        conceptos,
+        diagnostico,
+        detalleOtros,
         transmision,
         conductor,
         encargado,
@@ -234,7 +255,9 @@ export function FormAlistamiento({
     hidratado,
     intentoId,
     carroId,
-    concepto,
+    conceptos,
+    diagnostico,
+    detalleOtros,
     transmision,
     conductor,
     encargado,
@@ -257,7 +280,9 @@ export function FormAlistamiento({
     }
     setIntentoId(nuevoIntentoId());
     setCarroId("");
-    setConcepto("");
+    setConceptos([]);
+    setDiagnostico("");
+    setDetalleOtros("");
     setTransmision("");
     setConductor("");
     setEncargado("");
@@ -371,6 +396,10 @@ export function FormAlistamiento({
     e.preventDefault();
     if (guardando || hayFotoSubiendo) return;
     setError("");
+    if (conceptos.length === 0) {
+      setError("Marcá al menos un concepto.");
+      return;
+    }
 
     for (const f of FOTOS_ALISTAMIENTO) {
       if (fotosBase[f.id]?.estado !== "lista" || !fotosBase[f.id]?.path) {
@@ -385,7 +414,10 @@ export function FormAlistamiento({
       const fd = new FormData();
       fd.set("intento_id", intentoId);
       fd.set("vehiculo_id", carroId);
-      fd.set("concepto", concepto);
+      for (const c of conceptos) fd.append("conceptos", c);
+      fd.set("concepto", conceptos[0] ?? "");
+      fd.set("diagnostico", diagnostico);
+      fd.set("detalle_otros", detalleOtros);
       fd.set("transmision", transmision);
       fd.set("conductor", conductor);
       fd.set("encargado", encargado);
@@ -470,15 +502,33 @@ export function FormAlistamiento({
             <p className="mt-2 text-sm">{carro?.modelo || "—"}</p>
           </div>
         </div>
-        <Select
-          label="Concepto"
-          name="concepto"
-          required
-          placeholder="Revisión, mantenimiento o entrega"
-          value={concepto}
-          onChange={(e) => setConcepto(e.target.value)}
-          options={CONCEPTOS_ALISTAMIENTO.map((c) => ({ value: c.id, label: c.label }))}
-        />
+        <div className="sm:col-span-2">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Concepto</p>
+          <p className="mt-1 text-xs text-muted">Podés marcar varias novedades del mismo ingreso.</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {CONCEPTOS_ALISTAMIENTO.map((c) => (
+              <label key={c.id} className="flex items-center gap-2.5 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  name="conceptos"
+                  value={c.id}
+                  checked={conceptos.includes(c.id)}
+                  onChange={(e) => {
+                    setConceptos((prev) =>
+                      e.target.checked
+                        ? prev.includes(c.id)
+                          ? prev
+                          : [...prev, c.id]
+                        : prev.filter((id) => id !== c.id),
+                    );
+                  }}
+                  className="size-4 rounded border-line text-ink"
+                />
+                {c.label}
+              </label>
+            ))}
+          </div>
+        </div>
         <Select
           label="Transmisión"
           name="transmision"
@@ -499,12 +549,12 @@ export function FormAlistamiento({
           placeholder="Nombre del conductor"
         />
         <Field
-          label="Encargado de la revisión"
+          label="Encargado"
           name="encargado"
           required
           value={encargado}
           onChange={(e) => setEncargado(e.target.value)}
-          placeholder="Quién revisa el carro"
+          placeholder="Quién registra el movimiento"
         />
         <Field
           label="Fecha"
@@ -526,7 +576,35 @@ export function FormAlistamiento({
         />
       </section>
 
-      {grupos.map((g) => (
+      {conceptos.includes("mecanica") && (
+        <section className="rounded-xl bg-surface p-5 ring-1 ring-line">
+          <Textarea
+            label="Mecánica"
+            name="diagnostico"
+            required
+            rows={3}
+            value={diagnostico}
+            onChange={(e) => setDiagnostico(e.target.value)}
+            placeholder="Novedad, diagnóstico o reparación"
+          />
+        </section>
+      )}
+
+      {conceptos.includes("otros") && (
+        <section className="rounded-xl bg-surface p-5 ring-1 ring-line">
+          <Textarea
+            label="Otros"
+            name="detalle_otros"
+            required
+            rows={3}
+            value={detalleOtros}
+            onChange={(e) => setDetalleOtros(e.target.value)}
+            placeholder="Cambio de llantas, batería, abanico…"
+          />
+        </section>
+      )}
+
+      {pideChecklist(conceptos) && grupos.map((g) => (
         <section key={g.grupo}>
           <h2 className="text-sm font-semibold">{g.grupo}</h2>
           <ul className="mt-3 divide-y divide-line rounded-xl ring-1 ring-line">
@@ -602,7 +680,7 @@ export function FormAlistamiento({
       <section>
         <h2 className="text-sm font-semibold">Fotos</h2>
         <p className="mt-1 text-sm text-muted">
-          Cada foto se achica y se sube apenas la tomás. Así al tocar Guardar el formato entra al instante.
+          Cada foto se achica y se sube apenas la tomás. Así al tocar Guardar el movimiento entra al instante.
         </p>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {FOTOS_ALISTAMIENTO.map((f) => {
@@ -682,7 +760,7 @@ export function FormAlistamiento({
             ? "Guardando…"
             : esEdicion
               ? "Guardar cambios"
-              : "Guardar alistamiento"}
+              : "Guardar movimiento"}
       </button>
     </form>
   );

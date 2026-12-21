@@ -2,8 +2,11 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { etiquetaCarroUi } from "@/lib/cartera/empresa";
 import { hoyPanama } from "@/lib/cartera/fecha";
 import {
+  conceptosDe,
+  etiquetasConceptos,
+  novedadesDe,
   parseAlistamiento,
-  textoAlistamiento,
+  tituloMovimiento,
   type Alistamiento,
   type ConceptoAlistamiento,
 } from "./alistamiento-formato";
@@ -51,7 +54,7 @@ const ETIQUETA_SIN_CLIENTE: Record<string, string> = {
 };
 
 /**
- * Carros para Revisión y alistamiento: flota útil (no entregado/pagado/PT/terminación).
+ * Carros para Movimiento diario: flota útil (no entregado/pagado/PT/terminación).
  * Con contrato activo → conductor. Sin cliente (improductivo, taller, etc.) → marca del estado.
  */
 export async function carrosParaAlistamiento(): Promise<CarroAlistamiento[]> {
@@ -132,7 +135,7 @@ export async function guardarAlistamiento(input: {
       fecha: input.fecha || hoyPanama(),
       km: input.km,
       tipo: "revision",
-      titulo: `Alistamiento · ${textoAlistamiento(input.ficha).split(".")[0]}`,
+      titulo: tituloMovimiento(input.ficha),
       detalle: JSON.stringify(input.ficha),
       origen: "alistamiento",
     })
@@ -156,7 +159,7 @@ export async function actualizarAlistamiento(input: {
       vehiculo_id: input.vehiculoId,
       fecha: input.fecha || hoyPanama(),
       km: input.km,
-      titulo: `Alistamiento · ${textoAlistamiento(input.ficha).split(".")[0]}`,
+      titulo: tituloMovimiento(input.ficha),
       detalle: JSON.stringify(input.ficha),
     })
     .eq("id", input.id)
@@ -245,7 +248,7 @@ export async function eliminarAlistamientoConMotivo(input: {
     .eq("id", input.id)
     .eq("origen", "alistamiento")
     .maybeSingle();
-  if (!data) return { ok: false, msg: "Ese alistamiento ya no existe." };
+  if (!data) return { ok: false, msg: "Ese movimiento ya no existe." };
   const row = data as { id: string; vehiculo_id: string; detalle: string | null };
   const ficha = parseAlistamiento(row.detalle);
   const paths = (ficha?.fotos ?? []).map((f) => f.path).filter(Boolean);
@@ -319,19 +322,26 @@ export async function listarAlistamientos(filtros: FiltrosAlistamiento = {}): Pr
   }[]) {
     const ficha = parseAlistamiento(row.detalle);
     if (!ficha) continue;
-    if (filtros.concepto && ficha.concepto !== filtros.concepto) continue;
+    if (filtros.concepto && !conceptosDe(ficha).includes(filtros.concepto)) continue;
     const veh = uno(row.vehiculo);
     const emp = uno(veh?.empresa ?? null);
     const carro = etiquetaCarroUi(emp?.codigo, veh?.numero);
-    if (needle && !`${carro} ${ficha.encargado} ${ficha.conductor}`.toLowerCase().includes(needle)) continue;
+    if (
+      needle &&
+      !`${carro} ${ficha.encargado} ${ficha.conductor} ${ficha.diagnostico ?? ""} ${ficha.detalleOtros ?? ""} ${ficha.observacion}`
+        .toLowerCase()
+        .includes(needle)
+    ) {
+      continue;
+    }
     filas.push({
       id: row.id,
       fecha: String(row.fecha).slice(0, 10),
       km: row.km,
       carro,
-      concepto: ficha.concepto,
+      concepto: etiquetasConceptos(ficha),
       encargado: ficha.encargado,
-      novedades: ficha.items.filter((i) => !i.ok).length,
+      novedades: novedadesDe(ficha).length,
       multaAseo: ficha.multaAseo,
     });
   }
@@ -395,6 +405,4 @@ export async function alistamientoDe(id: string): Promise<{
   };
 }
 
-export function conceptoValido(v: string): v is ConceptoAlistamiento {
-  return v === "revision" || v === "mantenimiento" || v === "entrega";
-}
+export { conceptoValido } from "./alistamiento-formato";

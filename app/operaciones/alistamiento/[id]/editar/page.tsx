@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/kit";
 import { hoyPanama } from "@/lib/cartera/fecha";
-import { etiquetaConcepto } from "@/lib/operaciones/alistamiento-formato";
+import { etiquetasConceptos } from "@/lib/operaciones/alistamiento-formato";
 import { alistamientoDe, carrosParaAlistamiento } from "@/lib/operaciones/alistamiento";
 import { FormAlistamiento } from "../../form";
 
@@ -22,8 +22,8 @@ export default async function EditarAlistamientoPage({
     <PageShell width="form">
       <PageHeader
         eyebrow="Operaciones"
-        title={`Editar · ${fila.carro} · ${etiquetaConcepto(fila.ficha.concepto)}`}
-        subtitle="Podés corregir datos, novedades o reemplazar fotos. Al guardar se actualiza el formato y la hoja de vida."
+        title={`Editar · ${fila.carro} · ${etiquetasConceptos(fila.ficha)}`}
+        subtitle="Podés corregir datos, novedades o reemplazar fotos. Al guardar se actualiza el movimiento y la hoja de vida."
         action={
           <Link
             href={`/operaciones/alistamiento/${fila.id}`}
