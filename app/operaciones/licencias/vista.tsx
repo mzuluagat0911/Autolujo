@@ -63,48 +63,82 @@ function FechaLicencia({ clienteId, fecha }: { clienteId: string; fecha: string 
   );
 }
 
+type FiltroCliente = "activos" | "todos" | "sin_contrato";
+
+function esCliente(i: LicenciaItem, filtro: FiltroCliente): boolean {
+  if (filtro === "activos") return i.activo;
+  if (filtro === "sin_contrato") return !i.activo;
+  return true;
+}
+
 export function LicenciasVista({ items }: { items: LicenciaItem[] }) {
   const [q, setQ] = useState("");
+  const [clientes, setClientes] = useState<FiltroCliente>("activos");
   const [filtro, setFiltro] = useState("todas");
 
+  const deClientes = useMemo(
+    () => items.filter((i) => esCliente(i, clientes)),
+    [items, clientes],
+  );
+
   const contadores = useMemo(() => {
-    let critico = 0,
-      pronto = 0,
-      ok = 0;
+    let activos = 0;
+    let sinContrato = 0;
+    let critico = 0;
+    let pronto = 0;
+    let ok = 0;
     for (const i of items) {
+      if (i.activo) activos++;
+      else sinContrato++;
+    }
+    for (const i of deClientes) {
       const n = nivelDe(i);
       if (n === "critico") critico++;
       else if (n === "pronto") pronto++;
       else ok++;
     }
-    return { critico, pronto, ok };
-  }, [items]);
+    return { activos, sinContrato, critico, pronto, ok };
+  }, [items, deClientes]);
 
   const visibles = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return items.filter((i) => {
+    return deClientes.filter((i) => {
       if (filtro !== "todas" && nivelDe(i) !== filtro) return false;
       if (!needle) return true;
       return `${i.nombre} ${i.carro ?? ""} ${i.contacto ?? ""}`.toLowerCase().includes(needle);
     });
-  }, [items, q, filtro]);
+  }, [deClientes, q, filtro]);
 
   return (
     <div className="mt-6 space-y-4">
       <FiltersBar
         search={{ value: q, onChange: setQ }}
         searchPlaceholder="Buscar cliente, carro o contacto…"
-        chips={[
-          { id: "todas", label: "Todas", count: items.length },
-          { id: "critico", label: "Crítico", count: contadores.critico },
-          { id: "pronto", label: "Pronto", count: contadores.pronto },
-          { id: "ok", label: "Al día", count: contadores.ok },
+        chipGroups={[
+          {
+            chips: [
+              { id: "activos", label: "Activos", count: contadores.activos },
+              { id: "todos", label: "Todos", count: items.length },
+              { id: "sin_contrato", label: "Sin contrato", count: contadores.sinContrato },
+            ],
+            active: clientes,
+            onChip: (id) => setClientes(id as FiltroCliente),
+          },
+          {
+            chips: [
+              { id: "todas", label: "Todas", count: deClientes.length },
+              { id: "critico", label: "Crítico", count: contadores.critico },
+              { id: "pronto", label: "Pronto", count: contadores.pronto },
+              { id: "ok", label: "Al día", count: contadores.ok },
+            ],
+            active: filtro,
+            onChip: setFiltro,
+          },
         ]}
-        activeChip={filtro}
-        onChip={setFiltro}
         actions={
           <p className="text-sm text-muted">
-            <span className="font-medium tabular-nums text-ink">{visibles.length}</span> de {items.length}
+            <span className="font-medium tabular-nums text-ink">{visibles.length}</span> de{" "}
+            {deClientes.length}
           </p>
         }
       />

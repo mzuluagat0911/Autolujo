@@ -295,7 +295,7 @@ export function FiltersBar({
   return (
     <div className={`${shell} ${className}`}>
       {search && (
-        <label className="relative block min-w-0 flex-1 lg:max-w-md">
+        <label className="relative block min-w-56 flex-1 lg:max-w-md">
           <span className="sr-only">Buscar</span>
           <input
             value={search.value}
