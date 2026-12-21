@@ -6,6 +6,7 @@ import { hoyPanama, rangoDiaPanama } from "@/lib/cartera/fecha";
 import { partirArchivo } from "./archivo";
 import { entregaNueva } from "./entrega";
 import { esPausaPorAsesor, horasHastaSeguimiento, nombreDeWhatsApp } from "./lead";
+import { lugarFueraDeZona } from "./voz";
 
 const ETAPA_SIN_SEGUIMIENTO = new Set(["cita", "visito", "ganado", "perdido"]);
 export const MOTIVO_ARCHIVO_SILENCIO = "No respondió después de los seguimientos.";
@@ -1131,11 +1132,15 @@ export async function programarSiguienteSeguimiento(
   const sb = createServerSupabase();
   const { data } = await sb
     .from("conversaciones_comercial")
-    .select("intentos_seguimiento, modo_atencion, cerrado_at, etapa")
+    .select("intentos_seguimiento, modo_atencion, cerrado_at, etapa, lugar, proxima_accion")
     .eq("id", conversacionId)
     .maybeSingle();
   if (!data || data.modo_atencion === "humano" || data.cerrado_at) return;
   if (ETAPA_SIN_SEGUIMIENTO.has(String(data.etapa ?? ""))) return;
+  if (lugarFueraDeZona(String(data.lugar ?? "")) || /fuera de (zona|cobertura)/i.test(String(data.proxima_accion ?? ""))) {
+    await cancelarSeguimientosComercial(conversacionId, "El lead quedó fuera de zona.");
+    return;
+  }
   if (await tieneCitaAbierta(sb, conversacionId)) return;
   const intento = Number(data.intentos_seguimiento ?? 0) + 1;
   const horas = horasHastaSeguimiento(temperatura, intento);

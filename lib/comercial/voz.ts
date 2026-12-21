@@ -11,6 +11,7 @@ import {
   textoJornadaHoy,
   textoJornadaNormal,
 } from "./feriados";
+import { diaSemana } from "@/lib/cartera/fecha";
 import { mensajePedirHora, sedeDesdeTexto } from "./sedes";
 
 const SIGUE = "Cuénteme qué carro le llama más y le dejo la visita en la sede que le quede.";
@@ -175,8 +176,14 @@ const INCLUYE =
   "En la letra van los feriados a media cuenta, el mantenimiento de esa fila y el día de cumpleaños si el año lo trae. El seguro se explica en la visita. ¿Qué año le interesa?";
 const ABONO_FLEX =
   "El abono de la tabla es el de esa fila. Uno mayor o partido se conversa en la visita; no le armo otra letra por aquí. ¿Le agendo para verlo?";
-const RIO =
-  "Rio no lo tenemos. El Kia que manejamos es el Soluto, desde 2024. ¿Le llama más ese o el Grand i10?";
+const OTRO_MODELO =
+  "Manejamos Hyundai Grand i10 y Kia Soluto, según disponibilidad. En la visita le confirman el carro. ¿Cuál le llama más?";
+const SAN_LORENZO =
+  "San Lorenzo puede quedar en Panamá, en Panamá Oeste o en el interior. ¿En cuál de esas zonas está?";
+const FALLA_MECANICA =
+  "Si hay un fallo mecánico, avíseme y el equipo le indica el paso. El detalle del contrato se ve en la entrevista. ¿Sigue con la visita para ver el carro?";
+const NO_ENTENDI =
+  "Cuénteme un poco más y le respondo. ¿Qué carro le llama más?";
 const GRACIAS =
   "Cuando quiera me escribe y le dejo la visita. Que le vaya bien.";
 const MANANA_HORAS =
@@ -361,8 +368,34 @@ function respuestasDistintas(cliente: string): boolean {
   return /no son las mismas|no coincid|respuestas distintas|varios lugares/.test(plano(cliente));
 }
 
-function seRetira(cliente: string): boolean {
-  return /no me conven|no segu[ií]|no me sirve|dej[eé] de escribir/.test(plano(cliente));
+export function clienteSeRetira(cliente: string): boolean {
+  const c = plano(cliente);
+  if (/^(nop|nope|nel|nah)$/.test(c)) return true;
+  return /no me conven|no segu[ií]|no me sirve|dej[eé] de escribir|no gracias|dejelo asi|ya no gracias/.test(c);
+}
+
+export function lugarFueraDeZona(texto: string): boolean {
+  return ZONA_FUERA.test(texto);
+}
+
+function pideAclararSanLorenzo(cliente: string): boolean {
+  const c = plano(cliente);
+  if (!/\bsan lorenzo\b/.test(c)) return false;
+  return !/\bpanama oeste\b|\bpanama\b|\binterior\b|\bsan miguelito\b|\bchorrera\b|\barraijan\b/.test(c);
+}
+
+function pideOtroModelo(cliente: string): boolean {
+  const c = plano(cliente);
+  return /\bsportage\b|\bpicanto\b|\btucson\b|\bsorento\b|\brio\b|\baccent\b|\belantra\b|\btucson\b|\bseltos\b|\bsonet\b/.test(c)
+    && !/rio hato/.test(c);
+}
+
+function niegaOtroModelo(texto: string): boolean {
+  return /no (lo |la |los )?tenemos|no manejamos|no contamos/.test(plano(texto));
+}
+
+function pideFallaMecanica(cliente: string): boolean {
+  return /fallo mecan|falla mecan|macanic|mecanico|mecanica/.test(plano(cliente));
 }
 
 function pideUsados(cliente: string): boolean {
@@ -517,7 +550,11 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
     });
   }
   if (pideAsesorHumano(cliente)) return MENSAJE_ASESOR;
-  if (seRetira(cliente) && !/que le vaya bien/.test(t)) return RETIRO;
+  if (clienteSeRetira(cliente) && !/que le vaya bien/.test(t)) return RETIRO;
+  if (/no le entendi|no comprendo|escribalo de nuevo|no le entendi bien/.test(t)) {
+    return conCierreVisita(NO_ENTENDI, hayCita);
+  }
+  if (pideAclararSanLorenzo(cliente)) return SAN_LORENZO;
   if (respuestasDistintas(cliente) && !explicaSemana(texto) && !explicaPago(texto)) {
     return conCierreVisita(
       "Tiene razón, le dejo una sola cuenta. La letra es diaria. La semana es esa letra por 6, de lunes a sábado, y la quincena es la letra por 15. Siempre por adelantado. ¿Qué año está mirando?",
@@ -577,6 +614,12 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
     return conCierreVisita(LLANTAS, hayCita);
   }
   if (/colision|choque|siniestr|accidente/.test(c) && !/\bavis/.test(t)) return conCierreVisita(COLISION, hayCita);
+  if (pideFallaMecanica(cliente) && !/equipo le indica|entrevista/.test(t)) {
+    return conCierreVisita(FALLA_MECANICA, hayCita);
+  }
+  if (pideOtroModelo(cliente) && (niegaOtroModelo(texto) || !/soluto|i10|hyundai|disponib/.test(t))) {
+    return conCierreVisita(OTRO_MODELO, hayCita);
+  }
   if (/recibo/.test(t) && /familiar/.test(t)) return conCierreVisita(RECIBO, hayCita);
   if (/cuando sepa|me avisa|cuando pueda|cuando tenga/.test(t)) return CUPO;
   if (/domingo/.test(c) && /chorrera/.test(t) && !/solo abre juan|solo juan diaz|domingo solo/.test(t)) {
@@ -587,6 +630,19 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
     return textoFeriado(fecha);
   }
   // Nunca dejes pasar un "hoy/ese día es feriado" inventado.
+  if (
+    opts?.hoy
+    && /\bhoy\b/.test(t)
+    && /cierra al mediodia|hasta las 12|de 08:00 a 12:00|de 8:00 a 12:00|ese dia se cita de/.test(t)
+  ) {
+    const op = jornadaOperativa(opts.hoy);
+    if (!op || op.tipo === "habitual") {
+      const dia = diaSemana(opts.hoy);
+      if (dia >= 1 && dia <= 5) {
+        return "Hoy abrimos de 8:00 a.m. a 4:00 p.m. en Juan Díaz y en La Chorrera. ¿A qué hora le queda mejor?";
+      }
+    }
+  }
   if (afirmaQueEsFeriado(texto)) {
     const fecha = fechaMencionada(cliente, opts?.hoy ?? "") ?? opts?.hoy ?? null;
     if (!fecha || !esDiaEspecialComercial(fecha)) {
@@ -612,7 +668,7 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
   if (pideAbonoFlex(cliente) && /un solo pago|se entrega en un solo|no se (puede|parte)/.test(t)) {
     return conCierreVisita(ABONO_FLEX, hayCita);
   }
-  if (pideKiaRio(cliente) && !/soluto/.test(t)) return conCierreVisita(RIO, hayCita);
+  if (pideKiaRio(cliente) && !/soluto/.test(t)) return conCierreVisita(OTRO_MODELO, hayCita);
   if (esAgradecimientoCierre(cliente) && /juan diaz o la chorrera|le agendo|que sede/.test(t)) {
     return GRACIAS;
   }

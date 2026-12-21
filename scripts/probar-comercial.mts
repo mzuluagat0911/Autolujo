@@ -811,5 +811,40 @@ assert.equal(
 assert.equal(validarHorario("juan_diaz", "2026-12-19", "13:00")?.includes("12:00"), true);
 assert.equal(validarHorario("chorrera", "2026-12-21", "13:00"), null);
 assert.equal(validarHorario("chorrera", "2026-12-26", "13:00")?.includes("12:00"), true);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-24",
+    textosCliente: ["24", "Para hoy puedo agendar a las 3"],
+    textosTodos: ["24", "Para hoy puedo agendar a las 3"],
+    hoy: "2026-12-21",
+  }),
+  "2026-12-21",
+);
+assert.ok(MENSAJE_BIENVENIDA.includes("Según disponibilidad"));
+assert.equal(MENSAJE_BIENVENIDA.includes("Ya tenemos"), false);
+assert.ok(
+  mensajeNaturalLucia("No tenemos Sportage. Tenemos Hyundai Grand i10 y Kia Soluto.", "Tienen Kia Sportage?").includes(
+    "según disponibilidad",
+  ),
+);
+assert.equal(
+  mensajeNaturalLucia("No tenemos Sportage.", "Tienen Kia Sportage?").includes("No tenemos"),
+  false,
+);
+assert.ok(
+  mensajeNaturalLucia("San Lorenzo queda en la zona.", "San Lorenzo").includes("Panamá Oeste"),
+);
+assert.ok(
+  mensajeNaturalLucia(
+    "El equipo asume los fallos mecánicos durante el contrato.",
+    "Y si el carro maneja un fallo macanico quien lo asume",
+  ).includes("el equipo le indica el paso"),
+);
+assert.ok(mensajeNaturalLucia("¿Le agendo el sábado?", "Nop").includes("Entendido"));
+assert.equal(mensajeNaturalLucia("¿Le agendo el sábado?", "Nop").includes("sábado"), false);
+assert.ok(
+  mensajeNaturalLucia("Hoy La Chorrera cierra al mediodía.", "Hoy a las 2", { hoy: "2026-12-21" }).includes("4:00"),
+);
+assert.ok(mensajeNaturalLucia("No le entendí, escríbalo de nuevo.", "La letra del 2024").includes("Cuénteme"));
 
 console.log("CRM comercial: clasificación, citas, piloto y resultados OK");

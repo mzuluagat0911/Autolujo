@@ -4,7 +4,7 @@ export const MENSAJE_BIENVENIDA = [
   "",
   "Al continuar con la conversación, está aceptando nuestra política de privacidad, que puede encontrar en este link: https://bit.ly/tratamientodedatosautolujopanama",
   "",
-  "Ya tenemos Hyundai Grand i10 desde 2020 y Kia Soluto desde 2024, hasta 2027, con:",
+  "Según disponibilidad manejamos Hyundai Grand i10 desde 2020 y Kia Soluto desde 2024, hasta 2027. El carro se confirma en la visita. Los valores son:",
   "",
   "✅ Letra desde $25 diarios en el Hyundai Grand i10 2020, de lunes a sábado. Los primeros tres domingos se pagan y a partir de ahí son libres",
   "✅ Mantenimientos incluidos según el año",
