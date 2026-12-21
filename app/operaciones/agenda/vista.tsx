@@ -8,6 +8,7 @@ import {
   useTransition,
   type FormEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { Band, EmptyState, FilterChip, FiltersBar, StatusChip } from "@/components/kit";
 import { Field, Select, Textarea } from "@/components/form";
 import {
@@ -165,6 +166,7 @@ export function AgendaVista({
     msg: string;
     whatsapp: boolean;
   } | null>(null);
+  const [detalleMovil, setDetalleMovil] = useState(false);
 
   const rangoActual = useMemo(
     () => rangoPeriodo(periodo, fechaHoy, fechaPuntual),
@@ -181,7 +183,11 @@ export function AgendaVista({
         const res = await cargarAgenda({ desde, hasta, estado: "todas" });
         if (res.error) setAviso(res.error);
         setCitas(res.filas);
-        setSel((prev) => (res.filas.some((c) => c.id === prev) ? prev : res.filas[0]?.id ?? null));
+        setSel((prev) => {
+          const sigue = res.filas.some((c) => c.id === prev);
+          if (!sigue) setDetalleMovil(false);
+          return sigue ? prev : res.filas[0]?.id ?? null;
+        });
       } finally {
         setCargandoRango(false);
       }
@@ -226,6 +232,25 @@ export function AgendaVista({
     }
     start(async () => setNotas(await cargarNotasCita(sel)));
   }, [sel]);
+
+  useEffect(() => {
+    if (!detalleMovil) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function cerrarConEscape(e: KeyboardEvent) {
+      if (e.key === "Escape" && !registroAbierto) setDetalleMovil(false);
+    }
+    window.addEventListener("keydown", cerrarConEscape);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", cerrarConEscape);
+    };
+  }, [detalleMovil, registroAbierto]);
+
+  function abrirCita(id: string) {
+    setSel(id);
+    if (window.matchMedia("(max-width: 1279px)").matches) setDetalleMovil(true);
+  }
 
   function crear(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -353,11 +378,12 @@ export function AgendaVista({
     carros.find((c) => c.vehiculoId === vehiculoId)?.sede ?? "";
 
   return (
-    <div className="mt-8 space-y-10">
+    <div className="mt-8 flex flex-col gap-10">
       {aviso && (
         <p className="rounded-lg bg-ambar-wash px-4 py-3 text-sm text-ink ring-1 ring-ambar/40">{aviso}</p>
       )}
 
+      <div className="order-2 xl:order-1">
       <Band title="Nueva cita">
         <form
           ref={formNuevaRef}
@@ -415,14 +441,15 @@ export function AgendaVista({
           </div>
         </form>
       </Band>
+      </div>
 
       {citaGuardada && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
           onClick={() => window.location.reload()}
         >
           <div
-            className="w-full max-w-md rounded-xl bg-surface p-6 shadow-xl ring-1 ring-line"
+            className="w-full max-w-md rounded-t-xl bg-surface p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-xl ring-1 ring-line sm:rounded-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-verde">Listo</p>
@@ -451,6 +478,7 @@ export function AgendaVista({
         </div>
       )}
 
+      <div className="order-1 space-y-10 xl:order-2">
       {atendidosHoy.length > 0 && (
         <Band title={`Atendidos hoy · ${fechaCorta(fechaHoy)}`}>
           <div className="overflow-x-auto rounded-xl ring-1 ring-line">
@@ -550,61 +578,112 @@ export function AgendaVista({
             }
           />
 
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
             {visibles.length === 0 ? (
               <EmptyState title="Sin citas en esta ventana" hint="Agendá arriba o cambiá el filtro." />
             ) : (
-              <div className="overflow-x-auto rounded-xl ring-1 ring-line">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-line text-left text-[11px] uppercase tracking-[0.1em] text-muted">
-                      <th className="px-4 py-3 font-medium">Carro</th>
-                      <th className="px-4 py-3 font-medium">Fecha</th>
-                      <th className="px-4 py-3 font-medium">Tipo</th>
-                      <th className="px-4 py-3 font-medium">Sede</th>
-                      <th className="px-4 py-3 font-medium">Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibles.map((c) => (
-                      <tr
-                        key={c.id}
-                        onClick={() => setSel(c.id)}
-                        className={`cursor-pointer border-b border-line last:border-0 hover:bg-surface-2 ${
-                          sel === c.id ? "bg-surface-2" : "bg-surface"
-                        }`}
+              <div className="min-w-0">
+                <ul className="space-y-2 xl:hidden">
+                  {visibles.map((c) => (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        onClick={() => abrirCita(c.id)}
+                        className="w-full rounded-xl bg-surface px-4 py-3.5 text-left ring-1 ring-line"
                       >
-                        <td className="px-4 py-3">
-                          <p className="font-semibold tabular-nums text-ink">{c.carro}</p>
-                          {c.clienteNombre && (
-                            <p className="mt-0.5 text-xs text-muted">{c.clienteNombre}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 tabular-nums text-ink">
-                          {fechaCorta(c.fecha)}
-                          {c.horaTexto ? (
-                            <span className="block text-xs text-muted">{c.horaTexto}</span>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3 text-muted">{etiquetaTipoCita(c.tipo)}</td>
-                        <td className="px-4 py-3 text-muted">{c.sucursalEtiqueta}</td>
-                        <td className="px-4 py-3">
+                        <span className="flex items-start justify-between gap-3">
+                          <span>
+                            <span className="block font-semibold tabular-nums text-ink">{c.carro}</span>
+                            {c.clienteNombre ? (
+                              <span className="mt-0.5 block text-xs text-muted">{c.clienteNombre}</span>
+                            ) : null}
+                          </span>
                           <StatusChip tone={tonoEstado(c.estado)}>{labelEstado(c.estado)}</StatusChip>
-                        </td>
+                        </span>
+                        <span className="mt-2 block text-sm tabular-nums text-ink">
+                          {fechaCorta(c.fecha)}
+                          {c.horaTexto ? ` · ${c.horaTexto}` : ""}
+                        </span>
+                        <span className="mt-0.5 block text-sm text-muted">
+                          {etiquetaTipoCita(c.tipo)} · {c.sucursalEtiqueta}
+                        </span>
+                        <span className="mt-2 block text-xs font-medium text-ink">
+                          Tocá para marcar llegada y registrar
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden min-w-0 overflow-x-auto rounded-xl ring-1 ring-line xl:block">
+                  <table className="w-full table-fixed text-sm">
+                    <thead>
+                      <tr className="border-b border-line text-left text-[11px] uppercase tracking-[0.1em] text-muted">
+                        <th className="w-[20%] px-3 py-3 font-medium">Carro</th>
+                        <th className="w-[18%] px-3 py-3 font-medium">Fecha</th>
+                        <th className="w-[24%] px-3 py-3 font-medium">Tipo</th>
+                        <th className="w-[16%] px-3 py-3 font-medium">Sede</th>
+                        <th className="w-[22%] px-3 py-3 font-medium">Estado</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {visibles.map((c) => (
+                        <tr
+                          key={c.id}
+                          onClick={() => abrirCita(c.id)}
+                          className={`cursor-pointer border-b border-line last:border-0 hover:bg-surface-2 ${
+                            sel === c.id ? "bg-surface-2" : "bg-surface"
+                          }`}
+                        >
+                          <td className="px-3 py-3">
+                            <p className="font-semibold tabular-nums text-ink">{c.carro}</p>
+                            {c.clienteNombre && (
+                              <p className="mt-0.5 truncate text-xs text-muted">{c.clienteNombre}</p>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 tabular-nums text-ink">
+                            {fechaCorta(c.fecha)}
+                            {c.horaTexto ? (
+                              <span className="block text-xs text-muted">{c.horaTexto}</span>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-3 text-muted">{etiquetaTipoCita(c.tipo)}</td>
+                          <td className="px-3 py-3 text-muted">{c.sucursalEtiqueta}</td>
+                          <td className="px-3 py-3">
+                            <StatusChip tone={tonoEstado(c.estado)}>{labelEstado(c.estado)}</StatusChip>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
-            <aside className="rounded-xl bg-surface p-5 ring-1 ring-line lg:sticky lg:top-4 lg:self-start">
+            <aside
+              className={
+                detalleMovil
+                  ? "fixed inset-0 z-50 flex flex-col bg-paper xl:sticky xl:inset-auto xl:top-4 xl:z-auto xl:block xl:self-start xl:rounded-xl xl:bg-surface xl:p-5 xl:ring-1 xl:ring-line"
+                  : "hidden rounded-xl bg-surface p-5 ring-1 ring-line xl:sticky xl:top-4 xl:block xl:self-start"
+              }
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 xl:hidden">
+                <button
+                  type="button"
+                  onClick={() => setDetalleMovil(false)}
+                  className="min-h-11 rounded-lg px-2 text-sm font-medium text-ink"
+                >
+                  Citas
+                </button>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Detalle</p>
+                <span className="w-12" aria-hidden="true" />
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-4 xl:overflow-visible xl:p-0">
               {!elegida ? (
                 <EmptyState title="Elegí una cita" hint="Confirmá llegada, registrá el trabajo y comentá." />
               ) : (
                 <div className="space-y-5">
                   <div>
-                    <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                    <p className="hidden text-[11px] font-medium uppercase tracking-[0.12em] text-muted xl:block">
                       Detalle
                     </p>
                     <h3 className="mt-1 text-lg font-semibold tracking-tight text-ink">
@@ -630,12 +709,12 @@ export function AgendaVista({
                   </div>
 
                   {elegida.estado !== "hecha" && elegida.estado !== "cancelada" && (
-                    <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+                    <div className="grid grid-cols-2 gap-2 border-t border-line pt-4 xl:flex xl:flex-wrap">
                       <button
                         type="button"
                         disabled={pending}
                         onClick={() => asistir("llego")}
-                        className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
+                        className="min-h-11 rounded-lg bg-ink px-3 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                       >
                         Llegó
                       </button>
@@ -643,7 +722,7 @@ export function AgendaVista({
                         type="button"
                         disabled={pending}
                         onClick={() => asistir("no_llego", "No asistió a la cita")}
-                        className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-ambar ring-1 ring-ambar/40 hover:bg-ambar-wash disabled:opacity-50"
+                        className="min-h-11 rounded-lg bg-white px-3 py-2.5 text-sm font-medium text-ambar ring-1 ring-ambar/40 hover:bg-ambar-wash disabled:opacity-50"
                       >
                         No llegó
                       </button>
@@ -651,7 +730,7 @@ export function AgendaVista({
                         type="button"
                         disabled={pending}
                         onClick={() => asistir("cancelada", "Cita cancelada")}
-                        className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-ink ring-1 ring-line hover:bg-surface-2 disabled:opacity-50"
+                        className="col-span-2 min-h-11 rounded-lg bg-white px-3 py-2.5 text-sm font-medium text-ink ring-1 ring-line hover:bg-surface-2 disabled:opacity-50 xl:col-span-1"
                       >
                         Cancelar
                       </button>
@@ -670,7 +749,7 @@ export function AgendaVista({
                           setActividadesSel([actividadDeTipoCita(elegida.tipo)]);
                           setRegistroAbierto(true);
                         }}
-                        className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
+                        className="min-h-11 w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                       >
                         Registrar actividades
                       </button>
@@ -695,7 +774,7 @@ export function AgendaVista({
                             setRegistroAbierto(true);
                           });
                         }}
-                        className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
+                        className="min-h-11 w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                       >
                         Completar datos
                       </button>
@@ -705,9 +784,11 @@ export function AgendaVista({
                     </div>
                   )}
 
-                  {(registroAbierto || registroOk) && (
+                  {(registroAbierto || registroOk) &&
+                    typeof document !== "undefined" &&
+                    createPortal(
                     <div
-                      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
                       onClick={() => {
                         if (pending) return;
                         setRegistroAbierto(false);
@@ -715,7 +796,7 @@ export function AgendaVista({
                       }}
                     >
                       <div
-                        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-surface p-6 shadow-xl ring-1 ring-line"
+                        className="max-h-[100dvh] w-full max-w-lg overflow-y-auto rounded-t-xl bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl ring-1 ring-line sm:max-h-[90vh] sm:rounded-xl sm:p-6"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {registroOk ? (
@@ -964,7 +1045,7 @@ export function AgendaVista({
                           multiple
                           required={modoRegistro === "nuevo" && visitaPideFotos(actividadesSel)}
                           onChange={(e) => setFotoCount(e.target.files?.length ?? 0)}
-                          className="w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
+                          className="w-full max-w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-white"
                         />
                         <span className="text-xs text-muted">
                           Cámara o galería. Se achican al guardar.
@@ -1013,7 +1094,7 @@ export function AgendaVista({
                       <button
                         type="submit"
                         disabled={pending || (modoRegistro === "nuevo" && actividadesSel.length === 0)}
-                        className="w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
+                        className="min-h-11 w-full rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-50"
                       >
                         {pending
                           ? "Guardando…"
@@ -1024,7 +1105,8 @@ export function AgendaVista({
                     </form>
                         )}
                       </div>
-                    </div>
+                    </div>,
+                    document.body,
                   )}
 
                   <form onSubmit={comentar} className="space-y-3 border-t border-line pt-4">
@@ -1032,7 +1114,7 @@ export function AgendaVista({
                     <button
                       type="submit"
                       disabled={pending}
-                      className="rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-ink ring-1 ring-line hover:bg-surface-2 disabled:opacity-50"
+                      className="min-h-11 rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-ink ring-1 ring-line hover:bg-surface-2 disabled:opacity-50"
                     >
                       Guardar comentario
                     </button>
@@ -1065,10 +1147,12 @@ export function AgendaVista({
                   </div>
                 </div>
               )}
+              </div>
             </aside>
           </div>
         </div>
       </Band>
+      </div>
     </div>
   );
 }
