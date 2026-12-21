@@ -16,7 +16,7 @@ import {
   visitaPideKm,
   type ActividadTaller,
 } from "./actividades-taller";
-import { cerrarCitasAbiertas } from "./ancla-visita";
+import { anclaAvanza, cerrarCitasAbiertas } from "./ancla-visita";
 import { extensionFoto, tipoFoto } from "./foto-archivo";
 
 export const ITEMS_FULL = [
@@ -271,18 +271,30 @@ export async function guardarRegistroTaller(
       await sb.from("registros_taller").delete().eq("id", registroId);
     }
 
+    const { data: carroAncla } = await sb
+      .from("vehiculos")
+      .select("fecha_ultima_revision, fecha_ultimo_mantenimiento")
+      .eq("id", vehiculoId)
+      .maybeSingle();
+    const anclas = carroAncla as {
+      fecha_ultima_revision: string | null;
+      fecha_ultimo_mantenimiento: string | null;
+    } | null;
+
     if (hechas.includes("revision")) {
       proximaFecha = sumarDias(fecha, DIAS_REVISION_MENSUAL);
-      const { error: anclaErr } = await sb
-        .from("vehiculos")
-        .update({ fecha_ultima_revision: fecha })
-        .eq("id", vehiculoId);
-      if (anclaErr) {
-        await borrarRegistro();
-        return {
-          ok: false,
-          msg: `El registro no ancló la revisión: ${anclaErr.message}. Volvé a guardar.`,
-        };
+      if (anclaAvanza(fecha, anclas?.fecha_ultima_revision)) {
+        const { error: anclaErr } = await sb
+          .from("vehiculos")
+          .update({ fecha_ultima_revision: fecha })
+          .eq("id", vehiculoId);
+        if (anclaErr) {
+          await borrarRegistro();
+          return {
+            ok: false,
+            msg: `El registro no ancló la revisión: ${anclaErr.message}. Volvé a guardar.`,
+          };
+        }
       }
       const { error: evErr } = await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
@@ -300,15 +312,17 @@ export async function guardarRegistroTaller(
     }
 
     if (hechas.includes("mantenimiento")) {
-      const patch: Record<string, unknown> = { fecha_ultimo_mantenimiento: fecha };
-      if (km != null) patch.km_ultimo_mantenimiento = km;
-      const { error: anclaErr } = await sb.from("vehiculos").update(patch).eq("id", vehiculoId);
-      if (anclaErr) {
-        await borrarRegistro();
-        return {
-          ok: false,
-          msg: `El FULL no ancló el km/fecha: ${anclaErr.message}. Volvé a guardar.`,
-        };
+      if (anclaAvanza(fecha, anclas?.fecha_ultimo_mantenimiento)) {
+        const patch: Record<string, unknown> = { fecha_ultimo_mantenimiento: fecha };
+        if (km != null) patch.km_ultimo_mantenimiento = km;
+        const { error: anclaErr } = await sb.from("vehiculos").update(patch).eq("id", vehiculoId);
+        if (anclaErr) {
+          await borrarRegistro();
+          return {
+            ok: false,
+            msg: `El FULL no ancló el km/fecha: ${anclaErr.message}. Volvé a guardar.`,
+          };
+        }
       }
       await sb.from("vehiculo_eventos").insert({
         vehiculo_id: vehiculoId,
@@ -650,8 +664,11 @@ export async function completarRegistroTaller(
     .eq("id", vehiculoId)
     .maybeSingle();
   const ancla = (vh as { fecha_ultimo_mantenimiento: string | null } | null)?.fecha_ultimo_mantenimiento;
-  if (ancla && String(ancla).slice(0, 10) === fecha) {
-    await sb.from("vehiculos").update({ km_ultimo_mantenimiento: km }).eq("id", vehiculoId);
+  if (anclaAvanza(fecha, ancla)) {
+    await sb
+      .from("vehiculos")
+      .update({ fecha_ultimo_mantenimiento: fecha, km_ultimo_mantenimiento: km })
+      .eq("id", vehiculoId);
   }
 
   if (comentario) {
