@@ -7,6 +7,7 @@ import {
   type Alistamiento,
   type ConceptoAlistamiento,
 } from "./alistamiento-formato";
+import { anclarVisitaCarro, tiposCitaDeConcepto } from "./ancla-visita";
 import { extensionFoto, tipoFoto } from "./foto-archivo";
 
 const BUCKET = "comprobantes";
@@ -139,6 +140,7 @@ export async function guardarAlistamiento(input: {
     .select("id")
     .single();
   if (error || !data) return { ok: false, msg: error?.message ?? "No pude guardar el formato." };
+  await anclarAlistamiento(input.vehiculoId, input.fecha || hoyPanama(), input.km, input.ficha.concepto);
   return { ok: true, id: (data as { id: string }).id };
 }
 
@@ -162,7 +164,26 @@ export async function actualizarAlistamiento(input: {
     .eq("id", input.id)
     .eq("origen", "alistamiento");
   if (error) return { ok: false, msg: error.message };
+  await anclarAlistamiento(input.vehiculoId, input.fecha || hoyPanama(), input.km, input.ficha.concepto);
   return { ok: true };
+}
+
+async function anclarAlistamiento(
+  vehiculoId: string,
+  fecha: string,
+  km: number | null,
+  concepto: string,
+) {
+  const tipos = tiposCitaDeConcepto(concepto);
+  if (tipos.length === 0) return;
+  await anclarVisitaCarro({
+    vehiculoId,
+    fecha,
+    km,
+    revision: concepto === "revision",
+    mantenimiento: concepto === "mantenimiento",
+    tiposCita: tipos,
+  });
 }
 
 export async function ponerFotosAlistamiento(id: string, ficha: Alistamiento): Promise<{ ok: true } | { ok: false; msg: string }> {

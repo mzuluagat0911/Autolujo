@@ -287,6 +287,38 @@ export async function crearCitaTaller(input: {
   }
 
   const sb = createServerSupabase();
+  const { data: abierta } = await sb
+    .from("citas_taller")
+    .select("id, fecha")
+    .eq("vehiculo_id", vehiculoId)
+    .eq("tipo", input.tipo)
+    .in("estado", ["programada", "llego"])
+    .order("fecha", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (abierta) {
+    const cuando = String((abierta as { fecha: string }).fecha).slice(0, 10).split("-").reverse().join("/");
+    return {
+      ok: false,
+      msg: `Ese carro ya tiene una cita de ${etiquetaTipoCita(input.tipo).toLowerCase()} el ${cuando}. No se agenda otra igual.`,
+    };
+  }
+  const { data: hechaHoy } = await sb
+    .from("citas_taller")
+    .select("id")
+    .eq("vehiculo_id", vehiculoId)
+    .eq("tipo", input.tipo)
+    .eq("fecha", fecha)
+    .eq("estado", "hecha")
+    .limit(1)
+    .maybeSingle();
+  if (hechaHoy) {
+    return {
+      ok: false,
+      msg: `Ese carro ya tiene hecha la cita de ${etiquetaTipoCita(input.tipo).toLowerCase()} de ese día.`,
+    };
+  }
+
   let clienteId = input.clienteId ?? null;
   if (!clienteId) {
     const { data: c } = await sb

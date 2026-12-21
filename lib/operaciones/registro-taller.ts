@@ -5,6 +5,7 @@ import { hoyPanama, sumarDias } from "@/lib/cartera/fecha";
 import { DIAS_REVISION_MENSUAL } from "./alertas";
 import { etiquetaSedeTaller, type SedeTaller } from "./sede-entrega";
 import type { TipoCitaTaller } from "./agenda";
+import { cerrarCitasAbiertas } from "./ancla-visita";
 import { extensionFoto, tipoFoto } from "./foto-archivo";
 
 export const ITEMS_FULL = [
@@ -157,6 +158,15 @@ export async function guardarRegistroTaller(
   }
 
   const sb = createServerSupabase();
+  if (input.citaId) {
+    const { data: ya } = await sb
+      .from("registros_taller")
+      .select("id")
+      .eq("cita_id", input.citaId)
+      .limit(1)
+      .maybeSingle();
+    if (ya) return { ok: false, msg: "Esa cita ya tiene el registro guardado." };
+  }
   let proximaFecha: string | null = null;
   const transmision = input.transmision ?? null;
   const precioLista = transmision ? precioListaKit(transmision) : null;
@@ -345,6 +355,14 @@ export async function guardarRegistroTaller(
         ok: false,
         msg: `Registro guardado, pero la cita no pasó a hecha: ${citaErr.message}. Revisá la agenda.`,
       };
+    }
+    if (asistencia === "llego") {
+      await cerrarCitasAbiertas({
+        vehiculoId,
+        tipos: [tipo],
+        km,
+        exceptoId: input.citaId,
+      });
     }
   }
 
