@@ -237,7 +237,12 @@ export async function buscarAlistamientoDuplicado(input: {
     }
     const creadoMs = Date.parse(row.created_at);
     const haceMs = Number.isFinite(creadoMs) ? ahora - creadoMs : Infinity;
-    if (haceMs >= 0 && haceMs <= 10 * 60 * 1000 && ficha.encargado.trim().toLowerCase() === encNorm) {
+    if (
+      encNorm.length >= 2 &&
+      haceMs >= 0 &&
+      haceMs <= 10 * 60 * 1000 &&
+      ficha.encargado.trim().toLowerCase() === encNorm
+    ) {
       return { id: row.id, motivo: "reciente" };
     }
   }

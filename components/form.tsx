@@ -84,7 +84,7 @@ export function Select({
         className={INPUT}
       >
         {placeholder && (
-          <option value="" disabled>
+          <option value="" disabled={required}>
             {placeholder}
           </option>
         )}

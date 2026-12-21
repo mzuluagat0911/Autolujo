@@ -9,6 +9,7 @@ import {
   conceptoValido,
   leerConceptos,
   pideChecklist,
+  soloOtros,
   type Alistamiento,
   type ConceptoAlistamiento,
   type FotoAlistamiento,
@@ -40,6 +41,24 @@ function conceptosDeForm(formData: FormData): ConceptoAlistamiento[] {
   if (marcados.length) return marcados;
   const uno = String(formData.get("concepto") ?? "").trim();
   return conceptoValido(uno) ? [uno] : [];
+}
+
+function datosOpcionales(
+  conceptos: ConceptoAlistamiento[],
+  encargado: string,
+  transmisionRaw: string,
+): { ok: true; transmision: "manual" | "automatico" | "" } | { ok: false; msg: string } {
+  const transmision =
+    transmisionRaw === "manual" || transmisionRaw === "automatico" ? transmisionRaw : "";
+  if (soloOtros(conceptos)) {
+    if (transmisionRaw && !transmision) {
+      return { ok: false, msg: "Marcá si la transmisión es manual o automática." };
+    }
+    return { ok: true, transmision };
+  }
+  if (encargado.length < 2) return { ok: false, msg: "Falta quién registra el movimiento." };
+  if (!transmision) return { ok: false, msg: "Marcá si la transmisión es manual o automática." };
+  return { ok: true, transmision };
 }
 
 export async function subirFotoAlistamientoAction(formData: FormData) {
@@ -99,16 +118,17 @@ export async function guardarAlistamientoAction(formData: FormData) {
   if (conceptos.includes("otros") && detalleOtros.length < 2) {
     return { ok: false as const, msg: "En Otros escribí qué se le hizo al carro." };
   }
-  if (encargado.length < 2) return { ok: false as const, msg: "Falta quién registra el movimiento." };
-  if (transmision !== "manual" && transmision !== "automatico") {
-    return { ok: false as const, msg: "Marcá si la transmisión es manual o automática." };
-  }
+  const datos = datosOpcionales(conceptos, encargado, transmision);
+  if (!datos.ok) return { ok: false as const, msg: datos.msg };
   if (!Number.isFinite(aseo) || aseo < 1 || aseo > 10) {
     return { ok: false as const, msg: "El aseo va de 1 a 10." };
   }
   const km = kmRaw ? Number(kmRaw) : null;
   if (km != null && (!Number.isFinite(km) || km < 0 || km > 800_000)) {
     return { ok: false as const, msg: "El kilometraje no es válido." };
+  }
+  if (!soloOtros(conceptos) && km == null) {
+    return { ok: false as const, msg: "Falta el kilometraje del tablero." };
   }
 
   const conChecklist = pideChecklist(conceptos);
@@ -197,7 +217,7 @@ export async function guardarAlistamientoAction(formData: FormData) {
     conceptos,
     conductor,
     encargado,
-    transmision,
+    transmision: datos.transmision,
     aseo: Math.round(aseo),
     multaAseo: formData.get("multa_aseo") === "on",
     observacion,
@@ -314,16 +334,17 @@ export async function actualizarAlistamientoAction(formData: FormData) {
   if (conceptos.includes("otros") && detalleOtros.length < 2) {
     return { ok: false as const, msg: "En Otros escribí qué se le hizo al carro." };
   }
-  if (encargado.length < 2) return { ok: false as const, msg: "Falta quién registra el movimiento." };
-  if (transmision !== "manual" && transmision !== "automatico") {
-    return { ok: false as const, msg: "Marcá si la transmisión es manual o automática." };
-  }
+  const datos = datosOpcionales(conceptos, encargado, transmision);
+  if (!datos.ok) return { ok: false as const, msg: datos.msg };
   if (!Number.isFinite(aseo) || aseo < 1 || aseo > 10) {
     return { ok: false as const, msg: "El aseo va de 1 a 10." };
   }
   const km = kmRaw ? Number(kmRaw) : null;
   if (km != null && (!Number.isFinite(km) || km < 0 || km > 800_000)) {
     return { ok: false as const, msg: "El kilometraje no es válido." };
+  }
+  if (!soloOtros(conceptos) && km == null) {
+    return { ok: false as const, msg: "Falta el kilometraje del tablero." };
   }
 
   const conChecklist = pideChecklist(conceptos);
@@ -378,7 +399,7 @@ export async function actualizarAlistamientoAction(formData: FormData) {
     conceptos,
     conductor,
     encargado,
-    transmision,
+    transmision: datos.transmision,
     aseo: Math.round(aseo),
     multaAseo: formData.get("multa_aseo") === "on",
     observacion,
