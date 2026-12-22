@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   conceptosDe,
   etiquetasConceptos,
@@ -74,6 +75,17 @@ ok(
   "hoja de vida trae abanico y recalentamiento",
   textoAlistamiento(ficha).includes("Cambio de abanico") &&
     textoAlistamiento(ficha).includes("Recalentamiento del motor"),
+);
+
+const formMovimiento = readFileSync(new URL("../app/operaciones/alistamiento/form.tsx", import.meta.url), "utf8");
+const accionesMovimiento = readFileSync(new URL("../app/operaciones/alistamiento/actions.ts", import.meta.url), "utf8");
+ok(
+  "guardar no exige las fotos base",
+  !formMovimiento.includes("Falta la foto de") && !accionesMovimiento.includes("Falta la foto de"),
+);
+ok(
+  "al editar solo se guardan las fotos que sí tienen archivo",
+  accionesMovimiento.includes("fotosBase.filter((f) => f.path)"),
 );
 
 if (fallos) {

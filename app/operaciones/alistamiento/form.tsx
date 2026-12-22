@@ -403,13 +403,6 @@ export function FormAlistamiento({
       return;
     }
 
-    for (const f of FOTOS_ALISTAMIENTO) {
-      if (fotosBase[f.id]?.estado !== "lista" || !fotosBase[f.id]?.path) {
-        setError(`Falta la foto de ${f.label.toLowerCase()}.`);
-        return;
-      }
-    }
-
     setGuardando(true);
     let listo = false;
     try {
@@ -687,7 +680,7 @@ export function FormAlistamiento({
       <section>
         <h2 className="text-sm font-semibold">Fotos</h2>
         <p className="mt-1 text-sm text-muted">
-          Cada foto se achica y se sube apenas la tomás. Así al tocar Guardar el movimiento entra al instante.
+          Las fotos son opcionales. Si falta alguna, como batería y líquidos, igual se puede guardar. La que sí tomás se achica y se sube apenas la elegís.
         </p>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {FOTOS_ALISTAMIENTO.map((f) => {
