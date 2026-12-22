@@ -12,7 +12,9 @@ import {
   type PagoHistorial,
 } from "@/lib/cartera/historial-pagos";
 import {
+  abonoQueBajaPlanRestante,
   aplicarPagoEnObligaciones,
+  pagoEsAltaContrato,
   revertirPagoEnObligaciones,
 } from "@/lib/cartera/aplicar-pago";
 import { soltarPaqueteDomingos } from "@/lib/cartera/domingos-aplazados";
@@ -878,11 +880,17 @@ export async function guardarAsignacionesHistorial(opts: {
     tipo === "abono" || tipo === "abono_inicial" || tipo === "afiliacion";
 
   // El abono inicial baja SU plan. No se reparte entre los acuerdos de pago.
-  let restoAbono = r2(
-    asignaciones.filter((a) => esAbono(a.tipo)).reduce((s, a) => s + a.aplicado, 0),
-  );
+  // El del alta ya quedó fuera de ese plan: reasignarlo no lo vuelve a restar.
+  const altaContrato = pagoEsAltaContrato({
+    asignaciones: origen ? { origen } : prev,
+    notas: notasPrev,
+  });
+  let restoAbono = abonoQueBajaPlanRestante({
+    altaContrato,
+    aplicado: asignaciones.filter((a) => esAbono(a.tipo)).reduce((s, a) => s + a.aplicado, 0),
+  });
   const planAbono = vivos.find((a) => /abono\s*inicial/i.test(a.descripcion ?? ""));
-  if (planAbono && asignaciones.some((a) => esAbono(a.tipo))) {
+  if (!altaContrato && planAbono && asignaciones.some((a) => esAbono(a.tipo))) {
     for (const a of asignaciones) {
       if (!esAbono(a.tipo)) continue;
       a.tipo = "abono_inicial";

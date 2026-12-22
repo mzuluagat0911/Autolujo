@@ -4,7 +4,9 @@
 import { abrirSaldoConRecargo, atribuirRecargos } from "@/lib/cartera/recargo-cubierto";
 import { distribuirPago } from "@/lib/cartera/rules";
 import {
+  abonoQueBajaPlanRestante,
   obligacionesRestantes,
+  pagoEsAltaContrato,
   partirCierreDeLaLetra,
   partirRecargoDeLaLetra,
   PRIORIDAD,
@@ -316,6 +318,33 @@ const g42 = diasAdelantadosDe({
 });
 check("G42: 9 letras y el domingo 8 no acorta la fecha", g42.dias, 9);
 check("G42 queda cubierto hasta el 14, no el 13", g42.hastaCredito, "2026-11-14");
+
+console.log("\n· Abono del alta: no vuelve a bajar el plan restante");
+check(
+  "el pago del alta se reconoce por el origen",
+  pagoEsAltaContrato({ asignaciones: { origen: "alta_contrato" }, notas: "" }),
+  true,
+);
+check(
+  "también por la nota del alta, si la reasignación ya borró el origen",
+  pagoEsAltaContrato({ asignaciones: null, notas: "Alta de contrato — transferencia." }),
+  true,
+);
+check(
+  "un pago normal no es alta",
+  pagoEsAltaContrato({ asignaciones: { asignaciones: [] }, notas: "Pago agregado en estado de cuenta." }),
+  false,
+);
+check(
+  "reasignar los $260 del alta no baja el plan de $90",
+  abonoQueBajaPlanRestante({ altaContrato: true, aplicado: 260 }),
+  0,
+);
+check(
+  "un pago posterior de $40 sí baja el plan",
+  abonoQueBajaPlanRestante({ altaContrato: false, aplicado: 40 }),
+  40,
+);
 
 console.log(fallos === 0 ? `\n✅ Todo en verde.` : `\n❌ ${fallos} casos fallaron.`);
 process.exit(fallos === 0 ? 0 : 1);
