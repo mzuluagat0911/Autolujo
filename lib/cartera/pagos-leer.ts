@@ -8,7 +8,7 @@ export async function leerPagosDirecto(ids: string[]): Promise<PagoConciliado[]>
   for (let desde = 0; ; desde += 1000) {
     const { data, error } = await sb
       .from("pagos")
-      .select("id, contrato_id, fecha, monto, rubro, asignaciones")
+      .select("id, contrato_id, fecha, monto, rubro, asignaciones, created_at")
       .in("contrato_id", ids)
       .in("estado_conciliacion", ["conciliado", "manual"])
       .order("id", { ascending: true })
