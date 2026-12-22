@@ -272,6 +272,32 @@ export function partirCierreDeLaLetra(opts: {
   return { pendienteAnterior: r2(pendiente - cierreHoy), cierreHoy };
 }
 
+/** El pago del alta ya cobró su abono. Ese monto no es un pago del plan restante. */
+export function pagoEsAltaContrato(pago: {
+  asignaciones?: unknown;
+  notas?: string | null;
+}): boolean {
+  const raw = pago.asignaciones;
+  if (
+    raw &&
+    typeof raw === "object" &&
+    !Array.isArray(raw) &&
+    (raw as { origen?: unknown }).origen === "alta_contrato"
+  ) {
+    return true;
+  }
+  return (pago.notas ?? "").startsWith("Alta de contrato");
+}
+
+/** Cuánto de un abono asignado debe bajar el plan que quedó al firmar. */
+export function abonoQueBajaPlanRestante(opts: {
+  altaContrato: boolean;
+  aplicado: number;
+}): number {
+  if (opts.altaContrato) return 0;
+  return Math.round(Math.max(Number(opts.aplicado) || 0, 0) * 100) / 100;
+}
+
 function esAbonoAsignado(a: { tipo?: string; etiqueta?: string | null }): boolean {
   const tipo = a.tipo ?? "";
   if (tipo === "abono_inicial" || tipo === "abono" || tipo === "afiliacion") return true;
@@ -1545,10 +1571,14 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
 
   const abonoPorPlan = new Map<string, number>();
   let abonoSinRef = 0;
+  const altaContrato = pagoEsAltaContrato(pago);
   for (const a of resultado.asignaciones) {
     if (esAbonoAsignado(a)) {
-      if (a.ref) abonoPorPlan.set(a.ref, r2((abonoPorPlan.get(a.ref) ?? 0) + a.aplicado));
-      else abonoSinRef = r2(abonoSinRef + a.aplicado);
+      // El plan restante ya nació sin el abono del alta. Volver a restarlo lo apaga.
+      const baja = abonoQueBajaPlanRestante({ altaContrato, aplicado: a.aplicado });
+      if (baja <= 0.009) continue;
+      if (a.ref) abonoPorPlan.set(a.ref, r2((abonoPorPlan.get(a.ref) ?? 0) + baja));
+      else abonoSinRef = r2(abonoSinRef + baja);
       continue;
     }
     if (a.tipo !== "acuerdo" || !a.ref) continue;
