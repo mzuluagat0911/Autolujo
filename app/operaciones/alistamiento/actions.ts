@@ -166,8 +166,6 @@ export async function guardarAlistamientoAction(formData: FormData) {
       file: file instanceof File && file.size > 0 ? file : null,
     };
   });
-  const falta = fotosBase.find((f) => !f.path && !f.file);
-  if (falta) return { ok: false as const, msg: `Falta la foto de ${falta.label.toLowerCase()}.` };
   if (fotosBase.some((f) => !f.path && (f.file?.size ?? 0) > 4_000_000)) {
     return { ok: false as const, msg: "Una foto pesa demasiado. Volvé a tomarla desde el celular." };
   }
@@ -364,9 +362,6 @@ export async function actualizarAlistamientoAction(formData: FormData) {
     const pre = String(formData.get(`foto_path_${f.id}`) ?? "").trim();
     return { id: f.id, label: f.label, path: pathValido(pre) ? pre : null };
   });
-  const falta = fotosBase.find((f) => !f.path);
-  if (falta) return { ok: false as const, msg: `Falta la foto de ${falta.label.toLowerCase()}.` };
-
   let extraPaths: string[] = [];
   const rawExtra = String(formData.get("foto_novedad_paths") ?? "").trim();
   if (rawExtra) {
@@ -385,7 +380,7 @@ export async function actualizarAlistamientoAction(formData: FormData) {
   }
 
   const fotos: FotoAlistamiento[] = [
-    ...fotosBase.map((f) => ({ etiqueta: f.label, path: f.path! })),
+    ...fotosBase.filter((f) => f.path).map((f) => ({ etiqueta: f.label, path: f.path! })),
     ...extraPaths.map((path, i) => ({
       etiqueta: extraPaths.length > 1 ? `Novedad ${i + 1}` : "Novedad",
       path,
