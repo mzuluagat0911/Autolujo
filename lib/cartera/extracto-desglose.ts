@@ -27,6 +27,7 @@ import {
   type ItemExtraElegido,
 } from "./prioridad-extras";
 import { atribuirRecargos, lineasAsignadas } from "./recargo-cubierto";
+import { cierreCubiertoPorSaldoAnterior, pagosParaCierre, type CargoCierre } from "./cierre-cubierto";
 import { cubetaDeConcepto } from "./rubros-pago";
 import { pagosCompartidos } from "./pagos-puente";
 import { leerPagosDirecto } from "./pagos-leer";
@@ -706,10 +707,11 @@ export async function cargosExtraPorContrato(
     monto: number;
     pago_id: string | null;
     fecha: string | null;
+    created_at: string | null;
   }>(ids, (lote, desde) =>
     sb
       .from("cargos")
-      .select("contrato_id, tipo, concepto, concepto_codigo, monto, pago_id, fecha")
+      .select("contrato_id, tipo, concepto, concepto_codigo, monto, pago_id, fecha, created_at")
       .in("contrato_id", lote)
       .not("tipo", "in", "(renta,cuenta_diaria)")
       .order("id", { ascending: true })
@@ -717,6 +719,7 @@ export async function cargosExtraPorContrato(
   );
 
   const maps = new Map<string, Map<string, AcumExtra>>();
+  const cierresPor = new Map<string, CargoCierre[]>();
   for (const f of data) {
     const codigo = (f.concepto_codigo ?? "").toUpperCase();
     if ((f.concepto ?? "").includes("[[qc]]")) continue;
@@ -738,6 +741,11 @@ export async function cargosExtraPorContrato(
     const et = esRecargo ? "por no pagar" : crudo;
     const vence = venceCargo(f.concepto, f.fecha, hoy);
     const futuro = !esEtiquetaDomingo(crudo) && vence > hoy;
+    if (esCierre && !futuro) {
+      const lista = cierresPor.get(f.contrato_id) ?? [];
+      lista.push({ fecha: f.fecha ?? "", createdAt: f.created_at, monto });
+      cierresPor.set(f.contrato_id, lista);
+    }
     const m = maps.get(f.contrato_id) ?? new Map<string, AcumExtra>();
     const prev = m.get(et) ?? { debido: 0, futuro: 0, vence: null, cobrarHoy: 0 };
     if (futuro) {
@@ -770,12 +778,27 @@ export async function cargosExtraPorContrato(
   // ese monto no se vuelve a discriminar. Primero lo vencido, luego lo futuro.
   // El recargo de las 7 p.m. que ya se pagó (aunque el pago diga “saldo anterior”)
   // no vuelve al estado de cuenta: solo queda el que sigue abierto.
-  const [abonos, abiertoRecargo] = await Promise.all([
+  // El cierre de semana igual: un saldo anterior posterior lo cubre aunque
+  // la asignación no lo haya nombrado.
+  const idsCierre = [...cierresPor.keys()];
+  const [abonos, abiertoRecargo, pagosCierre] = await Promise.all([
     abonosExtraPorContrato([...maps.keys()]),
     recargoAbiertoPorContrato(ids),
+    idsCierre.length ? pagosCompartidos(idsCierre, leerPagosDirecto) : Promise.resolve([]),
   ]);
+  const pagosCierrePor = new Map<string, ReturnType<typeof pagosParaCierre>>();
+  for (const p of pagosCierre) {
+    if (!p.contrato_id) continue;
+    const lista = pagosCierrePor.get(p.contrato_id) ?? [];
+    lista.push(...pagosParaCierre([p]));
+    pagosCierrePor.set(p.contrato_id, lista);
+  }
   for (const [id, m] of maps) {
     const porCubeta = new Map(abonos.get(id) ?? []);
+    const extraCierre = cierreCubiertoPorSaldoAnterior(cierresPor.get(id) ?? [], pagosCierrePor.get(id) ?? []);
+    if (extraCierre > 0.009) {
+      porCubeta.set("cierre de semana", centavos((porCubeta.get("cierre de semana") ?? 0) + extraCierre));
+    }
     const lineas: LineaExtracto[] = [];
     for (const [etiqueta, acum] of m) {
       const cubeta = cubetaDeConcepto("", etiqueta);

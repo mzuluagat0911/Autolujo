@@ -8,6 +8,7 @@ export type PagoConciliado = {
   monto: number;
   rubro: string | null;
   asignaciones: unknown;
+  created_at?: string | null;
 };
 
 type Lector = (ids: string[]) => Promise<PagoConciliado[]>;
