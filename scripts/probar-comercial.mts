@@ -12,6 +12,7 @@ import {
   fechaCitaCoherente,
   mensajeSiCitaNoQuedo,
   pedidoDesdeChat,
+  historialDelTramo,
   convieneEsperarOtroMensaje,
   esSaludoCorto,
   franjaHoraria,
@@ -737,6 +738,55 @@ assert.equal(sedeDesdeTexto("juandiaz"), "juan_diaz");
 assert.equal(sedeDesdeTexto("Quiero panama"), "juan_diaz");
 assert.equal(sedeDesdeTexto("Panama"), "juan_diaz");
 assert.equal(sedeDesdeTexto("Soy de Panamá"), null);
+assert.equal(sedeDesdeTexto("Ochoa Herrera"), "chorrera");
+assert.equal(sedeDesdeTexto("Juan Díaz Ochoa Herrera"), null);
+assert.equal(clienteHablaDeOtraCosa("Me puedes mandar foto de los carros"), true);
+assert.equal(clienteHablaDeOtraCosa("Aya tienes los modelos"), true);
+const haceHoras = (horas: number) => new Date(Date.now() - horas * 60 * 60 * 1000).toISOString();
+assert.equal(
+  historialDelTramo([
+    { direccion: "in", texto: "Chorrera hoy a las 2pm", creado: haceHoras(48) },
+    { direccion: "in", texto: "Si quiero cita para mañana a las 2 pm", creado: haceHoras(1) },
+  ]).map((m) => m.texto).join("|"),
+  "Si quiero cita para mañana a las 2 pm",
+);
+assert.equal(
+  pedidoDesdeChat({
+    hoy: "2026-12-23",
+    nombre: "Marce",
+    lugar: "Panamá",
+    historial: [
+      { direccion: "in", texto: "Chorrera hoy a las 2pm", creado: haceHoras(48) },
+      { direccion: "in", texto: "Si quiero cita para mañana a las 2 pm", creado: haceHoras(1) },
+      { direccion: "in", texto: "Juan diaz", creado: haceHoras(0.5) },
+    ],
+  })?.sede,
+  "juan_diaz",
+);
+assert.equal(
+  pedidoDesdeChat({
+    hoy: "2026-12-23",
+    nombre: "Marce",
+    lugar: "Panamá",
+    historial: [
+      { direccion: "in", texto: "Chorrera hoy a las 2pm", creado: haceHoras(48) },
+      { direccion: "in", texto: "Si quiero cita para mañana a las 2 pm", creado: haceHoras(1) },
+    ],
+  }),
+  null,
+);
+assert.equal(
+  pedidoDesdeChat({
+    hoy: "2026-12-23",
+    nombre: "Marce",
+    lugar: "Panamá",
+    historial: [
+      { direccion: "in", texto: "Juan Diaz", creado: haceHoras(2) },
+      { direccion: "in", texto: "Mañana a las 10", creado: haceHoras(1) },
+    ],
+  })?.sede,
+  "juan_diaz",
+);
 assert.match(mensajePedirHora("juan_diaz", "2026-11-03"), /8/);
 assert.equal(mensajePedirHora("juan_diaz", "2026-11-03").includes("las 2"), false);
 assert.ok(

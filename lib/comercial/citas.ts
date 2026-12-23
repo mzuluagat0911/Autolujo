@@ -19,9 +19,12 @@ import { enviosAutomaticos, modoAgente, numeroEnPiloto } from "./piloto";
 import { nombreDeWhatsApp } from "./lead";
 import {
   clienteDiceQueNoLlega,
+  clienteHablaDeOtraCosa,
   fechaCitaCoherente,
   franjaHoraria,
+  historialDelTramo,
   pedidoRepiteCita,
+  sedeDelTramo,
   telefonoVisible,
   textoEsConfirmacion,
 } from "./cita-pedido";
@@ -163,6 +166,7 @@ export async function aplicarPedidoCita(opts: {
   textoCliente?: string | null;
   textosCliente?: string[];
   textosTodos?: string[];
+  historial?: { direccion: "in" | "out"; texto: string; creado?: string }[];
 }): Promise<{ mensaje: string | null; agendo?: boolean }> {
   const pedido = opts.pedido;
   if (!pedido || pedido.accion === "ninguna") return { mensaje: null };
@@ -208,13 +212,24 @@ export async function aplicarPedidoCita(opts: {
     };
   }
 
+  const tramo = opts.historial ? historialDelTramo(opts.historial) : null;
+  const textosCliente = tramo
+    ? tramo.filter((m) => m.direccion === "in").map((m) => m.texto)
+    : (opts.textosCliente ?? (opts.textoCliente ? [opts.textoCliente] : []));
+  const textosTodos = tramo
+    ? tramo.map((m) => m.texto)
+    : (opts.textosTodos ?? (opts.textoCliente ? [opts.textoCliente] : []));
   const sedeDicha = sedeDesdeTexto(opts.textoCliente ?? "");
-  const sede = sedeDicha ?? pedido.sede ?? abierta?.sede ?? null;
+  // En el chat la sede sale de lo que dijo ahora. La ficha del modelo no reusa una sede vieja.
+  const sedeDelChat = opts.historial
+    ? (sedeDicha ?? sedeDelTramo(opts.historial))
+    : null;
+  const sede = sedeDelChat ?? (opts.historial ? null : pedido.sede) ?? abierta?.sede ?? null;
   const fechaPedida = pedido.fecha ?? (pedido.accion === "reagendar" ? null : abierta?.fecha ?? null);
   const fecha = fechaCitaCoherente({
     fecha: fechaPedida,
-    textosCliente: opts.textosCliente ?? (opts.textoCliente ? [opts.textoCliente] : []),
-    textosTodos: opts.textosTodos ?? (opts.textoCliente ? [opts.textoCliente] : []),
+    textosCliente,
+    textosTodos,
     hoy: hoyPanama(),
   });
   const hora = pedido.hora ?? (pedido.accion === "reagendar" ? null : abierta?.hora ?? null);
@@ -286,6 +301,11 @@ export async function aplicarPedidoCita(opts: {
       nombre,
     })
   ) {
+    const dicho = (opts.textoCliente ?? "").trim();
+    const acuse = /^(si|sí|ok|okay|dale|dele|listo|list|gracias|muchas gracias|esta bien|está bien)$/i.test(dicho);
+    if (dicho && (acuse || clienteHablaDeOtraCosa(dicho))) {
+      return { agendo: true, mensaje: null };
+    }
     return {
       agendo: true,
       mensaje: textoConfirmacion({

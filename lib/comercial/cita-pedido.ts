@@ -33,7 +33,7 @@ export function textoEsConfirmacion(texto: string): boolean {
 export function clienteHablaDeOtraCosa(texto: string): boolean {
   const t = plano(texto);
   if (/\b(cita|agend|hora|sede|juan dia[sz]?|chorrera)\b/.test(t)) return false;
-  return /telefono|llamar|numero para|whatsapp|requisitos|documento|abono|deposito|devol|reembols|letra|cuanto|precio|foto|video|como llegar|panapass|a[nñ]os|contrato|usad|catalogo|carros hay|quincen|cobertura|veracruz|agente|asesor|kilometr|son nuevos|feriado|seguro|incluye/.test(
+  return /telefono|llamar|numero para|whatsapp|requisitos|documento|abono|deposito|devol|reembols|letra|cuanto|precio|foto|fotos|modelo|modelos|manual|automatic|video|como llegar|panapass|a[nñ]os|contrato|usad|catalogo|carros hay|quincen|cobertura|veracruz|agente|asesor|kilometr|son nuevos|feriado|seguro|incluye/.test(
     t,
   );
 }
@@ -399,9 +399,38 @@ function lugarDicho(textosCliente: string[]): string | null {
   return null;
 }
 
+const HUECO_TRAMO_MS = 12 * 60 * 60 * 1000;
+
+type MensajeTramo = { direccion: "in" | "out"; texto: string; creado?: string };
+
+/** El tramo vivo empieza después de 12 horas sin que el cliente escriba. */
+export function historialDelTramo<T extends MensajeTramo>(historial: T[]): T[] {
+  let inicio = 0;
+  let ultimoCliente: number | null = null;
+  for (let i = 0; i < historial.length; i++) {
+    if (historial[i].direccion !== "in" || !historial[i].creado) continue;
+    const cuando = Date.parse(historial[i].creado!);
+    if (!Number.isFinite(cuando)) continue;
+    if (ultimoCliente != null && cuando - ultimoCliente > HUECO_TRAMO_MS) inicio = i;
+    ultimoCliente = cuando;
+  }
+  return historial.slice(inicio);
+}
+
+/** La última sede que el cliente dijo en este tramo. */
+export function sedeDelTramo(historial: MensajeTramo[]): SedeId | null {
+  let sede: SedeId | null = null;
+  for (const mensaje of historialDelTramo(historial)) {
+    if (mensaje.direccion !== "in") continue;
+    const dicha = sedeDesdeTexto(mensaje.texto);
+    if (dicha) sede = dicha;
+  }
+  return sede;
+}
+
 /** Si el chat ya cerró sede, día, hora, nombre y lugar, arma el pedido sin esperar otra ficha. */
 export function pedidoDesdeChat(opts: {
-  historial: { direccion: "in" | "out"; texto: string }[];
+  historial: MensajeTramo[];
   hoy: string;
   nombre?: string | null;
   lugar?: string | null;
@@ -414,13 +443,10 @@ export function pedidoDesdeChat(opts: {
   lugar: string;
   celular: null;
 } | null {
-  const textosCliente = opts.historial.filter((m) => m.direccion === "in").map((m) => m.texto);
-  const textosTodos = opts.historial.map((m) => m.texto);
-  let sede: SedeId | null = null;
-  for (const texto of textosCliente) {
-    const dicha = sedeDesdeTexto(texto);
-    if (dicha) sede = dicha;
-  }
+  const tramo = historialDelTramo(opts.historial);
+  const textosCliente = tramo.filter((m) => m.direccion === "in").map((m) => m.texto);
+  const textosTodos = tramo.map((m) => m.texto);
+  const sede = sedeDelTramo(opts.historial);
   const fecha = fechaCitaCoherente({
     fecha: null,
     textosCliente,
