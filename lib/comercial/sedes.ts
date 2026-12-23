@@ -53,8 +53,12 @@ export function sedeDesdeTexto(texto: string): SedeId | null {
   const t = planoSede(texto);
   const juan = /juan\s*dia[sz]?/.test(t) || /\bjuandia[sz]?\b/.test(t);
   const chorrera = /\bchorrera\b/.test(t);
+  // "Quiero Panamá" elige la sede de Ciudad de Panamá. "Soy de Panamá" es el lugar, no la sede.
+  const panama =
+    /^(?:panama|ciudad de panama)$/.test(t)
+    || /\b(?:quiero|prefiero|mejor|sede)\s+(?:en\s+)?(?:la\s+)?(?:ciudad de\s+)?panama\b/.test(t);
   if (juan && chorrera) return null;
-  if (juan) return "juan_diaz";
+  if (juan || (panama && !chorrera)) return "juan_diaz";
   if (chorrera) return "chorrera";
   return null;
 }

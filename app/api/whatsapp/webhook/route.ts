@@ -644,7 +644,13 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     }
     salida = conRespuestaDeAbono(salida, ultimo, agendo);
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, salida))) {
-      salida = mensajeSiSeRepite();
+      const otra = mensajeSiSeRepite({
+        hayCita: Boolean(citaPrevia) || agendo,
+        sede: citaPrevia?.sede ?? sedeDesdeTexto(ultimo),
+        cliente: ultimo,
+      });
+      if (!otra) return;
+      salida = otra;
       if (await salidaRecienteIgual(guardado.conversacionId, salida)) return;
     }
     const enviado = await enviarComercial(from, salida);
@@ -766,7 +772,9 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     }
     let fallo = mensajeSiFallaLucia(texto);
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, fallo))) {
-      fallo = mensajeSiSeRepite();
+      const otra = mensajeSiSeRepite({ cliente: texto, sede: sedeDesdeTexto(texto) });
+      if (!otra) return;
+      fallo = otra;
       if (await salidaRecienteIgual(guardado.conversacionId, fallo)) return;
     }
     await entregarRespuestaComercial(from, guardado.conversacionId, fallo, decision.envia);

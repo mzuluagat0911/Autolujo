@@ -276,7 +276,11 @@ function senalDiaDelTexto(texto: string): SenalDia | null {
   if (dicho) return { tipo: "dow", dow: dicho.dow, otro: dicho.otro };
   const t = plano(texto);
   if (/\bhoy\b/.test(t) || /\boi\b/.test(t)) return { tipo: "hoy" };
-  if (/\bmanana\b/.test(t)) return { tipo: "manana" };
+  // "10 de la mañana" es la hora. No es el día de mañana.
+  const sinFranja = t
+    .replace(/\b(?:de|por|en)\s+la\s+manana\b/g, " ")
+    .replace(/\bla\s+manana\b/g, " ");
+  if (/\bmanana\b/.test(sinFranja)) return { tipo: "manana" };
   return null;
 }
 
@@ -413,7 +417,7 @@ export function pedidoDesdeChat(opts: {
   const textosCliente = opts.historial.filter((m) => m.direccion === "in").map((m) => m.texto);
   const textosTodos = opts.historial.map((m) => m.texto);
   let sede: SedeId | null = null;
-  for (const texto of textosTodos) {
+  for (const texto of textosCliente) {
     const dicha = sedeDesdeTexto(texto);
     if (dicha) sede = dicha;
   }

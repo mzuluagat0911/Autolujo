@@ -208,7 +208,8 @@ export async function aplicarPedidoCita(opts: {
     };
   }
 
-  const sede = pedido.sede ?? sedeDesdeTexto(opts.textoCliente ?? "") ?? abierta?.sede ?? null;
+  const sedeDicha = sedeDesdeTexto(opts.textoCliente ?? "");
+  const sede = sedeDicha ?? pedido.sede ?? abierta?.sede ?? null;
   const fechaPedida = pedido.fecha ?? (pedido.accion === "reagendar" ? null : abierta?.fecha ?? null);
   const fecha = fechaCitaCoherente({
     fecha: fechaPedida,
