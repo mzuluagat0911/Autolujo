@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { partirArchivo, textoConArchivo } from "../lib/comercial/archivo.ts";
 import { pideUbicacion, sedesParaVideo } from "../lib/comercial/video-sede.ts";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "../lib/comercial/bienvenida.ts";
-import { MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRepite } from "../lib/comercial/voz.ts";
+import { conRespuestaDeAbono, MENSAJE_ASESOR, mensajeNaturalLucia, mensajeSiFallaLucia, mensajeSiSeRepite } from "../lib/comercial/voz.ts";
 import { avisoCitaPendiente } from "../lib/comercial/avisos-cita.ts";
 import {
   ajustarMensajeDeCita,
@@ -18,6 +18,7 @@ import {
   mensajeSaludoConCita,
   pedidoRepiteCita,
   clienteCorrigeLaCita,
+  clienteHablaDeOtraCosa,
   fechaDichaPorElCliente,
   preguntaPorElDiaDeLaCita,
   repiteCitaPorDuda,
@@ -334,6 +335,31 @@ assert.match(
 assert.match(
   mensajeSiFallaLucia("Y si no seguí con la conversa debe ser q no me convenia"),
   /Que le vaya bien/,
+);
+assert.equal(
+  mensajeNaturalLucia(
+    "Entendido. Aquí quedo por si más adelante quiere ver el carro. Que le vaya bien.",
+    "Digamos que agarro un vehículo y solo lo trabajo 3 semanas y a la tercera semana decido no seguir el depósito me lo regresan?",
+  ),
+  "El contrato es de alquiler con opción a compra. El abono no es reembolsable.",
+);
+assert.equal(
+  mensajeNaturalLucia(
+    "¿De qué lugar es usted?",
+    "Si doy el deposito y luego decido no seguir el depósito me lo devolversn",
+  ).includes("no es reembolsable"),
+  true,
+);
+assert.equal(
+  clienteHablaDeOtraCosa("Si doy el deposito y luego decido no seguir el depósito me lo devolversn"),
+  true,
+);
+assert.equal(
+  conRespuestaDeAbono(
+    "¿De qué lugar es usted? Con eso le confirmo si la zona está dentro del alcance.",
+    "Si doy el deposito y luego decido no seguir el depósito me lo devolversn",
+  ),
+  "El contrato es de alquiler con opción a compra. El abono no es reembolsable.",
 );
 const soluto2026 = mensajeSiFallaLucia("Kia soluto 2026 como\nMantiene las letras");
 assert.ok(soluto2026.includes("$31"));

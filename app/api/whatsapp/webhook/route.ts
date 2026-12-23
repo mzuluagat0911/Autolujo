@@ -36,6 +36,7 @@ import { textoConArchivo } from "@/lib/comercial/archivo";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "@/lib/comercial/bienvenida";
 import {
   clienteSeRetira,
+  conRespuestaDeAbono,
   lugarFueraDeZona,
   MENSAJE_ASESOR,
   mensajeNaturalLucia,
@@ -641,6 +642,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         if (fuera) salida = fuera;
       }
     }
+    salida = conRespuestaDeAbono(salida, ultimo, agendo);
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, salida))) {
       salida = mensajeSiSeRepite();
       if (await salidaRecienteIgual(guardado.conversacionId, salida)) return;
@@ -748,6 +750,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         const abiertaAhora = agendo ? true : await citaAbierta(guardado.conversacionId).catch(() => null);
         if (!abiertaAhora) salida = mensajeSiCitaNoQuedo();
       }
+      salida = conRespuestaDeAbono(salida, texto, agendo);
       await entregarRespuestaComercial(
         from,
         guardado.conversacionId,

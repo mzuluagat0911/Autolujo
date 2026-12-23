@@ -371,7 +371,25 @@ function respuestasDistintas(cliente: string): boolean {
 export function clienteSeRetira(cliente: string): boolean {
   const c = plano(cliente);
   if (/^(nop|nope|nel|nah)$/.test(c)) return true;
-  return /no me conven|no segu[ií]|no me sirve|dej[eé] de escribir|no gracias|dejelo asi|ya no gracias/.test(c);
+  // "no seguir" dentro de una pregunta no es una despedida. "no seguí" sí lo es.
+  return /no me conven|no segui\b|no me sirve|dej[eé] de escribir|no gracias|dejelo asi|ya no gracias/.test(c);
+}
+
+/** Pregunta si el abono o el depósito se devuelve. */
+export function preguntaDevolucionAbono(cliente: string): boolean {
+  const c = plano(cliente);
+  return /(deposito|abono)/.test(c) && /(devolv|regres|reembols)/.test(c);
+}
+
+export const ABONO_NO_REEMBOLSABLE =
+  "El contrato es de alquiler con opción a compra. El abono no es reembolsable.";
+
+/** La pregunta del abono manda. Si en ese mismo turno quedó la cita, la confirmación va después. */
+export function conRespuestaDeAbono(salida: string, cliente: string, agendo = false): string {
+  if (!preguntaDevolucionAbono(cliente)) return salida;
+  if (/no es reembolsable/i.test(salida)) return salida;
+  if (agendo && salida.trim()) return `${ABONO_NO_REEMBOLSABLE} ${salida.trim()}`;
+  return ABONO_NO_REEMBOLSABLE;
 }
 
 export function lugarFueraDeZona(texto: string): boolean {
@@ -550,6 +568,7 @@ function corrigeRespuestaComercial(texto: string, cliente: string, opts?: Opcion
     });
   }
   if (pideAsesorHumano(cliente)) return MENSAJE_ASESOR;
+  if (preguntaDevolucionAbono(cliente)) return ABONO_NO_REEMBOLSABLE;
   if (clienteSeRetira(cliente) && !/que le vaya bien/.test(t)) return RETIRO;
   if (/no le entendi|no comprendo|escribalo de nuevo|no le entendi bien/.test(t)) {
     return conCierreVisita(NO_ENTENDI, hayCita);
