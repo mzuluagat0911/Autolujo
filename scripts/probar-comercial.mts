@@ -820,6 +820,69 @@ assert.equal(
   }),
   "2026-12-21",
 );
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-23",
+    textosCliente: ["Mañana", "9"],
+    textosTodos: ["Mañana", "9"],
+    hoy: "2026-12-22",
+  }),
+  "2026-12-23",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2027-01-08",
+    textosCliente: ["Sábado", "8"],
+    textosTodos: ["Sábado", "8"],
+    hoy: "2026-12-22",
+  }),
+  "2026-12-26",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-22",
+    textosCliente: ["22", "10"],
+    textosTodos: ["22", "10"],
+    hoy: "2026-12-20",
+  }),
+  "2026-12-22",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2027-01-11",
+    textosCliente: ["El 1 de enero", "11"],
+    textosTodos: ["El 1 de enero", "11"],
+    hoy: "2026-12-22",
+  }),
+  "2027-01-01",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-22",
+    textosCliente: ["10"],
+    textosTodos: ["10"],
+    hoy: "2026-12-20",
+  }),
+  "2026-12-22",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2027-01-18",
+    textosCliente: ["18 de enero"],
+    textosTodos: ["18 de enero"],
+    hoy: "2026-12-22",
+  }),
+  "2027-01-18",
+);
+assert.equal(
+  fechaCitaCoherente({
+    fecha: "2026-12-22",
+    textosCliente: ["Oi mismo", "12"],
+    textosTodos: ["Oi mismo", "12"],
+    hoy: "2026-12-22",
+  }),
+  "2026-12-22",
+);
 assert.ok(MENSAJE_BIENVENIDA.includes("Según disponibilidad"));
 assert.equal(MENSAJE_BIENVENIDA.includes("Ya tenemos"), false);
 assert.ok(
