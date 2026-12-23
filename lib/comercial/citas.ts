@@ -120,6 +120,7 @@ async function ultimaCitaCancelada(conversacionId: string): Promise<CitaComercia
   return fila(data[0] as Record<string, unknown>);
 }
 
+/** Cita programada de hoy en adelante. Una de un día anterior no cuenta como abierta. */
 async function citaProgramada(conversacionId: string): Promise<CitaComercial | null> {
   const sb = createServerSupabase();
   const { data, error } = await sb
@@ -127,7 +128,8 @@ async function citaProgramada(conversacionId: string): Promise<CitaComercial | n
     .select("*")
     .eq("conversacion_id", conversacionId)
     .eq("estado", "programada")
-    .order("fecha", { ascending: false })
+    .gte("fecha", hoyPanama())
+    .order("updated_at", { ascending: false })
     .limit(1);
   if (error || !data?.length) return null;
   return fila(data[0] as Record<string, unknown>);
@@ -135,9 +137,7 @@ async function citaProgramada(conversacionId: string): Promise<CitaComercial | n
 
 /** Cita que todavía no pasó. Una programada de un día anterior no cuenta como abierta. */
 export async function citaAbierta(conversacionId: string): Promise<CitaComercial | null> {
-  const cita = await citaProgramada(conversacionId);
-  if (!cita || cita.fecha < hoyPanama()) return null;
-  return cita;
+  return citaProgramada(conversacionId);
 }
 
 export function textoConfirmacion(cita: {
@@ -276,7 +276,8 @@ export async function aplicarPedidoCita(opts: {
   if (nombre.length < 2) return { mensaje: "¿Con qué nombre dejo la cita?" };
   if (lugar.length < 2) return { mensaje: "¿De qué lugar es usted? Con eso le confirmo si la zona está dentro del alcance." };
   if (
-    pedidoRepiteCita(abierta, {
+    abierta
+    && pedidoRepiteCita(abierta, {
       accion: pedido.accion,
       sede,
       fecha,
@@ -284,7 +285,17 @@ export async function aplicarPedidoCita(opts: {
       nombre,
     })
   ) {
-    return { mensaje: null, agendo: true };
+    return {
+      agendo: true,
+      mensaje: textoConfirmacion({
+        nombre: abierta.nombre,
+        sede: abierta.sede,
+        fecha: abierta.fecha,
+        hora: abierta.hora,
+        waNumero: abierta.waNumero,
+        celular: abierta.celular,
+      }),
+    };
   }
 
   const sb = createServerSupabase();
@@ -386,7 +397,8 @@ function textoAviso(cita: CitaComercial, tipo: "24h" | "dia"): string {
   if (tipo === "dia") {
     return `${cita.nombre}, hoy lo esperamos a las ${cita.hora} en ${lugar}`;
   }
-  return `${cita.nombre}, le confirmo la cita de mañana ${fechaConDia(cita.fecha)} a las ${cita.hora} en ${lugar}. Responda SÍ para confirmarla. Si no puede, dígame otro día o si desea cancelarla.`;
+  const cuando = cita.fecha === sumarDias(hoyPanama(), 1) ? `mañana, ${fechaConDia(cita.fecha)}` : fechaConDia(cita.fecha);
+  return `${cita.nombre}, le confirmo la cita de ${cuando} a las ${cita.hora} en ${lugar}. Responda SÍ para confirmarla. Si no puede, dígame otro día o si desea cancelarla.`;
 }
 
 export async function enviarAvisosCitas(): Promise<{ vispera: number; dia: number; fallos: number }> {

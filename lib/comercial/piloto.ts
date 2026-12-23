@@ -5,10 +5,11 @@ export type DecisionPiloto = {
   envia: boolean;
 };
 
-/** Pruebas: responde sola. Solo `off` la apaga. `recomendacion` también envía. */
+/** `off` la apaga. `recomendacion` responde en borrador y no envía. Cualquier otro valor envía. */
 export function modoAgente(valor = process.env.COMERCIAL_AGENTE): ModoAgente {
   const modo = (valor ?? "on").trim().toLowerCase();
   if (modo === "off") return "off";
+  if (modo === "recomendacion") return "recomendacion";
   return "on";
 }
 
@@ -35,7 +36,12 @@ export function decisionPiloto(wa: string, entorno?: {
 
 export function resumenPiloto(): { etiqueta: string } {
   const modo = modoAgente();
-  const agente = modo === "off" ? "Lucía está apagada." : "Lucía responde a todos los chats.";
+  const agente =
+    modo === "off"
+      ? "Lucía está apagada."
+      : modo === "recomendacion"
+        ? "Lucía deja la respuesta en borrador y no la envía."
+        : "Lucía responde a todos los chats.";
   const envios = enviosAutomaticos()
     ? "Los seguimientos y avisos de cita están activos."
     : "Los envíos automáticos están apagados.";

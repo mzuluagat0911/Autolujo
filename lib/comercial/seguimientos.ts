@@ -1,3 +1,4 @@
+import { hoyPanama } from "@/lib/cartera/fecha";
 import { ventanaAbierta } from "@/lib/cartera/pipeline";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sendTemplate, sendText } from "@/lib/whatsapp/client";
@@ -81,7 +82,8 @@ export async function ejecutarSeguimientosComercial(): Promise<{
       .from("citas_comercial")
       .select("conversacion_id")
       .in("conversacion_id", ids)
-      .eq("estado", "programada");
+      .eq("estado", "programada")
+      .gte("fecha", hoyPanama());
     if (!abiertas.error) {
       for (const row of (abiertas.data ?? []) as { conversacion_id: string | null }[]) {
         if (row.conversacion_id) conCita.add(row.conversacion_id);

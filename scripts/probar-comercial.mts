@@ -17,6 +17,8 @@ import {
   franjaHoraria,
   mensajeSaludoConCita,
   pedidoRepiteCita,
+  clienteCorrigeLaCita,
+  fechaDichaPorElCliente,
   preguntaPorElDiaDeLaCita,
   repiteCitaPorDuda,
   telefonoVisible,
@@ -102,6 +104,7 @@ assert.equal(pideAsesorHumano("Pueden llamarme"), true);
 assert.equal(pideAsesorHumano("¿Eres un agente?"), false);
 assert.equal(preguntaSiEsBot("¿Eres un agente?"), true);
 assert.equal(esPausaPorAsesor(MOTIVO_PIDIO_ASESOR), true);
+assert.equal(esPausaPorAsesor("Preaprobado: llegó un documento."), false);
 assert.equal(esClicDeAnuncio("¡Hola! Quiero más información"), true);
 assert.equal(esClicDeAnuncio("¿A cuántos años es el contrato?"), false);
 assert.equal(
@@ -177,7 +180,7 @@ assert.equal(
   avisoCitaPendiente({
     fecha: "2026-10-13",
     hora: "10:00",
-    ahora: new Date("2026-10-12T09:59:00-05:00"),
+    ahora: new Date("2026-10-11T18:00:00-05:00"),
   }),
   null,
 );
@@ -185,7 +188,15 @@ assert.equal(
   avisoCitaPendiente({
     fecha: "2026-10-13",
     hora: "10:00",
-    ahora: new Date("2026-10-12T10:00:00-05:00"),
+    ahora: new Date("2026-10-12T08:00:00-05:00"),
+  }),
+  "24h",
+);
+assert.equal(
+  avisoCitaPendiente({
+    fecha: "2026-10-14",
+    hora: "15:00",
+    ahora: new Date("2026-10-13T08:00:00-05:00"),
   }),
   "24h",
 );
@@ -201,8 +212,17 @@ assert.equal(
 assert.equal(
   avisoCitaPendiente({
     fecha: "2026-10-13",
+    hora: "08:00",
+    ahora: new Date("2026-10-13T07:00:00-05:00"),
+    aviso24hAt: "2026-10-12T15:00:00Z",
+  }),
+  "dia",
+);
+assert.equal(
+  avisoCitaPendiente({
+    fecha: "2026-10-13",
     hora: "10:00",
-    ahora: new Date("2026-10-13T07:30:00-05:00"),
+    ahora: new Date("2026-10-13T06:30:00-05:00"),
     aviso24hAt: "2026-10-12T15:00:00Z",
   }),
   null,
@@ -213,7 +233,7 @@ assert.equal(medianaMinutos([]), null);
 
 assert.deepEqual(decisionPiloto("50760001111", { agente: "recomendacion" }), {
   responde: true,
-  envia: true,
+  envia: false,
 });
 assert.deepEqual(decisionPiloto("50760001111", { agente: "off" }), {
   responde: false,
@@ -662,6 +682,18 @@ assert.equal(
   false,
 );
 assert.equal(textoEsConfirmacion("sí"), true);
+assert.equal(textoEsConfirmacion("Ok voy"), true);
+assert.equal(textoEsConfirmacion("sí confirmo"), true);
+assert.equal(textoEsConfirmacion("ahí estaré"), true);
+assert.equal(clienteCorrigeLaCita("Es para manana la cita no para enero"), true);
+assert.equal(clienteCorrigeLaCita("No 8 de enero no"), true);
+assert.equal(
+  fechaDichaPorElCliente(["Es para manana la cita no para enero"], "2026-12-22"),
+  "2026-12-23",
+);
+assert.equal(pideAsesorHumano("Quiero hablar con un vendedor"), true);
+assert.equal(esPausaPorAsesor("El cliente pidió hablar con un vendedor."), true);
+assert.equal(esPausaPorAsesor("El cliente pidió hablar por teléfono."), true);
 assert.equal(textoEsConfirmacion("me peudes decir que carros hay disponibles ?"), false);
 assert.equal(textoEsConfirmacion("como puedo llegar me dices ?"), false);
 assert.equal(textoEsConfirmacion("algo que deba llevar para ese día ?"), false);

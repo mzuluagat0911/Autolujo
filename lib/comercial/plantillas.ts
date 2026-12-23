@@ -34,7 +34,7 @@ export const PLANTILLAS_SEGUIMIENTO = [
 
 export const CUERPO_SEGUIMIENTO = PLANTILLAS_SEGUIMIENTO[0].text;
 export const CUERPO_CONFIRMA_CITA =
-  "Hola {{1}}. Le confirmamos su cita de mañana {{2}} a las {{3}} en {{4}}. Responda SI para confirmarla. Si no puede, escriba para reagendar o cancelar.";
+  "Hola {{1}}. Le confirmamos su cita {{2}} a las {{3}} en {{4}}. Responda SI para confirmarla. Si no puede, escriba para reagendar o cancelar.";
 export const CUERPO_RECORDATORIO_CITA =
   "Hola {{1}}. Hoy lo esperamos a las {{2}} en {{3}}. Si no puede asistir, responda este mensaje.";
 
@@ -100,6 +100,6 @@ export function plantillaCita(tipo: "24h" | "dia", cita: {
   return {
     name: process.env.WHATSAPP_COMERCIAL_CONFIRMA_TEMPLATE?.trim() || PLANTILLA_CONFIRMA_CITA,
     componentes: componentesPlantilla([nombre, cuando, hora, sede]),
-    texto: `Hola, ${nombre}. Le confirmamos su cita de mañana ${cuando} a las ${hora} en ${sede}. Responda SI para confirmarla. Si no puede, escriba para reagendar o cancelar.`,
+    texto: `Hola, ${nombre}. Le confirmamos su cita ${cuando} a las ${hora} en ${sede}. Responda SI para confirmarla. Si no puede, escriba para reagendar o cancelar.`,
   };
 }

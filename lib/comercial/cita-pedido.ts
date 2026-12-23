@@ -26,7 +26,7 @@ export function textoEsConfirmacion(texto: string): boolean {
     .replace(/[❓❔]/g, "?")
     .replace(/[!.,]+$/g, "");
   if (!t || t.length > 40 || t.includes("?")) return false;
-  return /^(?:s[ií]|ok|okay|okey|dale|dele|confirmo|confirmad[oa]|listo|va|de acuerdo|perfecto|ah[ií] (?:voy|estar[eé]))$/.test(t);
+  return /^(?:s[ií](?: confirmo)?|ok(?:ay|ey)?(?: voy)?|dale|dele|confirmo|confirmad[oa]|listo|va|de acuerdo|perfecto|ah[ií] (?:voy|estar[eé])|si voy|all[aá] estar[eé])$/.test(t);
 }
 
 /** Preguntó teléfono, requisitos, precio… no está agendando en este turno. */
@@ -118,6 +118,21 @@ export function horaComercial(hora: string): string {
 export function preguntaPorElDiaDeLaCita(texto: string): boolean {
   const t = plano(texto);
   return /mi cita|no era hoy|era hoy|es hoy|la cita es|para hoy|que dia/.test(t);
+}
+
+/** El cliente dice que la cita guardada no es el día que pidió. */
+export function clienteCorrigeLaCita(texto: string): boolean {
+  const t = plano(texto);
+  return /no era|no es enero|no para enero|nopara enero|no seria|es para manana|para manana|la cita es manana|no es hoy|no es ese dia|no es el \d{1,2}|enero no|no \d{1,2} de enero/.test(
+    t,
+  );
+}
+
+/** El día que nombró el cliente, sin mirar lo que escribió Lucía. */
+export function fechaDichaPorElCliente(textosCliente: string[], hoy: string): string | null {
+  const delCliente = ultimaSenalDia(textosCliente);
+  if (!delCliente) return null;
+  return fechaDeSenal(delCliente.senal, hoy, delCliente.suelto);
 }
 
 /** "?" o un signo suelto. No es una pregunta nueva. */

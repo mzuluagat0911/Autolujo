@@ -143,7 +143,9 @@ export function etiquetaPendienteComercial(
 }
 
 export function esPausaPorAsesor(motivo: string | null | undefined): boolean {
-  return /pidi[oó] hablar con un asesor|quiere (un )?asesor|que lo llamen/i.test(motivo ?? "");
+  return /pidi[oó] hablar con un (asesor|vendedor|agente|humano)|quiere (un |una )?(asesor|vendedor|agente)|que lo llamen|que lo llamaran|hablar por tel[eé]fono|pid[ei]ó? que lo llam/i.test(
+    motivo ?? "",
+  );
 }
 
 /** Pregunta si Lucía es un bot, no pide una persona. */
@@ -156,11 +158,11 @@ export function pideAsesorHumano(texto: string): boolean {
   if (preguntaSiEsBot(texto)) return false;
   const t = planoLead(texto);
   return (
-    /habl(?:a|e|ale|arle|ame|en) con (un |una )?(agente|asesor|persona|humano|alguien)/.test(t)
-    || /pasar(me)? con (un |una )?(agente|asesor|persona|humano)/.test(t)
-    || /quiero (hablar con |un |una )?(asesor|agente|persona)/.test(t)
-    || /hablar con alguien/.test(t)
-    || /un (asesor|humano)( por favor)?$/.test(t)
+    /habl(?:a|e|ale|arle|ame|en) con (un |una )?(agente|asesor|vendedor|persona|humano|alguien)/.test(t)
+    || /pasar(me)? con (un |una )?(agente|asesor|vendedor|persona|humano)/.test(t)
+    || /quiero (hablar con |un |una )?(asesor|agente|vendedor|persona)/.test(t)
+    || /hablar con alguien|hablar por telefono/.test(t)
+    || /un (asesor|vendedor|humano)( por favor)?$/.test(t)
     || /que me llamen|pueden llamarme|puede llamarme|necesito que me llamen|quiero que me llamen/.test(t)
     || /^(llameme|llamame)$/.test(t)
   );
