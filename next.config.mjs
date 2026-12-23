@@ -15,7 +15,10 @@ const nextConfig = {
   },
   serverExternalPackages: ["opusscript"],
   outputFileTracingIncludes: {
-    "/app/cartera/conversaciones/**": ["./node_modules/opusscript/**/*"],
+    // La acción de nota de voz queda registrada en casi todas las páginas.
+    // El .wasm se abre en runtime y el trace no lo sigue solo: si falta en
+    // la función que atiende el envío, producción responde ENOENT.
+    "/*": ["./node_modules/opusscript/**/*"],
     "/app/cartera/clientes/**": [
       "./lib/cartera/contratos/plantillas/**/*",
       "./lib/cartera/contratos/firmas/**/*",
