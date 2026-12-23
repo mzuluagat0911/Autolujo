@@ -42,7 +42,23 @@
     },
     {
       "path": "/api/cron/citas-comercial",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron/citas-comercial",
       "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/cron/citas-comercial",
+      "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/cron/citas-comercial",
+      "schedule": "0 19 * * *"
+    },
+    {
+      "path": "/api/cron/citas-comercial",
+      "schedule": "0 22 * * *"
     },
     {
       "path": "/api/cron/seguimientos-comercial",

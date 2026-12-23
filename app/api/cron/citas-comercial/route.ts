@@ -4,9 +4,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// 8:00 a.m. Panamá: recordatorio del día. La confirmación de 24 h también
-// se revisa a las 8 a. m., 11 a. m., 2 p. m. y 5 p. m. El plan Hobby no
-// acepta un cron cada 15 minutos: ese horario aborta el deploy sin dejar rastro.
+// 7:00 a. m. Panamá: aviso del día, antes de las citas de las 8:00.
+// 8:00 a. m., 11:00 a. m., 2:00 p. m. y 5:00 p. m.: confirmación del día anterior
+// y el aviso del día si todavía no salió.
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (secret) {

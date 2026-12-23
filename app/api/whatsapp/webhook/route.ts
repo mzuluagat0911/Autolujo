@@ -47,9 +47,11 @@ import {
   afirmaCitaAgendada,
   clienteHablaDeOtraCosa,
   convieneEsperarOtroMensaje,
+  clienteCorrigeLaCita,
   corregirFechaEnTexto,
   esSaludoCorto,
   fechaCitaCoherente,
+  fechaDichaPorElCliente,
   mensajeSaludoConCita,
   mensajeSiCitaNoQuedo,
   pedidoDesdeChat,
@@ -390,7 +392,11 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
   const marca = msg.id ?? "";
   try {
     if (guardado.conversacionId && marca) {
-      const turno = await reclamarTurnoLucia(guardado.conversacionId, marca);
+      let turno = await reclamarTurnoLucia(guardado.conversacionId, marca);
+      for (let espera = 0; turno === "ocupado" && espera < 20; espera++) {
+        await new Promise((resolver) => setTimeout(resolver, 1000));
+        turno = await reclamarTurnoLucia(guardado.conversacionId, marca);
+      }
       if (turno === "mio") turnoMio = true;
       if (turno === "ocupado") return;
     }
@@ -455,7 +461,28 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       await entregarRespuestaComercial(from, guardado.conversacionId, saludo, decision.envia);
       return;
     }
-    if (citaPrevia && (preguntaPorElDiaDeLaCita(ultimo) || repiteCitaPorDuda(ultimo, anterior))) {
+    if (citaPrevia && clienteCorrigeLaCita(ultimo)) {
+      const fechaDicha = fechaDichaPorElCliente(
+        historial.filter((m) => m.direccion === "in").map((m) => m.texto),
+        hoyPanama(),
+      );
+      const rechazoSinDia = /no era|no es enero|no para enero|nopara enero|no seria|no es hoy|no es ese dia|no es el \d{1,2}|enero no|no \d{1,2} de enero/.test(
+        ultimo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
+      );
+      if (!fechaDicha || (fechaDicha === citaPrevia.fecha && rechazoSinDia)) {
+        const pideDia = "Esa fecha no quedó. ¿Qué día le queda mejor para la visita?";
+        if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, pideDia))) {
+          return;
+        }
+        await entregarRespuestaComercial(from, guardado.conversacionId, pideDia, decision.envia);
+        return;
+      }
+    }
+    if (
+      citaPrevia
+      && !clienteCorrigeLaCita(ultimo)
+      && (preguntaPorElDiaDeLaCita(ultimo) || repiteCitaPorDuda(ultimo, anterior))
+    ) {
       if (
         vuelta < 2 &&
         guardado.conversacionId &&
@@ -563,6 +590,21 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     };
     if (guardado.conversacionId && r.cita && r.cita.accion !== "ninguna") {
       await guardarCita(r.cita);
+    }
+    if (guardado.conversacionId && citaPrevia && !agendo) {
+      const fechaDicha = fechaDichaPorElCliente(textosCliente, hoyPanama());
+      const nombroOtroDia = Boolean(fechaDicha && fechaDicha !== citaPrevia.fecha);
+      if (nombroOtroDia && (clienteCorrigeLaCita(ultimo) || fechaDichaPorElCliente([ultimo], hoyPanama()))) {
+        await guardarCita({
+          accion: "reagendar",
+          nombre: citaPrevia.nombre,
+          sede: citaPrevia.sede,
+          fecha: fechaDicha,
+          hora: citaPrevia.hora,
+          lugar: citaPrevia.lugar,
+          celular: citaPrevia.celular,
+        });
+      }
     }
     // El texto del modelo puede decir que la cita quedó aunque la ficha no la haya guardado.
     if (guardado.conversacionId && !agendo && afirmaCitaAgendada(salida)) {
@@ -712,7 +754,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         salida,
         decision.envia,
       );
-      if (decision.envia && guardado.conversacionId) {
+      if (decision.envia && guardado.conversacionId && !agendo) {
         await programarSiguienteSeguimiento(guardado.conversacionId, "tibio");
       }
       return;
@@ -836,7 +878,7 @@ async function atenderFotoComercial(msg: WhatsAppMessage) {
     }
     await avisarMedioComercial(msg, avisoDoc, guardado.conversacionId);
     if (guardado.conversacionId) {
-      await programarSiguienteSeguimiento(guardado.conversacionId, "tibio");
+      await cancelarSeguimientosComercial(guardado.conversacionId, "Llegó un documento. El equipo lo revisa.");
     }
   } finally {
     if (turnoDoc && guardado.conversacionId && marcaDoc) {
@@ -876,6 +918,7 @@ async function avisarMedioComercial(
     if (decision.responde) await guardarBorradorComercial(conversacionId, aviso);
     return;
   }
+  if (await salidaRecienteIgual(conversacionId, aviso)) return;
   const enviado = await enviarComercial(from, aviso);
   if (enviado) {
     await registrarSalidaComercial(conversacionId, aviso, {
@@ -903,7 +946,7 @@ function datosCampana(msg: WhatsAppMessage): {
 /** Inventario, sedes, campaña y cita abierta. Lucía no inventa lo que no está aquí. */
 function proximosDiasCita(hoy: string): string {
   const lineas = ["PRÓXIMOS DÍAS (la fecha de la cita sale de aquí):"];
-  for (let i = 0; i <= 10; i++) {
+  for (let i = 0; i <= 45; i++) {
     const fecha = sumarDias(hoy, i);
     lineas.push(`- ${fechaConDia(fecha)} (${fecha})`);
   }

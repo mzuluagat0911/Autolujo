@@ -9,8 +9,8 @@ export function instanteCita(fecha: string, hora: string): Date {
 }
 
 /**
- * La confirmación sale el día anterior, desde 24 horas antes.
- * El recordatorio sale el día de la cita, desde las 8:00 a. m.
+ * La confirmación sale el día anterior, a cualquier hora de la cita.
+ * El recordatorio sale el día de la cita, desde las 7:00 a. m., antes de las citas de las 8:00.
  * Si ambos coinciden, manda primero la confirmación.
  */
 export function avisoCitaPendiente(opts: {
@@ -24,8 +24,10 @@ export function avisoCitaPendiente(opts: {
   const cita = instanteCita(opts.fecha, opts.hora);
   if (Number.isNaN(cita.getTime()) || ahora.getTime() >= cita.getTime()) return null;
   const hoy = hoyPanama(ahora);
-  const hace24h = cita.getTime() - 24 * 60 * 60 * 1000;
-  if (!opts.aviso24hAt && hoy < opts.fecha && ahora.getTime() >= hace24h) return "24h";
-  if (!opts.avisoDiaAt && hoy === opts.fecha && Number(horaPanama(ahora).slice(0, 2)) >= 8) return "dia";
+  const vispera = new Date(`${opts.fecha}T12:00:00Z`);
+  vispera.setUTCDate(vispera.getUTCDate() - 1);
+  const diaAnterior = vispera.toISOString().slice(0, 10);
+  if (!opts.aviso24hAt && hoy === diaAnterior) return "24h";
+  if (!opts.avisoDiaAt && hoy === opts.fecha && Number(horaPanama(ahora).slice(0, 2)) >= 7) return "dia";
   return null;
 }
