@@ -53,6 +53,7 @@ import {
   esSaludoCorto,
   fechaCitaCoherente,
   fechaDichaPorElCliente,
+  historialDelTramo,
   mensajeSaludoConCita,
   mensajeSiCitaNoQuedo,
   pedidoDesdeChat,
@@ -126,7 +127,7 @@ function conPieHorario(base: string): string {
 export const runtime = "nodejs";
 // La foto se guarda en los primeros segundos, dentro de este tope.
 // Si la lectura se corta, Meta reintenta y se retoma la misma foto.
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /** La foto todavía la está leyendo otra ejecución. Meta tiene que volver a llamar. */
 class ComprobanteEnProceso extends Error {
@@ -394,7 +395,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
   try {
     if (guardado.conversacionId && marca) {
       let turno = await reclamarTurnoLucia(guardado.conversacionId, marca);
-      for (let espera = 0; turno === "ocupado" && espera < 20; espera++) {
+      for (let espera = 0; turno === "ocupado" && espera < 90; espera++) {
         await new Promise((resolver) => setTimeout(resolver, 1000));
         turno = await reclamarTurnoLucia(guardado.conversacionId, marca);
       }
@@ -464,7 +465,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     }
     if (citaPrevia && clienteCorrigeLaCita(ultimo)) {
       const fechaDicha = fechaDichaPorElCliente(
-        historial.filter((m) => m.direccion === "in").map((m) => m.texto),
+        historialDelTramo(historial).filter((m) => m.direccion === "in").map((m) => m.texto),
         hoyPanama(),
       );
       const rechazoSinDia = /no era|no es enero|no para enero|nopara enero|no seria|no es hoy|no es ese dia|no es el \d{1,2}|enero no|no \d{1,2} de enero/.test(
@@ -565,8 +566,9 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     ) {
       continue;
     }
-    const textosCliente = historial.filter((m) => m.direccion === "in").map((m) => m.texto);
-    const textosTodos = historial.map((m) => m.texto);
+    const tramo = historialDelTramo(historial);
+    const textosCliente = tramo.filter((m) => m.direccion === "in").map((m) => m.texto);
+    const textosTodos = tramo.map((m) => m.texto);
     salida = corregirFechaEnTexto(salida, hoyPanama(), textosCliente);
     let agendo = false;
     const guardarCita = async (pedido: NonNullable<typeof r.cita>) => {
@@ -581,10 +583,11 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         textoCliente: ultimo,
         textosCliente,
         textosTodos,
+        historial,
       });
-      if (aplicada.agendo && aplicada.mensaje) {
-        salida = aplicada.mensaje;
+      if (aplicada.agendo) {
         agendo = true;
+        if (aplicada.mensaje) salida = aplicada.mensaje;
       } else if (aplicada.mensaje && !clienteHablaDeOtraCosa(ultimo)) {
         salida = aplicada.mensaje;
       }
@@ -710,8 +713,9 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         contexto,
       });
       let salida = sinBienvenidaRepetida(mensajeNaturalLucia(r.mensaje, texto, { hayHistorial: true }), historial);
-      const textosCliente = historial.filter((m) => m.direccion === "in").map((m) => m.texto);
-      const textosTodos = historial.map((m) => m.texto);
+      const tramo = historialDelTramo(historial);
+      const textosCliente = tramo.filter((m) => m.direccion === "in").map((m) => m.texto);
+      const textosTodos = tramo.map((m) => m.texto);
       salida = corregirFechaEnTexto(salida, hoyPanama(), textosCliente);
       let agendo = false;
       if (decision.envia && guardado.conversacionId && r.cita && r.cita.accion !== "ninguna") {
@@ -725,10 +729,11 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
           textoCliente: texto,
           textosCliente,
           textosTodos,
+          historial,
         });
-        if (aplicada.agendo && aplicada.mensaje) {
-          salida = aplicada.mensaje;
+        if (aplicada.agendo) {
           agendo = true;
+          if (aplicada.mensaje) salida = aplicada.mensaje;
         }
       }
       if (decision.envia && guardado.conversacionId && !agendo && afirmaCitaAgendada(salida)) {
@@ -747,10 +752,11 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
             textoCliente: texto,
             textosCliente,
             textosTodos,
+            historial,
           });
-          if (aplicada.agendo && aplicada.mensaje) {
-            salida = aplicada.mensaje;
+          if (aplicada.agendo) {
             agendo = true;
+            if (aplicada.mensaje) salida = aplicada.mensaje;
           }
         }
         const abiertaAhora = agendo ? true : await citaAbierta(guardado.conversacionId).catch(() => null);
@@ -772,7 +778,14 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     }
     let fallo = mensajeSiFallaLucia(texto);
     if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, fallo))) {
-      const otra = mensajeSiSeRepite({ cliente: texto, sede: sedeDesdeTexto(texto) });
+      const citaFallo = guardado.conversacionId
+        ? await citaAbierta(guardado.conversacionId).catch(() => null)
+        : null;
+      const otra = mensajeSiSeRepite({
+        hayCita: Boolean(citaFallo),
+        cliente: texto,
+        sede: citaFallo?.sede ?? sedeDesdeTexto(texto),
+      });
       if (!otra) return;
       fallo = otra;
       if (await salidaRecienteIgual(guardado.conversacionId, fallo)) return;

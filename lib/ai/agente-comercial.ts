@@ -1,6 +1,11 @@
 import { generateObject } from "ai";
 import { z } from "zod";
-import { modeloComercial, modeloComercialFallback } from "./provider";
+import {
+  MODELO_COMERCIAL,
+  MODELO_COMERCIAL_FALLBACK,
+  modeloComercial,
+  modeloComercialFallback,
+} from "./provider";
 
 // Agente COMERCIAL de WhatsApp (ventas / renta de autos). Habla como una persona
 // real del equipo de ventas. Separado por completo del agente de cobranza (Claudia):
@@ -285,7 +290,10 @@ CITA (campo cita; el mensaje y el campo tienen que coincidir):
   Si el número y el día de la semana no coinciden, vale el día de la semana que dijo el cliente.
 - Si dice que sí confirma la cita que ya tiene, accion = confirmar. Solo esa vez.
 - Si la cita ya quedó y pregunta otra cosa, accion = ninguna. Responde esa pregunta. No vuelvas
-  a decir que la cita quedó confirmada.
+  a decir que la cita quedó confirmada. Un «sí», «ok», «dele» o «gracias» tampoco reabre la sede.
+- «De la mañana», «por la mañana» y «10 de la mañana» son la hora. No cambian el día que ya dijo.
+- La sede es la que dijo en este tramo del chat. Una sede de otro día no se reutiliza. Si no la
+  dijo ahora, pregúntala una sola vez. «Quiero Panamá» es Juan Díaz. «Soy de Panamá» es el lugar.
 - El contexto dice si la cita es HOY o MAÑANA. Si dice HOY, di "hoy". Prohibido llamar "mañana"
   a la visita de hoy. Si preguntan el día, responde con ese día y esa sede. No digas "me confundí".
 - No ofrezcas pasarla a la otra sede salvo que pidan cambiarla. Si preguntan dónde queda la otra,
@@ -309,7 +317,7 @@ CITA (campo cita; el mensaje y el campo tienen que coincidir):
 - No inventes una hora fuera de la ventana. Hoy en el contexto está la fecha de Panamá.
 
 LUGAR:
-- Siempre pregunta de qué lugar es.
+- Pregunta de qué lugar es solo si todavía no lo dijo. Si ya lo dijo, no lo vuelvas a pedir.
 - Si nombra Chiriquí, David, Chitré, Santiago, Las Tablas, Bocas, Aguadulce o Natá, dile que ahí
   no entregamos. Penonomé se explica en la visita. Veracruz, Arraiján y el resto del área metropolitana
   SÍ pueden ir a la sede: agenda. Deja el lugar en la cita.
@@ -383,20 +391,21 @@ function detalleErrorLucia(e: unknown): string {
 }
 
 /** Gemini 2.5 se gasta el tope de salida pensando y el JSON no sale. Sin razonamiento, el cupo es para la respuesta. */
-const SIN_RAZONAMIENTO = {
-  openrouter: { reasoning: { effort: "none" as const } },
-};
+function opcionesModelo(modelo: string) {
+  if (!modelo.includes("gemini")) return undefined;
+  return { openrouter: { reasoning: { effort: "none" as const } } };
+}
 
 async function generarMensaje(system: string, messages: MensajeModelo[]) {
   const pedido = {
     schema: MensajeComercial,
-    providerOptions: SIN_RAZONAMIENTO,
     maxOutputTokens: 1500,
   };
   try {
     const { object } = await generateObject({
       ...pedido,
       model: modeloComercial(),
+      providerOptions: opcionesModelo(MODELO_COMERCIAL),
       system,
       temperature: 0.4,
       messages,
@@ -409,6 +418,7 @@ async function generarMensaje(system: string, messages: MensajeModelo[]) {
     const { object } = await generateObject({
       ...pedido,
       model: modeloComercialFallback(),
+      providerOptions: opcionesModelo(MODELO_COMERCIAL_FALLBACK),
       temperature: 0.2,
       system: `${system}\n\nAHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.`,
       messages: messages.slice(-8),
@@ -427,10 +437,10 @@ async function generarFicha(system: string, messages: MensajeModelo[], extra = "
       model: modeloComercial(),
       schema: FichaComercial,
       system: instruccion,
-      messages: messages.slice(-12),
+      messages: messages.slice(-40),
       maxOutputTokens: 1200,
       temperature: 0.2,
-      providerOptions: SIN_RAZONAMIENTO,
+      providerOptions: opcionesModelo(MODELO_COMERCIAL),
     });
     return object;
   } catch (e) {
@@ -441,10 +451,10 @@ async function generarFicha(system: string, messages: MensajeModelo[], extra = "
       model: modeloComercialFallback(),
       schema: FichaComercial,
       system: instruccion,
-      messages: messages.slice(-12),
+      messages: messages.slice(-40),
       maxOutputTokens: 1200,
       temperature: 0.1,
-      providerOptions: SIN_RAZONAMIENTO,
+      providerOptions: opcionesModelo(MODELO_COMERCIAL_FALLBACK),
     });
     return object;
   } catch (e) {

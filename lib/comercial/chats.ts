@@ -466,19 +466,25 @@ export async function entradaFueSuperada(conversacionId: string, waMessageId: st
   return Boolean(ultimo && ultimo !== waMessageId);
 }
 
-export async function historialParaLucia(conversacionId: string): Promise<{ direccion: "in" | "out"; texto: string }[]> {
+export async function historialParaLucia(
+  conversacionId: string,
+): Promise<{ direccion: "in" | "out"; texto: string; creado?: string }[]> {
   const sb = createServerSupabase();
   const { data } = await sb
     .from("mensajes_comercial")
-    .select("direccion, texto")
+    .select("direccion, texto, created_at")
     .eq("conversacion_id", conversacionId)
     .order("created_at", { ascending: false })
-    .limit(24);
-  return ((data ?? []) as { direccion: string; texto: string | null }[])
+    .limit(40);
+  return ((data ?? []) as { direccion: string; texto: string | null; created_at?: string | null }[])
     .reverse()
     .map((m) => ({ ...m, texto: partirArchivo(m.texto).texto }))
     .filter((m) => (m.texto ?? "").trim())
-    .map((m) => ({ direccion: m.direccion === "out" ? "out" : "in", texto: m.texto!.trim() }));
+    .map((m) => ({
+      direccion: m.direccion === "out" ? "out" : "in",
+      texto: m.texto!.trim(),
+      creado: m.created_at ?? undefined,
+    }));
 }
 
 /** Abre el hilo de ventas y guarda el mensaje entrante. No toca cartera. */
@@ -1277,7 +1283,7 @@ export async function reclamarTurnoLucia(
 ): Promise<"mio" | "ocupado" | "sin_candado"> {
   const sb = createServerSupabase();
   const ahora = new Date().toISOString();
-  const hasta = new Date(Date.now() + 30_000).toISOString();
+  const hasta = new Date(Date.now() + 110_000).toISOString();
   const { data, error } = await sb
     .from("conversaciones_comercial")
     .update({ lucia_turno: marca, lucia_turno_hasta: hasta })
