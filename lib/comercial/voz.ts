@@ -381,8 +381,16 @@ export function preguntaDevolucionAbono(cliente: string): boolean {
   return /(deposito|abono)/.test(c) && /(devolv|regres|reembols)/.test(c);
 }
 
-const ABONO_NO_REEMBOLSABLE =
+export const ABONO_NO_REEMBOLSABLE =
   "El contrato es de alquiler con opción a compra. El abono no es reembolsable.";
+
+/** La pregunta del abono manda. Si en ese mismo turno quedó la cita, la confirmación va después. */
+export function conRespuestaDeAbono(salida: string, cliente: string, agendo = false): string {
+  if (!preguntaDevolucionAbono(cliente)) return salida;
+  if (/no es reembolsable/i.test(salida)) return salida;
+  if (agendo && salida.trim()) return `${ABONO_NO_REEMBOLSABLE} ${salida.trim()}`;
+  return ABONO_NO_REEMBOLSABLE;
+}
 
 export function lugarFueraDeZona(texto: string): boolean {
   return ZONA_FUERA.test(texto);
