@@ -395,7 +395,10 @@ assert.equal(atajoBotonRetomar("Ver carros disponibles"), "ver_carros");
 assert.equal(atajoBotonRetomar("No recibir mensajes"), "no_contactar");
 assert.equal(atajoBotonRetomar("¿Cuánto es la letra?"), null);
 assert.ok(textoAtajoRetomar("agendar").includes("Juan Díaz"));
-assert.ok(mensajeSiSeRepite().includes("Chorrera"));
+assert.ok(mensajeSiSeRepite()?.includes("Chorrera"));
+assert.equal(mensajeSiSeRepite({ hayCita: true }), null);
+assert.equal(mensajeSiSeRepite({ sede: "juan_diaz" })?.includes("Juan Díaz"), true);
+assert.equal(mensajeSiSeRepite({ sede: "juan_diaz" })?.includes("Chorrera"), false);
 assert.equal(
   pasaFiltroComercial(
     {
@@ -731,6 +734,9 @@ assert.deepEqual(sedesParaVideo("donde quedan", null), ["juan_diaz", "chorrera"]
 assert.deepEqual(sedesParaVideo("Juan días", null), ["juan_diaz"]);
 assert.equal(sedeDesdeTexto("Juan días"), "juan_diaz");
 assert.equal(sedeDesdeTexto("juandiaz"), "juan_diaz");
+assert.equal(sedeDesdeTexto("Quiero panama"), "juan_diaz");
+assert.equal(sedeDesdeTexto("Panama"), "juan_diaz");
+assert.equal(sedeDesdeTexto("Soy de Panamá"), null);
 assert.match(mensajePedirHora("juan_diaz", "2026-11-03"), /8/);
 assert.equal(mensajePedirHora("juan_diaz", "2026-11-03").includes("las 2"), false);
 assert.ok(
@@ -887,6 +893,18 @@ assert.equal(
   }),
   "2026-12-23",
 );
+assert.equal(
+  fechaDichaPorElCliente(
+    [
+      "Vamos a dejar eso para el día 11 de enero. Salí del país y regreso el día 9",
+      "Juan dias",
+      "10 de la mañana",
+    ],
+    "2026-12-23",
+  ),
+  "2027-01-11",
+);
+assert.equal(fechaDichaPorElCliente(["Si quiero cita para mañana a las 2 pm"], "2026-12-23"), "2026-12-24");
 assert.equal(
   fechaCitaCoherente({
     fecha: "2027-01-08",

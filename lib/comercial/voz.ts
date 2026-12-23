@@ -716,8 +716,20 @@ function conSaludo(texto: string, cliente: string): string {
   return `${saludo} ${texto}`;
 }
 
-/** Si el modelo iba a repetir el mensaje anterior, no se vuelve a llamar: se empuja la visita. */
-export function mensajeSiSeRepite(): string {
+/**
+ * Si el modelo iba a repetir el mensaje anterior, no se vuelve a preguntar la sede.
+ * Con cita abierta no se manda nada: la confirmación ya salió.
+ * null = no mandar otro WhatsApp.
+ */
+export function mensajeSiSeRepite(opts?: {
+  hayCita?: boolean;
+  sede?: "juan_diaz" | "chorrera" | null;
+  cliente?: string | null;
+}): string | null {
+  if (opts?.hayCita) return null;
+  const sede = opts?.sede ?? (opts?.cliente ? sedeDesdeTexto(opts.cliente) : null);
+  if (sede === "chorrera") return "La Chorrera. ¿Qué día y a qué hora le queda mejor?";
+  if (sede === "juan_diaz") return "Juan Díaz. ¿Qué día y a qué hora le queda mejor?";
   return "¿Juan Díaz o La Chorrera le queda mejor? Si ya tiene día, se lo dejo.";
 }
 
