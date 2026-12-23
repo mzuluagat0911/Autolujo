@@ -335,6 +335,20 @@ assert.match(
   mensajeSiFallaLucia("Y si no seguí con la conversa debe ser q no me convenia"),
   /Que le vaya bien/,
 );
+assert.equal(
+  mensajeNaturalLucia(
+    "Entendido. Aquí quedo por si más adelante quiere ver el carro. Que le vaya bien.",
+    "Digamos que agarro un vehículo y solo lo trabajo 3 semanas y a la tercera semana decido no seguir el depósito me lo regresan?",
+  ),
+  "El contrato es de alquiler con opción a compra. El abono no es reembolsable.",
+);
+assert.equal(
+  mensajeNaturalLucia(
+    "¿De qué lugar es usted?",
+    "Si doy el deposito y luego decido no seguir el depósito me lo devolversn",
+  ).includes("no es reembolsable"),
+  true,
+);
 const soluto2026 = mensajeSiFallaLucia("Kia soluto 2026 como\nMantiene las letras");
 assert.ok(soluto2026.includes("$31"));
 assert.equal(soluto2026.includes("6878"), false);
