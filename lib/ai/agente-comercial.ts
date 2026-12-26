@@ -5,6 +5,8 @@ import {
   MODELO_COMERCIAL_FALLBACK,
   modeloComercial,
   modeloComercialFallback,
+  opcionesModelo,
+  temperaturaModelo,
 } from "./provider";
 
 // Agente COMERCIAL de WhatsApp (ventas / renta de autos). Habla como una persona
@@ -390,56 +392,83 @@ function detalleErrorLucia(e: unknown): string {
   return [e.message, extra.finishReason, texto].filter(Boolean).join(" | ");
 }
 
-/** Gemini 2.5 se gasta el tope de salida pensando y el JSON no sale. Sin razonamiento, el cupo es para la respuesta. */
-function opcionesModelo(modelo: string) {
-  if (!modelo.includes("gemini")) return undefined;
-  return { openrouter: { reasoning: { effort: "none" as const } } };
+/** El prompt de Lucía no cambia entre turnos. El contexto del chat va aparte para que se pueda cachear. */
+function mensajesDelTurno(contexto: string | undefined, messages: MensajeModelo[], extra = ""): MensajeModelo[] {
+  const nota = [
+    contexto ? `CONTEXTO DEL SISTEMA. No es un mensaje del cliente.\n${contexto}` : "",
+    extra,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  if (!nota) return messages;
+  return [{ role: "user", content: nota }, ...messages];
 }
 
-async function generarMensaje(system: string, messages: MensajeModelo[]) {
+async function generarTurno(contexto: string | undefined, messages: MensajeModelo[]) {
   const pedido = {
-    schema: MensajeComercial,
-    maxOutputTokens: 1500,
+    schema: RespuestaComercial,
+    system: SISTEMA,
+    maxOutputTokens: 1600,
   };
   try {
     const { object } = await generateObject({
       ...pedido,
       model: modeloComercial(),
       providerOptions: opcionesModelo(MODELO_COMERCIAL),
-      system,
-      temperature: 0.4,
-      messages,
+      ...temperaturaModelo(MODELO_COMERCIAL, 0.4),
+      messages: mensajesDelTurno(contexto, messages),
     });
     return object;
   } catch (e) {
-    console.error("[lucia] mensaje:", detalleErrorLucia(e));
+    console.error("[lucia] turno:", detalleErrorLucia(e));
   }
   try {
     const { object } = await generateObject({
       ...pedido,
       model: modeloComercialFallback(),
       providerOptions: opcionesModelo(MODELO_COMERCIAL_FALLBACK),
-      temperature: 0.2,
-      system: `${system}\n\nAHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.`,
-      messages: messages.slice(-8),
+      ...temperaturaModelo(MODELO_COMERCIAL_FALLBACK, 0.2),
+      messages: mensajesDelTurno(
+        contexto,
+        messages.slice(-40),
+        "AHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.",
+      ),
     });
     return object;
+  } catch (e) {
+    console.error("[lucia] turno, modelo de respaldo:", detalleErrorLucia(e));
+  }
+  try {
+    const { object } = await generateObject({
+      model: modeloComercialFallback(),
+      schema: MensajeComercial,
+      system: SISTEMA,
+      maxOutputTokens: 800,
+      providerOptions: opcionesModelo(MODELO_COMERCIAL_FALLBACK),
+      ...temperaturaModelo(MODELO_COMERCIAL_FALLBACK, 0.2),
+      messages: mensajesDelTurno(
+        contexto,
+        messages.slice(-20),
+        "AHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.",
+      ),
+    });
+    return { ...object, ...FICHA_QUIETA };
   } catch (e) {
     console.error("[lucia] mensaje, modelo de respaldo:", detalleErrorLucia(e));
     return null;
   }
 }
 
-async function generarFicha(system: string, messages: MensajeModelo[], extra = "") {
-  const instruccion = `${system}\n\nEste turno solo clasifica el lead y la cita. No redactes el WhatsApp.${extra ? `\n${extra}` : ""}`;
+async function generarFicha(contexto: string | undefined, messages: MensajeModelo[], extra = "") {
+  const instruccion = `Este turno solo clasifica el lead y la cita. No redactes el WhatsApp.${extra ? `\n${extra}` : ""}`;
   try {
     const { object } = await generateObject({
       model: modeloComercial(),
       schema: FichaComercial,
-      system: instruccion,
-      messages: messages.slice(-40),
+      system: SISTEMA,
+      messages: mensajesDelTurno(contexto, messages.slice(-40), instruccion),
       maxOutputTokens: 1200,
-      temperature: 0.2,
+      ...temperaturaModelo(MODELO_COMERCIAL, 0.2),
       providerOptions: opcionesModelo(MODELO_COMERCIAL),
     });
     return object;
@@ -450,10 +479,10 @@ async function generarFicha(system: string, messages: MensajeModelo[], extra = "
     const { object } = await generateObject({
       model: modeloComercialFallback(),
       schema: FichaComercial,
-      system: instruccion,
-      messages: messages.slice(-40),
+      system: SISTEMA,
+      messages: mensajesDelTurno(contexto, messages.slice(-40), instruccion),
       maxOutputTokens: 1200,
-      temperature: 0.1,
+      ...temperaturaModelo(MODELO_COMERCIAL_FALLBACK, 0.1),
       providerOptions: opcionesModelo(MODELO_COMERCIAL_FALLBACK),
     });
     return object;
@@ -469,25 +498,21 @@ export async function reclasificarCitaConfirmada(opts: {
   contexto?: string;
   mensaje: string;
 }): Promise<RespuestaComercial["cita"]> {
-  const messages = [
-    ...opts.historial.map((m) => ({
-      role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
-      content: m.texto,
-    })),
-    { role: "assistant" as const, content: opts.mensaje },
-  ];
-  const system = opts.contexto ? `${SISTEMA}\n\nCONTEXTO:\n${opts.contexto}` : SISTEMA;
+  const messages = opts.historial.map((m) => ({
+    role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
+    content: m.texto,
+  }));
   const ficha = await generarFicha(
-    system,
+    opts.contexto,
     messages,
-    "El último mensaje de Lucía ya le dijo al cliente que la cita quedó. Si en el chat ya están la sede, el día, la hora, el nombre y el lugar, accion = agendar y completa esos datos. La fecha sale de PRÓXIMOS DÍAS.",
+    `El último mensaje de Lucía ya le dijo al cliente que la cita quedó: ${opts.mensaje}\nSi en el chat ya están la sede, el día, la hora, el nombre y el lugar, accion = agendar y completa esos datos. La fecha sale de PRÓXIMOS DÍAS.`,
   );
   return ficha?.cita ?? FICHA_QUIETA.cita;
 }
 
 /**
- * Respuesta del agente comercial (Lucía). Primero el mensaje de WhatsApp.
- * La ficha y la cita van aparte: si ese paso falla, el cliente igual recibe respuesta.
+ * Respuesta del agente comercial (Lucía). Un solo llamado arma el WhatsApp,
+ * la ficha y la cita. Si ese llamado falla, el respaldo contesta igual.
  */
 export async function responderComercial(opts: {
   historial: Turno[];
@@ -497,15 +522,7 @@ export async function responderComercial(opts: {
     role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
     content: m.texto,
   }));
-  const system = opts.contexto ? `${SISTEMA}\n\nCONTEXTO:\n${opts.contexto}` : SISTEMA;
-  const dicho = await generarMensaje(system, messages);
-  if (!dicho?.mensaje.trim()) throw new Error("Lucía no armó el mensaje.");
-  const ficha = await generarFicha(system, messages);
-  return {
-    mensaje: dicho.mensaje,
-    pasar_a_humano: dicho.pasar_a_humano,
-    motivo: dicho.motivo,
-    lead: ficha?.lead ?? FICHA_QUIETA.lead,
-    cita: ficha?.cita ?? FICHA_QUIETA.cita,
-  };
+  const turno = await generarTurno(opts.contexto, messages);
+  if (!turno?.mensaje.trim()) throw new Error("Lucía no armó el mensaje.");
+  return turno;
 }
