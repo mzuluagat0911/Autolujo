@@ -175,7 +175,7 @@ async function extraer(
   const { object } = await generateObject({
     model: modelo,
     schema: ComprobanteSchema,
-    maxOutputTokens: 600,
+    maxOutputTokens: 450,
     messages: [
       {
         role: "user",
@@ -245,9 +245,9 @@ async function extraerLista(
     model: modelo,
     schema: ComprobantesSchema,
     // OpenRouter rechaza la lectura si el tope pedido supera el crédito
-    // disponible. 700 alcanza para varios recibos en la misma foto y cabe
-    // cuando la cuenta solo puede pagar menos de 1000 tokens de salida.
-    maxOutputTokens: 700,
+    // disponible. 450 alcanza para los datos del comprobante y cabe
+    // cuando la cuenta solo puede pagar unos 515 tokens de salida.
+    maxOutputTokens: 450,
     messages: [
       {
         role: "user",
