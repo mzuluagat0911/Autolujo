@@ -158,7 +158,13 @@ export async function conRespaldo<T>(opts: {
   } catch (e) {
     console.error(`[comprobante] el modelo de respaldo (${opts.etiqueta}) falló:`, e);
     if (primera !== undefined) return primera;
-    throw falloPrimera ?? e;
+    // El error del principal tapaba el del respaldo. Sin los dos, un modelo
+    // retirado parece la única falla aunque el respaldo también se haya caído.
+    const principal = falloPrimera instanceof Error ? falloPrimera.message : String(falloPrimera ?? "");
+    const respaldo = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `lectura falló. principal: ${principal.slice(0, 180)}. respaldo: ${respaldo.slice(0, 180)}`,
+    );
   }
 }
 

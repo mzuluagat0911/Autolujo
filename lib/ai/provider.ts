@@ -5,21 +5,34 @@ const apiKey = process.env.OPENROUTER_API_KEY ?? "";
 
 export const openrouter = createOpenRouter({ apiKey });
 
+// google/gemini-2.5-flash dejó de tener proveedor en OpenRouter. Si la env
+// todavía lo nombra, la llamada muere antes de leer la foto o de contestar.
+// El reemplazo que Google indica es gemini-3.5-flash-lite, y sí lee imagen.
+export const MODELO_FLASH = "google/gemini-3.5-flash-lite";
+const MODELOS_RETIRADOS = new Set(["google/gemini-2.5-flash"]);
+
+/** Si el id ya no se sirve, usa el Flash vivo. Cualquier otro id se respeta. */
+export function modeloDisponible(id: string): string {
+  return MODELOS_RETIRADOS.has(id) ? MODELO_FLASH : id;
+}
+
 // Modelos configurables por env — los afinamos con el benchmark de comprobantes.
 // VISION          = lector por defecto (barato, rápido).
 // VISION_FALLBACK = modelo más fuerte para comprobantes difíciles (confianza baja).
 // TEXTO           = el agente conversacional / operativo.
-export const MODELO_VISION = process.env.AI_MODEL_VISION ?? "google/gemini-2.5-flash";
-export const MODELO_VISION_FALLBACK =
-  process.env.AI_MODEL_VISION_FALLBACK ?? "anthropic/claude-haiku-4.5";
-export const MODELO_TEXTO = process.env.AI_MODEL_TEXTO ?? "google/gemini-2.5-flash";
+export const MODELO_VISION = modeloDisponible(process.env.AI_MODEL_VISION ?? MODELO_FLASH);
+export const MODELO_VISION_FALLBACK = modeloDisponible(
+  process.env.AI_MODEL_VISION_FALLBACK ?? "anthropic/claude-haiku-4.5",
+);
+export const MODELO_TEXTO = modeloDisponible(process.env.AI_MODEL_TEXTO ?? MODELO_FLASH);
 // COMERCIAL = agente de ventas (Lucía). Sonnet lee el chat completo y no
 // cambia el día ni la sede cuando el cliente ya los dijo. Si no se setea,
 // no hereda el Flash de cobranza.
 export const MODELO_COMERCIAL = process.env.AI_MODEL_COMERCIAL ?? "anthropic/claude-sonnet-5.5";
 // Si Sonnet no arma la respuesta, entra Flash. No hereda el de cobranza.
-export const MODELO_COMERCIAL_FALLBACK =
-  process.env.AI_MODEL_COMERCIAL_FALLBACK ?? "google/gemini-2.5-flash";
+export const MODELO_COMERCIAL_FALLBACK = modeloDisponible(
+  process.env.AI_MODEL_COMERCIAL_FALLBACK ?? MODELO_FLASH,
+);
 // ASISTENTE = el del equipo, dentro de la plataforma. Perilla aparte
 // (AI_MODEL_ASISTENTE). No hereda el de cobranza: el equipo le pide
 // investigar un carro, y Flash se queda corto.
@@ -28,8 +41,9 @@ export const MODELO_ASISTENTE =
 // TALLER = WhatsApp de mantenimiento (+507 6623-6501). Haiku redacta corto
 // y respeta la ficha. Flash entra solo si Haiku no arma la frase.
 export const MODELO_TALLER = process.env.AI_MODEL_TALLER ?? "anthropic/claude-haiku-4.5";
-export const MODELO_TALLER_FALLBACK =
-  process.env.AI_MODEL_TALLER_FALLBACK ?? "google/gemini-2.5-flash";
+export const MODELO_TALLER_FALLBACK = modeloDisponible(
+  process.env.AI_MODEL_TALLER_FALLBACK ?? MODELO_FLASH,
+);
 
 /** Modelo para leer comprobantes (visión) — barato por defecto. */
 export function modeloVision() {
