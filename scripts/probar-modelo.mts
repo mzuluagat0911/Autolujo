@@ -21,7 +21,7 @@ check(
   modeloDisponible("anthropic/claude-haiku-4.5"),
   "anthropic/claude-haiku-4.5",
 );
-check("el reemplazo es el Flash que OpenRouter sí sirve", MODELO_FLASH, "google/gemini-3.5-flash-lite");
+check("el reemplazo es el Flash completo que lee comprobantes", MODELO_FLASH, "google/gemini-3.8-flash");
 
 if (fallos > 0) {
   console.error(`\n${fallos} fallo(s)`);

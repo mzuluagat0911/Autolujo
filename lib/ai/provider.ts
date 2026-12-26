@@ -7,8 +7,9 @@ export const openrouter = createOpenRouter({ apiKey });
 
 // google/gemini-2.5-flash dejó de tener proveedor en OpenRouter. Si la env
 // todavía lo nombra, la llamada muere antes de leer la foto o de contestar.
-// El reemplazo que Google indica es gemini-3.5-flash-lite, y sí lee imagen.
-export const MODELO_FLASH = "google/gemini-3.5-flash-lite";
+// Para comprobantes hace falta el Flash completo: lee monto, referencia y
+// varios recibos en la misma foto. El Lite queda corto para ese uso.
+export const MODELO_FLASH = "google/gemini-3.8-flash";
 const MODELOS_RETIRADOS = new Set(["google/gemini-2.5-flash"]);
 
 /** Si el id ya no se sirve, usa el Flash vivo. Cualquier otro id se respeta. */
