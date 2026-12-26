@@ -74,8 +74,10 @@ try {
     floja,
     mejor,
   });
-} catch {
+} catch (e) {
   exploto = true;
+  const msg = e instanceof Error ? e.message : "";
+  check("si los dos se caen, el error nombra al principal y al respaldo", msg.includes("uno") && msg.includes("dos"), true);
 }
 check("si los dos se caen, el error sube para que WhatsApp reintente", exploto, true);
 

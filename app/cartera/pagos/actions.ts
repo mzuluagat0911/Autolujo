@@ -106,6 +106,11 @@ export async function resolverPago(formData: FormData): Promise<void> {
       monto: number;
     } | null;
     montoPago = Number(row?.monto) || 0;
+    // Una foto recuperada sin lectura nace en $0. Confirmarla manda
+    // "pago recibido: $0" y saca el comprobante de la cola sin el monto real.
+    if (!(montoPago > 0)) {
+      volverConAviso("Este comprobante todavía no tiene monto. No se puede confirmar en $0.");
+    }
     if (row && pagoEsperaConceptoExcedente(row.notas) && !row.rubro && !row.asignaciones) {
       if (exClienteId) {
         volverConAviso(
