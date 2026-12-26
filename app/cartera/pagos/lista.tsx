@@ -184,7 +184,7 @@ function Fila({
   const alertaTxt = resumenNotas(p.notas);
   const necesitaContrato = !p.contrato_id;
   const [ancla, setAncla] = useState(p.contrato_id ?? "");
-  const puedeAprobar = ancla.trim().length > 0;
+  const puedeAprobar = ancla.trim().length > 0 && Number(p.monto) > 0;
 
   return (
     <div className="px-4 py-3">
@@ -320,9 +320,11 @@ function Fila({
             </label>
           )}
           <p className={`w-full text-xs sm:w-auto ${puedeAprobar ? "text-muted" : "text-ambar"}`}>
-            {puedeAprobar
-              ? "Ya verificaste el dinero en el banco o en Yappy. Se aplica al saldo sin esperar el extracto."
-              : "Asigna el carro para poder aprobar. Sin carro el pago no se confirma."}
+            {Number(p.monto) <= 0
+              ? "Este comprobante todavía no tiene monto. No se confirma en $0."
+              : puedeAprobar
+                ? "Ya verificaste el dinero en el banco o en Yappy. Se aplica al saldo sin esperar el extracto."
+                : "Asigna el carro para poder aprobar. Sin carro el pago no se confirma."}
           </p>
           <button
             disabled={!puedeAprobar}
