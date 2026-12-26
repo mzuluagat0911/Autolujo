@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { partirArchivo, textoConArchivo } from "../lib/comercial/archivo.ts";
 import { pideUbicacion, sedesParaVideo } from "../lib/comercial/video-sede.ts";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "../lib/comercial/bienvenida.ts";
@@ -1035,5 +1036,14 @@ assert.ok(
   mensajeNaturalLucia("Hoy La Chorrera cierra al mediodía.", "Hoy a las 2", { hoy: "2026-12-21" }).includes("4:00"),
 );
 assert.ok(mensajeNaturalLucia("No le entendí, escríbalo de nuevo.", "La letra del 2024").includes("Cuénteme"));
+
+const agenteLucia = readFileSync(new URL("../lib/ai/agente-comercial.ts", import.meta.url), "utf8");
+const webhookLucia = readFileSync(new URL("../app/api/whatsapp/webhook/route.ts", import.meta.url), "utf8");
+assert.equal(agenteLucia.includes("reclasificarCitaConfirmada"), false);
+assert.equal(agenteLucia.includes("generarFicha"), false);
+assert.equal((agenteLucia.match(/generateObject\(/g) ?? []).length, 2);
+assert.equal(webhookLucia.includes("reclasificarCitaConfirmada"), false);
+assert.ok(webhookLucia.includes("pedidoDesdeChat"));
+assert.ok(webhookLucia.includes("if (modeloIntentado)"));
 
 console.log("CRM comercial: clasificación, citas, piloto y resultados OK");
