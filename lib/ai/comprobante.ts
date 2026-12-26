@@ -244,7 +244,10 @@ async function extraerLista(
   const { object } = await generateObject({
     model: modelo,
     schema: ComprobantesSchema,
-    maxOutputTokens: 1000,
+    // OpenRouter rechaza la lectura si el tope pedido supera el crédito
+    // disponible. 700 alcanza para varios recibos en la misma foto y cabe
+    // cuando la cuenta solo puede pagar menos de 1000 tokens de salida.
+    maxOutputTokens: 700,
     messages: [
       {
         role: "user",
