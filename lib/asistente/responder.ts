@@ -3,7 +3,14 @@
 
 import { generateText, tool, type ModelMessage } from "ai";
 import { z } from "zod";
-import { modeloAsistente } from "@/lib/ai/provider";
+import {
+  MODELO_ASISTENTE,
+  MODELO_ASISTENTE_FALLBACK,
+  modeloAsistente,
+  modeloAsistenteFallback,
+  opcionesModelo,
+  temperaturaModelo,
+} from "@/lib/ai/provider";
 import { hoyPanama } from "@/lib/cartera/fecha";
 import type { ModuloId } from "@/lib/equipo/modulos";
 import { createServerSupabase } from "@/lib/supabase/server";
@@ -303,16 +310,29 @@ export async function responderAsistente(opts: {
   }));
 
   const consultas: ConsultaHecha[] = [];
-  const correr = async (msgs: ModelMessage[]) => {
-    const result = await generateText({
-      model: modeloAsistente(),
+  const pedir = async (
+    modelo: ReturnType<typeof modeloAsistente>,
+    modeloId: string,
+    msgs: ModelMessage[],
+  ) =>
+    generateText({
+      model: modelo,
       system,
       messages: msgs,
       tools,
       stopWhen: ({ steps }) => steps.length >= 10,
-      temperature: 0.1,
-      maxOutputTokens: 1600,
+      ...temperaturaModelo(modeloId, 0.1),
+      maxOutputTokens: 2400,
+      providerOptions: opcionesModelo(modeloId, "low"),
     });
+  const correr = async (msgs: ModelMessage[]) => {
+    let result;
+    try {
+      result = await pedir(modeloAsistente(), MODELO_ASISTENTE, msgs);
+    } catch (e) {
+      console.error("[asistente]", e instanceof Error ? e.message : e);
+      result = await pedir(modeloAsistenteFallback(), MODELO_ASISTENTE_FALLBACK, msgs);
+    }
     for (const step of result.steps) {
       for (const r of step.toolResults) {
         if (!r) continue;
