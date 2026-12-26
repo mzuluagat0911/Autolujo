@@ -347,42 +347,6 @@ LECTURA DEL LEAD (campo lead; no exageres intención):
 
 type Turno = { direccion: "in" | "out"; texto: string };
 
-const MensajeComercial = z.object({
-  mensaje: z
-    .string()
-    .describe(
-      "WhatsApp corto, de usted. La primera frase responde la última pregunta. Prohibido decir que no entendiste.",
-    ),
-  pasar_a_humano: z.boolean().describe("false salvo que pida un asesor, que lo llamen, o mande un documento."),
-  motivo: z.string().nullable().describe("Motivo breve para el equipo. null si no pasas a humano."),
-});
-
-const FichaComercial = z.object({
-  lead: RespuestaComercial.shape.lead,
-  cita: RespuestaComercial.shape.cita,
-});
-
-const FICHA_QUIETA: z.infer<typeof FichaComercial> = {
-  lead: {
-    temperatura: "tibio",
-    score: 45,
-    motivo: "Siguió escribiendo.",
-    resumen: "Lucía respondió el último mensaje.",
-    interes: null,
-    lugar: null,
-    proxima_accion: "Seguir el tema de la última pregunta.",
-  },
-  cita: {
-    accion: "ninguna",
-    nombre: null,
-    sede: null,
-    fecha: null,
-    hora: null,
-    lugar: null,
-    celular: null,
-  },
-};
-
 type MensajeModelo = { role: "user" | "assistant"; content: string };
 
 function detalleErrorLucia(e: unknown): string {
@@ -437,82 +401,13 @@ async function generarTurno(contexto: string | undefined, messages: MensajeModel
     return object;
   } catch (e) {
     console.error("[lucia] turno, modelo de respaldo:", detalleErrorLucia(e));
-  }
-  try {
-    const { object } = await generateObject({
-      model: modeloComercialFallback(),
-      schema: MensajeComercial,
-      system: SISTEMA,
-      maxOutputTokens: 800,
-      providerOptions: opcionesModelo(MODELO_COMERCIAL_FALLBACK),
-      ...temperaturaModelo(MODELO_COMERCIAL_FALLBACK, 0.2),
-      messages: mensajesDelTurno(
-        contexto,
-        messages.slice(-20),
-        "AHORA responde SOLO la última pregunta, en una o dos frases. Prohibido decir que no entendiste.",
-      ),
-    });
-    return { ...object, ...FICHA_QUIETA };
-  } catch (e) {
-    console.error("[lucia] mensaje, modelo de respaldo:", detalleErrorLucia(e));
     return null;
   }
-}
-
-async function generarFicha(contexto: string | undefined, messages: MensajeModelo[], extra = "") {
-  const instruccion = `Este turno solo clasifica el lead y la cita. No redactes el WhatsApp.${extra ? `\n${extra}` : ""}`;
-  try {
-    const { object } = await generateObject({
-      model: modeloComercial(),
-      schema: FichaComercial,
-      system: SISTEMA,
-      messages: mensajesDelTurno(contexto, messages.slice(-40), instruccion),
-      maxOutputTokens: 1200,
-      ...temperaturaModelo(MODELO_COMERCIAL, 0.2),
-      providerOptions: opcionesModelo(MODELO_COMERCIAL),
-    });
-    return object;
-  } catch (e) {
-    console.error("[lucia] ficha:", e instanceof Error ? e.message : e);
-  }
-  try {
-    const { object } = await generateObject({
-      model: modeloComercialFallback(),
-      schema: FichaComercial,
-      system: SISTEMA,
-      messages: mensajesDelTurno(contexto, messages.slice(-40), instruccion),
-      maxOutputTokens: 1200,
-      ...temperaturaModelo(MODELO_COMERCIAL_FALLBACK, 0.1),
-      providerOptions: opcionesModelo(MODELO_COMERCIAL_FALLBACK),
-    });
-    return object;
-  } catch (e) {
-    console.error("[lucia] ficha, modelo de respaldo:", e instanceof Error ? e.message : e);
-    return null;
-  }
-}
-
-/** El WhatsApp ya dijo que la cita quedó. Vuelve a leer el chat para poder guardarla. */
-export async function reclasificarCitaConfirmada(opts: {
-  historial: Turno[];
-  contexto?: string;
-  mensaje: string;
-}): Promise<RespuestaComercial["cita"]> {
-  const messages = opts.historial.map((m) => ({
-    role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
-    content: m.texto,
-  }));
-  const ficha = await generarFicha(
-    opts.contexto,
-    messages,
-    `El último mensaje de Lucía ya le dijo al cliente que la cita quedó: ${opts.mensaje}\nSi en el chat ya están la sede, el día, la hora, el nombre y el lugar, accion = agendar y completa esos datos. La fecha sale de PRÓXIMOS DÍAS.`,
-  );
-  return ficha?.cita ?? FICHA_QUIETA.cita;
 }
 
 /**
  * Respuesta del agente comercial (Lucía). Un solo llamado arma el WhatsApp,
- * la ficha y la cita. Si ese llamado falla, el respaldo contesta igual.
+ * la ficha y la cita. Si ese llamado falla, el respaldo contesta una vez.
  */
 export async function responderComercial(opts: {
   historial: Turno[];

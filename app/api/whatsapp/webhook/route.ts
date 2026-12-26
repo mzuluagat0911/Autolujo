@@ -31,7 +31,7 @@ import {
 import { responderAgente } from "@/lib/ai/agente";
 import { exClienteSinContratoActivo, marcarChatExCliente } from "@/lib/cartera/ex-clientes-cobro";
 import { hablaDeChoque, reportarChoqueDesdeChat } from "@/lib/seguros/datos";
-import { reclasificarCitaConfirmada, responderComercial } from "@/lib/ai/agente-comercial";
+import { responderComercial } from "@/lib/ai/agente-comercial";
 import { textoConArchivo } from "@/lib/comercial/archivo";
 import { esClicDeAnuncio, esSaludoDeClienteNuevo, MENSAJE_BIENVENIDA, sinBienvenidaRepetida } from "@/lib/comercial/bienvenida";
 import {
@@ -390,6 +390,8 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
   }
 
   let yaSalio = false;
+  let modeloIntentado = false;
+  let salidaLista: string | null = null;
   let turnoMio = false;
   const marca = msg.id ?? "";
   try {
@@ -511,6 +513,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       ? "El último mensaje es el BOTÓN DEL ANUNCIO de Meta. NO es una pregunta nueva. NO mandes la bienvenida ni la política. Sigue el último tema del historial. Si ya hay cita, no la vuelvas a pedir."
       : "";
     const contexto = [base, nota, extraClic].filter(Boolean).join("\n");
+    modeloIntentado = true;
     const r = await responderComercial({
       historial: historial.length > 0 ? historial : [{ direccion: "in", texto: texto.trim() }],
       contexto,
@@ -610,24 +613,17 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         });
       }
     }
-    // El texto del modelo puede decir que la cita quedó aunque la ficha no la haya guardado.
+    // El texto puede decir que la cita quedó aunque la ficha no la haya guardado.
+    // Se arma con lo que ya dijo el chat. No se vuelve a llamar al modelo.
     if (guardado.conversacionId && !agendo && afirmaCitaAgendada(salida)) {
-      const otra = await reclasificarCitaConfirmada({
-        historial: historial.length > 0 ? historial : [{ direccion: "in", texto: texto.trim() }],
-        contexto,
-        mensaje: salida,
-      }).catch(() => null);
-      if (otra && otra.accion !== "ninguna") await guardarCita(otra);
-      if (!agendo) {
-        const hilo = await hiloComercial(guardado.conversacionId);
-        const delChat = pedidoDesdeChat({
-          historial,
-          hoy: hoyPanama(),
-          nombre: hilo.chat?.nombre ?? null,
-          lugar: hilo.chat?.lugar ?? null,
-        });
-        if (delChat) await guardarCita(delChat);
-      }
+      const hilo = await hiloComercial(guardado.conversacionId);
+      const delChat = pedidoDesdeChat({
+        historial,
+        hoy: hoyPanama(),
+        nombre: hilo.chat?.nombre ?? null,
+        lugar: hilo.chat?.lugar ?? null,
+      });
+      if (delChat) await guardarCita(delChat);
       const abiertaAhora = agendo ? true : await citaAbierta(guardado.conversacionId).catch(() => null);
       if (!abiertaAhora) salida = mensajeSiCitaNoQuedo();
     }
@@ -656,6 +652,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       salida = otra;
       if (await salidaRecienteIgual(guardado.conversacionId, salida)) return;
     }
+    salidaLista = salida;
     const enviado = await enviarComercial(from, salida);
     if (enviado) yaSalio = true;
     const pedidoVideo = pideUbicacion(ultimo) ? ultimo : texto;
@@ -703,11 +700,22 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     if (guardado.conversacionId && (await entradaFueSuperada(guardado.conversacionId, msg.id ?? null))) {
       return;
     }
-    try {
+    // Si Lucía ya armó la respuesta, se manda esa. No se vuelve a llamar al modelo.
+    if (modeloIntentado) {
+      if (salidaLista) {
+        try {
+          await entregarRespuestaComercial(from, guardado.conversacionId, salidaLista, decision.envia);
+          return;
+        } catch (reintento) {
+          console.error("[whatsapp/webhook] no se pudo mandar la respuesta ya armada:", reintento);
+        }
+      }
+    } else try {
       const historial = guardado.conversacionId
         ? await historialParaLucia(guardado.conversacionId)
         : [{ direccion: "in" as const, texto: texto.trim() }];
       const contexto = await contextoParaLucia(guardado.conversacionId, msg, texto);
+      modeloIntentado = true;
       const r = await responderComercial({
         historial: historial.length > 0 ? historial : [{ direccion: "in", texto: texto.trim() }],
         contexto,
