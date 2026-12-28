@@ -233,3 +233,31 @@ export function textoSeguimientoLead(opts: {
   }
   return `${saludo} Para ver ${elCarro}, ¿le queda mejor Juan Díaz o La Chorrera?`;
 }
+
+const CIERRE_DE_CHAT = [
+  /(^|[.;:,]\s*)(cerrar|detener|finalizar|terminar)( (el|la))?( (conversaci|chat|lead|caso|contacto|seguimiento|puerta)| con | sin | cordial| amable|\s*\.|\s*$)/,
+  /\by (cerrar|detener) (el |la )?(conversaci|chat|lead|caso)/,
+  /\by cerrar con (empatia|cortesia|cordialidad|despedida)/,
+  /(^|[.;:,]\s*|\by )(despedida|despedirse|despedir)\b/,
+  /\bcierre (de(l)? )?(conversaci|chat|lead)|\bcierre natural/,
+  /\b(no|ni|sin) insistir\b/,
+  /\bno (volver a )?(escribir|contactar|continuar|seguir)/,
+  /\bno contacto\b/,
+  /\b(no|ni|sin) (enviar |mandar )?(mas )?seguimientos?\b|\bno hay seguimiento|\bdetener (los )?seguimientos/,
+  /\bno (volver a )?(agendar|ofrecer|reagendar)\b|\bsin agendar\b/,
+  /\bno aplica por (la )?edad\b|\b(lead|cliente) (descalificado|descartado|cerrado)\b/,
+  /\b(cliente|lead) (se desp|cerro|rechazo)|\bla conversacion termino|\bdejar (la puerta abierta|abierta la puerta)\b/,
+];
+
+/** Lucía ya cerró la conversación: no se le programa seguimiento. */
+export function conversacionCerrada(proximaAccion: string | null | undefined): boolean {
+  const t = plano(proximaAccion).replace(/\s+/g, " ").trim();
+  if (!t) return false;
+  // "o cerrar la conversación" y "si no, cerrar" dejan la puerta abierta a seguir vendiendo.
+  const firme = t
+    .replace(/\b(o|si no,?|antes de) (cerrar|cierre|despedir)[^.;]*/g, " ")
+    .replace(/\bcerrar[^.;]*? si no\b[^.;]*/g, " ")
+    .replace(/\b(si|cuando) [^.;,]*no aplica[^.;]*/g, " ");
+  if (/^(reiterar|confirmar|mantener)[^.;]*\by despedida\b/.test(firme)) return false;
+  return CIERRE_DE_CHAT.some((re) => re.test(firme));
+}

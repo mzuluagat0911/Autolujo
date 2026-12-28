@@ -15,7 +15,7 @@ import {
 import { idMensajeEnviado } from "./entrega";
 import { enviosAutomaticos, modoAgente, numeroEnPiloto } from "./piloto";
 import { contarPlantillasSeguimiento, plantillaAunNoLista, plantillaSeguimiento } from "./plantillas";
-import { textoSeguimientoLead } from "./lead";
+import { conversacionCerrada, textoSeguimientoLead } from "./lead";
 import { lugarFueraDeZona } from "./voz";
 import {
   MOTIVO_ARCHIVO_SILENCIO,
@@ -283,12 +283,13 @@ export async function ejecutarSeguimientosComercial(): Promise<{
     if (c && !numeroEnPiloto(c.wa_numero)) continue;
     const sinSeguimiento =
       ETAPA_SIN_SEGUIMIENTO.has(c?.etapa ?? "") || conCita.has(seguimiento.conversacion_id) || fueraDeZona(c);
-    if (!c || c.modo_atencion === "humano" || c.cerrado_at || sinSeguimiento) {
+    const despedido = seguimiento.plantilla !== MARCA_FECHA_EQUIPO && conversacionCerrada(c?.proxima_accion);
+    if (!c || c.modo_atencion === "humano" || c.cerrado_at || sinSeguimiento || despedido) {
       await sb
         .from("seguimientos_comercial")
         .update({
           estado: "cancelado",
-          motivo_cancelado: "El lead ya no admite seguimiento automático.",
+          motivo_cancelado: despedido ? "Lucía cerró la conversación." : "El lead ya no admite seguimiento automático.",
           updated_at: new Date().toISOString(),
         })
         .eq("id", seguimiento.id)

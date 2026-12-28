@@ -41,6 +41,7 @@ import {
   textoNoviembre2026,
 } from "../lib/comercial/feriados.ts";
 import { mensajePedirHora, sedeDesdeTexto, validarHorario } from "../lib/comercial/sedes.ts";
+import { atendidoHasta, entradaYaAtendida, historialConEntradaAlFinal, marcaAtendida, ultimaEntrada } from "../lib/comercial/turno.ts";
 import { cobroDeMeta, entregaNueva } from "../lib/comercial/entrega.ts";
 import { cabeTextoLibre, inicioMesPanama, plantillaDelMes, proximoSeguimiento, silencioLargo } from "../lib/comercial/cadencia.ts";
 import { decisionPiloto, numeroEnPiloto, ordenarPorReciente, pasaFiltroComercial } from "../lib/comercial/piloto.ts";
@@ -48,6 +49,7 @@ import { medianaMinutos } from "../lib/comercial/resultados.ts";
 import {
   atajoBotonRetomar,
   carroDeInteres,
+  conversacionCerrada,
   esSolicitudNoContacto,
   horasHastaSeguimiento,
   textoAtajoRetomar,
@@ -230,6 +232,42 @@ assert.match(
   textoSeguimientoLead({ nombre: "Ana", proximaAccion: null, lugar: "Tocumen", interes: "Hyundai Grand i10", intento: 2 }),
   /Hyundai Grand i10, le aparto una visita en Juan Díaz/,
 );
+for (const nota of [
+  "Cerrar conversación. No insistir.",
+  "Cerrar con empatía. No agendar cita.",
+  "Respetar la decisión. No insistir.",
+  "No escribirle más; cerrar con una disculpa breve.",
+  "Despedida corta sin presionar; si vuelve a escribir, pedir nombre.",
+  "Informar que no entregamos en Chiriquí y cerrar la conversación con empatía.",
+  "Ninguna. Cliente cerró la conversación.",
+  "Informar que no aplica por edad.",
+]) assert.equal(conversacionCerrada(nota), true, nota);
+for (const nota of [
+  null,
+  "Esperar si pide requisitos o cita.",
+  "Pedir la hora, nombre completo y de qué lugar es para cerrar la cita.",
+  "Confirmar si viajará a Panamá o La Chorrera para agendar. Si no, cerrar con empatía.",
+  "Esperar respuesta de Adolfo o cerrar la conversación si no hay más interés.",
+  "Informar abono requerido y cerrar con empatía si no hay interés en agendar.",
+  "Informar que no aplica en Chiriquí y ofrecer visita en sede.",
+  "Cliente insiste en automático y pide confirmación de disponibilidad.",
+  "Reiterar cita y despedida.",
+]) assert.equal(conversacionCerrada(nota), false, String(nota));
+
+const turnoChat = [
+  { direccion: "in" as const, texto: "Hola", creado: "2026-12-27T20:00:00.100001+00:00", id: "a" },
+  { direccion: "in" as const, texto: "Precio", creado: "2026-12-27T20:00:02.200002+00:00", id: "b" },
+  { direccion: "out" as const, texto: "Desde $25.", creado: "2026-12-27T20:00:06.000000+00:00", id: "c" },
+];
+const hastaB = atendidoHasta(marcaAtendida(ultimaEntrada(turnoChat)));
+assert.equal(entradaYaAtendida(turnoChat, "b", hastaB), true);
+assert.equal(entradaYaAtendida(turnoChat, "a", hastaB), true);
+const hastaA = turnoChat[0].creado;
+assert.equal(entradaYaAtendida(turnoChat, "b", hastaA), false);
+assert.equal(entradaYaAtendida(turnoChat, "b", null), false);
+assert.deepEqual(historialConEntradaAlFinal(turnoChat, "b", hastaA).map((m) => m.id), ["a", "c", "b"]);
+assert.equal(atendidoHasta("wamid.123"), null);
+
 assert.equal(PLANTILLAS_SEGUIMIENTO.length, 7);
 assert.equal(plantillaSeguimiento("Ana", 2).name, "comercial_seguimiento_2");
 assert.match(plantillaSeguimiento("Ana", 2).texto, /Juan Díaz o en La Chorrera/);
