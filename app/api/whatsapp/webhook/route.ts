@@ -29,6 +29,7 @@ import {
   type Conversacion,
 } from "@/lib/cartera/pipeline";
 import { responderAgente } from "@/lib/ai/agente";
+import { MENSAJE_FALLA_AGENTE, MOTIVO_FALLA_AGENTE, NOTA_FALLA_AGENTE } from "@/lib/ai/identidad";
 import { exClienteSinContratoActivo, marcarChatExCliente } from "@/lib/cartera/ex-clientes-cobro";
 import { hablaDeChoque, reportarChoqueDesdeChat } from "@/lib/seguros/datos";
 import { responderComercial } from "@/lib/ai/agente-comercial";
@@ -1394,11 +1395,18 @@ async function responderConAgente(
     await responder(conv.id, from, r.mensaje);
   } catch (e) {
     console.error("[whatsapp/webhook] agente falló:", e);
+    const detalle = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 400);
+    await registrarMensaje({
+      conversacionId: conv.id,
+      direccion: "out",
+      tipo: "system",
+      texto: `${NOTA_FALLA_AGENTE}: ${detalle}`,
+    }).catch(() => undefined);
     await responderYEscalar(
       conv.id,
       from,
-      "Deme un momento, le escribo ya.",
-      "El agente no pudo responder (falla técnica).",
+      MENSAJE_FALLA_AGENTE,
+      MOTIVO_FALLA_AGENTE,
     );
   }
 }

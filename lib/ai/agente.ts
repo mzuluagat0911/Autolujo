@@ -1,6 +1,5 @@
-import { generateObject } from "ai";
 import { z } from "zod";
-import { modeloTexto } from "./provider";
+import { generarTurnoClaudia, type TurnoClaudia } from "./turno-claudia";
 import { pagoEnOficinaTexto } from "@/lib/cartera/medios-pago";
 import { clausulasCobroTexto } from "@/lib/cartera/clausulas";
 import { reglasOperacionesCliente } from "@/lib/operaciones/reglas-cliente";
@@ -325,38 +324,21 @@ ESCALADA ≠ SILENCIO (CRÍTICO):
 - PROHIBIDO contestar solo "en un momento le confirmo" / "ya le paso con alguien" cuando
   en el CONTEXTO SÍ tienes cifras o reglas para contestar.`;
 
-type Turno = { direccion: "in" | "out"; texto: string };
-
 /**
  * Genera la respuesta del agente y decide si escalar a una persona.
  * `contexto` trae datos reales (carro, saldo) que el código ya calculó.
  */
 export async function responderAgente(opts: {
-  historial: Turno[];
+  historial: TurnoClaudia[];
   contexto?: string;
 }): Promise<RespuestaAgente> {
-  const messages = opts.historial.map((m) => ({
-    role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
-    content: m.texto,
-  }));
   // Cláusulas de cobro + reglas de operaciones (cliente): conocimiento fijo, van siempre.
-  const base = `${SISTEMA}\n\n${clausulasCobroTexto()}\n\n${reglasOperacionesCliente()}`;
+  const system = `${SISTEMA}\n\n${clausulasCobroTexto()}\n\n${reglasOperacionesCliente()}`;
   // Con CONTEXTO, el resumen del contrato ya trae la cuenta de la empresa del
   // carro + las oficinas. Sin contexto, damos solo la info general de oficinas.
-  const system = opts.contexto
-    ? `${base}\n\nCONTEXTO DEL CLIENTE:\n${opts.contexto}`
-    : `${base}\n\nMEDIOS DE PAGO (info general):\n${pagoEnOficinaTexto()}\nPara TRANSFERIR, la cuenta depende de la empresa del carro; si no la tienes, pídele el número de carro o dile: "La cuenta se la confirmo en un momento."`;
+  const contexto = opts.contexto
+    ? `CONTEXTO DEL CLIENTE:\n${opts.contexto}`
+    : `MEDIOS DE PAGO (info general):\n${pagoEnOficinaTexto()}\nPara TRANSFERIR, la cuenta depende de la empresa del carro; si no la tienes, pídele el número de carro o dile: "La cuenta se la confirmo en un momento."`;
 
-  const { object } = await generateObject({
-    model: modeloTexto(),
-    schema: RespuestaAgente,
-    system,
-    messages,
-    // Holgado a propósito: si el JSON se trunca, generateObject lanza y el
-    // cliente recibe la respuesta genérica sin que nadie sepa por qué.
-    maxOutputTokens: 700,
-    // Un poco de aire para que no suene a plantilla; el guard corta cifras inventadas.
-    temperature: 0.4,
-  });
-  return object;
+  return generarTurnoClaudia({ schema: RespuestaAgente, system, contexto, historial: opts.historial });
 }

@@ -26,13 +26,23 @@ export function modeloSinSonnet(id: string): string {
   return MODELOS_SONNET.has(vivo) ? MODELO_HAIKU : vivo;
 }
 
+/** Gemini 3.5 en adelante razona siempre. OpenRouter rechaza la llamada si se le pide apagarlo. */
+export function razonamientoObligatorio(modelo: string): boolean {
+  const v = modelo.match(/gemini-(\d+)(?:\.(\d+))?/);
+  if (!v) return false;
+  const mayor = Number(v[1]);
+  const menor = Number(v[2] ?? 0);
+  return mayor > 3 || (mayor === 3 && menor >= 5);
+}
+
 /**
- * Opciones de la llamada. Gemini y Haiku 5.5 pueden apagar el razonamiento.
- * Haiku 5.5 además cachea el prompt fijo: el mínimo bajó a 512 tokens.
+ * Opciones de la llamada. Haiku 5.5 puede apagar el razonamiento y cachea el
+ * prompt fijo: el mínimo bajó a 512 tokens. Gemini va en el nivel más bajo que acepta.
  */
 export function opcionesModelo(modelo: string, razonamiento: "none" | "low" = "none") {
   if (modelo.includes("gemini")) {
-    return { openrouter: { reasoning: { effort: "none" as const } } };
+    const effort = razonamientoObligatorio(modelo) ? ("low" as const) : ("none" as const);
+    return { openrouter: { reasoning: { effort, exclude: true as const } } };
   }
   if (modelo.includes("anthropic/")) {
     return {
@@ -59,7 +69,23 @@ export const MODELO_VISION = modeloDisponible(process.env.AI_MODEL_VISION ?? MOD
 export const MODELO_VISION_FALLBACK = modeloDisponible(
   process.env.AI_MODEL_VISION_FALLBACK ?? "anthropic/claude-haiku-4.5",
 );
-export const MODELO_TEXTO = modeloDisponible(process.env.AI_MODEL_TEXTO ?? MODELO_FLASH);
+// Claudia conversa con Haiku 5.5. Gemini 3.8 Flash razona siempre y se comía
+// el límite de salida, así que el cliente recibía la falla técnica.
+const TEXTO_HEREDADO = new Set(["google/gemini-2.5-flash", "google/gemini-3.5-flash-lite", MODELO_FLASH]);
+
+/** Si la env todavía nombra el Flash de antes, Claudia pasa a Haiku 5.5. */
+export function modeloDeClaudia(id: string | undefined): string {
+  const pedido = id?.trim();
+  if (!pedido || TEXTO_HEREDADO.has(pedido)) return MODELO_HAIKU;
+  return modeloSinSonnet(pedido);
+}
+
+export const MODELO_TEXTO = modeloDeClaudia(process.env.AI_MODEL_TEXTO);
+export const MODELO_TEXTO_FALLBACK = (() => {
+  const respaldo = modeloSinSonnet(process.env.AI_MODEL_TEXTO_FALLBACK?.trim() || MODELO_FLASH);
+  if (respaldo !== MODELO_TEXTO) return respaldo;
+  return MODELO_TEXTO === MODELO_HAIKU ? MODELO_FLASH : MODELO_HAIKU;
+})();
 // COMERCIAL = agente de ventas (Lucía). Haiku 5.5 lee el chat y cuesta una
 // fracción de Sonnet. Si no se setea, no hereda el Flash de cobranza.
 export const MODELO_COMERCIAL = modeloSinSonnet(process.env.AI_MODEL_COMERCIAL ?? MODELO_HAIKU);
@@ -91,8 +117,8 @@ export function modeloVisionFallback() {
 }
 
 /** Modelo para conversación / operativa del agente de cobranza (Claudia). */
-export function modeloTexto() {
-  return openrouter(MODELO_TEXTO);
+export function modeloTexto(id: string = MODELO_TEXTO) {
+  return openrouter(id);
 }
 
 /** Modelo del agente comercial (Lucía). Perilla aparte vía AI_MODEL_COMERCIAL. */

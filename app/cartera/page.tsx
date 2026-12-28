@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama, fechaConDia, sumarDias } from "@/lib/cartera/fecha";
-import { conversacionesEnEspera } from "@/lib/cartera/pipeline";
+import { conversacionesEnEspera, fallasRecientesAgente } from "@/lib/cartera/pipeline";
+import { FALLAS_PARA_AVISAR, HORAS_FALLAS_AGENTE, NOMBRE_AGENTE } from "@/lib/ai/identidad";
 import { PageHeader, Band, Kpi, Money, StatusChip } from "@/components/kit";
 import { lineaSalidaHoy, salidasDelDia } from "@/lib/cartera/salidas-aplicar";
 import { etiquetaAlcance, leerAlcance } from "@/lib/cartera/alcance";
@@ -37,6 +38,7 @@ type Datos = {
   slim: Awaited<ReturnType<typeof kpisExtractoPanel>>["slim"];
   necesitaRespuesta: number;
   esperandoHace: number;
+  fallasAgente: number;
   error: string | null;
 };
 
@@ -74,6 +76,7 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
     slim: [],
     necesitaRespuesta: 0,
     esperandoHace: 0,
+    fallasAgente: 0,
     error: null,
   };
   try {
@@ -101,12 +104,13 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
       porRevQ = porRevQ.in("contrato_id", contratoIds);
     }
 
-    const [pagosHoy, porRev, necesita, esperando, kpis] = await Promise.all([
+    const [pagosHoy, porRev, necesita, esperando, kpis, fallasAgente] = await Promise.all([
       pagosHoyQ,
       porRevQ,
       sb.from("conversaciones").select("*", { count: "exact", head: true }).eq("necesita_humano", true),
       conversacionesEnEspera(MINUTOS_ESPERA),
       kpisExtractoPanel(contratoIds),
+      fallasRecientesAgente().catch(() => 0),
     ]);
     const err = pagosHoy.error ?? porRev.error ?? necesita.error;
     if (err) throw err;
@@ -135,6 +139,7 @@ async function getDatos(contratoIds: string[] | null): Promise<Datos> {
       slim: kpis.slim,
       necesitaRespuesta: necesita.count ?? 0,
       esperandoHace: esperando,
+      fallasAgente,
       error: null,
     };
   } catch (e) {
@@ -197,6 +202,18 @@ async function BloqueExtracto({
 
   return (
     <div className="space-y-10">
+      {d.fallasAgente >= FALLAS_PARA_AVISAR && (
+        <Link
+          href="/cartera/conversaciones"
+          className="block rounded-xl bg-rojo-wash px-4 py-3 ring-1 ring-rojo/20"
+        >
+          <p className="text-sm font-medium text-rojo">{NOMBRE_AGENTE} está fallando al responder</p>
+          <p className="mt-1 text-sm text-rojo/90">
+            {d.fallasAgente} chats recibieron la falla técnica en las últimas {HORAS_FALLAS_AGENTE} horas. El error
+            queda anotado dentro de cada chat.
+          </p>
+        </Link>
+      )}
       <div>
         <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
           Cobro de hoy

@@ -7,11 +7,15 @@ import {
   MODELO_COMERCIAL_FALLBACK,
   MODELO_FLASH,
   MODELO_HAIKU,
+  MODELO_TEXTO,
+  MODELO_TEXTO_FALLBACK,
+  modeloDeClaudia,
   modeloDisponible,
   modeloSinSonnet,
   opcionesModelo,
   temperaturaModelo,
 } from "@/lib/ai/provider";
+import { conRespaldoClaudia, mensajesClaudia, topeSalidaClaudia } from "@/lib/ai/turno-claudia";
 
 let fallos = 0;
 function check(nombre: string, obtenido: unknown, esperado: unknown) {
@@ -49,6 +53,45 @@ check(
     },
   },
 );
+
+check(
+  "Gemini 3.8 Flash razona siempre y va en bajo",
+  opcionesModelo(MODELO_FLASH),
+  { openrouter: { reasoning: { effort: "low", exclude: true } } },
+);
+check("Claudia usa Haiku 5.5", MODELO_TEXTO, MODELO_HAIKU);
+check("el respaldo de Claudia es Flash", MODELO_TEXTO_FALLBACK, MODELO_FLASH);
+check("la env vieja de Claudia pasa a Haiku 5.5", modeloDeClaudia("google/gemini-2.5-flash"), MODELO_HAIKU);
+check("el Flash de antes también pasa a Haiku 5.5", modeloDeClaudia(MODELO_FLASH), MODELO_HAIKU);
+check("otro modelo elegido para Claudia se respeta", modeloDeClaudia("anthropic/claude-haiku-4.5"), "anthropic/claude-haiku-4.5");
+check("Flash tiene espacio para razonar", topeSalidaClaudia(MODELO_FLASH) > topeSalidaClaudia(MODELO_HAIKU), true);
+
+const turno = mensajesClaudia("Saldo $30", [
+  { direccion: "out", texto: "Extracto" },
+  { direccion: "in", texto: "  " },
+  { direccion: "in", texto: "¿Cuánto debo?" },
+]);
+check("el turno de Claudia abre con el contexto", turno.map((m) => m.role), ["user", "assistant", "user"]);
+check(
+  "el turno de Claudia cierra con el cliente",
+  mensajesClaudia("Saldo $30", [{ direccion: "out", texto: "Extracto" }]).at(-1)?.role,
+  "user",
+);
+
+const usados: string[] = [];
+const silencio = console.error;
+console.error = () => {};
+const salida = await conRespaldoClaudia(async (m) => {
+  usados.push(m);
+  if (m === "a") throw new Error("cortado");
+  return "ok";
+}, "a", "b");
+const error = await conRespaldoClaudia(async (m) => {
+  throw new Error(`no ${m}`);
+}, "a", "b").catch((e: Error) => e.message);
+console.error = silencio;
+check("si el principal falla, contesta el respaldo", [salida, usados], ["ok", ["a", "b"]]);
+check("si fallan los dos, quedan ambos errores", error, "a: no a // b: no b");
 
 if (fallos > 0) {
   console.error(`\n${fallos} fallo(s)`);
