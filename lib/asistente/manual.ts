@@ -86,7 +86,7 @@ COMERCIAL (Lucía y el equipo de ventas)
 - Lucía atiende chats de venta por WhatsApp. El equipo ve [Chats de comercial](/comercial) y [Resultados](/comercial/resultados).
 - Temperatura del lead abierto: caliente, tibio, frio. Etapas típicas: lead → cita → visito → ganado / perdido.
 - "Seguimiento vencido" en Resultados = chat abierto (cerrado_at vacío) con seguimiento_at ya pasado. No uses seguimientos_comercial ni programado_at para ese KPI.
-- seguimientos_comercial = envíos automáticos de Lucía. estado: pendiente, enviando, enviado, cancelado, fallido. El cron toma hasta 120 por hora.
+- seguimientos_comercial = envíos automáticos de Lucía. estado: pendiente, enviando, enviado, cancelado, fallido. El cron toma hasta 120 cada media hora. intentos 1 y 2 son texto libre en las primeras 24 h, el 3 es la plantilla y el 4 archiva. Máximo 3 plantillas por cliente al mes.
 - Si un seguimiento no está enviado, di su estado real. No digas "porque no es enviado".
 - Citas: [Citas](/comercial/citas). Actividad del equipo: [Actividad](/comercial/actividad). La solicitud se arma en [Crear solicitud](/comercial/contrato) y no crea el contrato. Cartera la aprueba en [Aprobaciones](/cartera/aprobaciones). El contrato listo se imprime en [Contratos aprobados](/comercial/contratos).
 - Para el pulso (leads, citas, ganados, vencidos, temperatura, Lucía): resumen_comercial. No armes esos KPIs a mano con consultar.

@@ -44,6 +44,7 @@ import {
   mensajeSiFallaLucia,
   mensajeSiSeRepite,
 } from "@/lib/comercial/voz";
+import { entradaYaAtendida, historialConEntradaAlFinal, ultimaEntrada } from "@/lib/comercial/turno";
 import {
   ajustarMensajeDeCita,
   afirmaCitaAgendada,
@@ -84,6 +85,7 @@ import {
   cerrarLeadSinContacto,
   guardarAnalisisComercial,
   entradaFueSuperada,
+  reclamarTurnoConAtendido,
   reclamarTurnoLucia,
   salidaRecienteIgual,
   soltarTurnoLucia,
@@ -394,22 +396,29 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
   let modeloIntentado = false;
   let salidaLista: string | null = null;
   let turnoMio = false;
+  let atendidoAntes: string | null = null;
+  let atendido: string | null = null;
   const marca = msg.id ?? "";
   try {
     if (guardado.conversacionId && marca) {
-      let turno = await reclamarTurnoLucia(guardado.conversacionId, marca);
-      for (let espera = 0; turno === "ocupado" && espera < 90; espera++) {
+      let reclamo = await reclamarTurnoConAtendido(guardado.conversacionId, marca);
+      for (let espera = 0; reclamo.turno === "ocupado" && espera < 90; espera++) {
         await new Promise((resolver) => setTimeout(resolver, 1000));
-        turno = await reclamarTurnoLucia(guardado.conversacionId, marca);
+        reclamo = await reclamarTurnoConAtendido(guardado.conversacionId, marca);
       }
-      if (turno === "mio") turnoMio = true;
-      if (turno === "ocupado") return;
+      if (reclamo.turno === "mio") turnoMio = true;
+      if (reclamo.turno === "ocupado") return;
+      atendidoAntes = reclamo.atendido;
+      atendido = atendidoAntes;
     }
   try {
     for (let vuelta = 0; vuelta < 3; vuelta++) {
-    const historial = guardado.conversacionId
+    const leido = guardado.conversacionId
       ? await historialParaLucia(guardado.conversacionId)
       : [{ direccion: "in" as const, texto: texto.trim() }];
+    if (vuelta === 0 && marca && entradaYaAtendida(leido, marca, atendidoAntes)) return;
+    const cubre = ultimaEntrada(leido);
+    const historial = marca ? historialConEntradaAlFinal(leido, marca, atendidoAntes) : leido;
     const entradas = historial.filter((m) => m.direccion === "in");
     const ultimo = entradas[entradas.length - 1]?.texto?.trim() || texto;
     const anterior = entradas.length >= 2 ? entradas[entradas.length - 2].texto : null;
@@ -418,6 +427,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     );
     const cierra = !hayMas || vuelta === 2;
     if (!cierra) continue;
+    atendido = cubre ?? atendidoAntes;
     if (pideAsesorHumano(ultimo)) {
       if (guardado.conversacionId) {
         await marcarEscaladaComercial(guardado.conversacionId, MOTIVO_PIDIO_ASESOR);
@@ -656,6 +666,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     salidaLista = salida;
     const enviado = await enviarComercial(from, salida);
     if (enviado) yaSalio = true;
+    else atendido = atendidoAntes;
     const pedidoVideo = pideUbicacion(ultimo) ? ultimo : texto;
     if (enviado && PHONE_ID_COMERCIAL && pideUbicacion(pedidoVideo)) {
       const cita = guardado.conversacionId ? await citaAbierta(guardado.conversacionId).catch(() => null) : null;
@@ -699,6 +710,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     console.error("[whatsapp/webhook] agente comercial falló:", e);
     if (yaSalio) return;
     if (guardado.conversacionId && (await entradaFueSuperada(guardado.conversacionId, msg.id ?? null))) {
+      atendido = atendidoAntes;
       return;
     }
     // Si Lucía ya armó la respuesta, se manda esa. No se vuelve a llamar al modelo.
@@ -712,9 +724,12 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         }
       }
     } else try {
-      const historial = guardado.conversacionId
+      const leido = guardado.conversacionId
         ? await historialParaLucia(guardado.conversacionId)
         : [{ direccion: "in" as const, texto: texto.trim() }];
+      if (marca && entradaYaAtendida(leido, marca, atendidoAntes)) return;
+      atendido = ultimaEntrada(leido) ?? atendidoAntes;
+      const historial = marca ? historialConEntradaAlFinal(leido, marca, atendidoAntes) : leido;
       const contexto = await contextoParaLucia(guardado.conversacionId, msg, texto);
       modeloIntentado = true;
       const r = await responderComercial({
@@ -806,7 +821,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
   }
   } finally {
     if (turnoMio && guardado.conversacionId && marca) {
-      await soltarTurnoLucia(guardado.conversacionId, marca);
+      await soltarTurnoLucia(guardado.conversacionId, marca, atendido);
     }
   }
 }
@@ -1762,7 +1777,12 @@ type WebhookPayload = {
         messages?: WhatsAppMessage[];
         contacts?: { wa_id?: string; profile?: { name?: string } }[];
         metadata?: { phone_number_id?: string; display_phone_number?: string };
-        statuses?: { id?: string; status?: string; errors?: { title?: string; message?: string }[] }[];
+        statuses?: {
+          id?: string;
+          status?: string;
+          errors?: { title?: string; message?: string }[];
+          pricing?: { billable?: boolean; pricing_model?: string; type?: string; category?: string; subtype?: string };
+        }[];
       };
     }>;
   }>;

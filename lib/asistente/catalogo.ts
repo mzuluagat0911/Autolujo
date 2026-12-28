@@ -36,7 +36,7 @@ const TABLAS: readonly TablaAsistente[] = [
   { nombre: "inventario_stock", modulos: ["administrativo", "operaciones"], uso: "Existencia por sede (juan_diaz o chorrera) e item_id. El mismo código puede tener cantidad distinta en cada sede." },
   { nombre: "gps_dias", modulos: ["operaciones"], uso: "Kilometraje por día. No hay posiciones punto a punto." },
   { nombre: "conversaciones_comercial", modulos: ["comercial"], uso: "Chats de venta. etapa, temperatura, seguimiento_at (fecha de volver a escribirle), cerrado_at, intentos_seguimiento, resultado, anuncio, asesor_id. Seguimiento vencido = cerrado_at vacío y seguimiento_at ya pasó." },
-  { nombre: "mensajes_comercial", modulos: ["comercial"], uso: "Mensajes de venta. Pide pocos y recientes." },
+  { nombre: "mensajes_comercial", modulos: ["comercial"], uso: "Mensajes de venta. Pide pocos y recientes. cobro_categoria y cobro_usd son el cobro que Meta reporta por mensaje." },
   { nombre: "citas_comercial", modulos: ["comercial"], uso: "Citas de comercial: fecha, hora, estado." },
   { nombre: "eventos_comercial", modulos: ["comercial"], uso: "Actividad comercial: tipo, actor_id, created_at." },
   { nombre: "seguimientos_comercial", modulos: ["comercial"], uso: "Envíos automáticos de Lucía. estado: pendiente, enviando, enviado, cancelado, fallido. programado_at es cuándo sale el mensaje. No es el seguimiento vencido de Resultados." },

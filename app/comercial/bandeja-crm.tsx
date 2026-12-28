@@ -1389,7 +1389,7 @@ function FichaLead({
             className="mt-1.5 h-9 w-full rounded-lg bg-paper px-3 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-ink/20"
           />
           <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
-            Si Lucía lleva el chat, le escribe a esta hora. Si lo lleva una persona, el chat entra a Seguimiento para retomarlo y Lucía no escribe. Vacío, Lucía sigue sola: 3 h si está caliente, 4 h tibio, 8 h frío, y después más espaciado hasta archivar.
+            Si Lucía lleva el chat, le escribe a esta hora. Si lo lleva una persona, el chat entra a Seguimiento para retomarlo y Lucía no escribe. Vacío, Lucía sigue sola: dos mensajes en las primeras 24 h, una plantilla a los dos días y luego archiva. Máximo 3 plantillas por cliente al mes.
           </span>
         </label>
         {(cierra || chat.resultado || chat.motivoPerdida) && (

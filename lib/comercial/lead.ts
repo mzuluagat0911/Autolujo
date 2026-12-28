@@ -168,69 +168,96 @@ export function pideAsesorHumano(texto: string): boolean {
   );
 }
 
-/** 1–3 van cerca. 4–7 son un día, tres días, una semana y diez días. El 8 archiva. */
-export const INTENTO_ARCHIVO = 8;
+export { INTENTO_ARCHIVO, horasHastaSeguimiento } from "./cadencia";
 
-export function horasHastaSeguimiento(
-  temperatura: TemperaturaLead,
-  intento: number,
-): number | null {
-  if (intento === INTENTO_ARCHIVO) return 48;
-  if (intento < 1 || intento > 7) return null;
-  if (intento === 4) return 24;
-  if (intento === 5) return 72;
-  if (intento === 6) return 24 * 7;
-  if (intento === 7) return 24 * 10;
-  if (temperatura === "caliente") return intento === 1 ? 3 : 24;
-  if (temperatura === "tibio") return intento === 1 ? 4 : 48;
-  return intento === 1 ? 8 : 48;
+function plano(texto: string | null | undefined): string {
+  return (texto ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-/** El primer seguimiento retoma el paso pendiente. Los demás tienen texto fijo. */
+/** El carro que el cliente mencionó, sin las notas internas de la ficha. */
+export function carroDeInteres(interes: string | null | undefined): string | null {
+  const t = plano(interes);
+  const i10 = /grand\s*i\s*10|\bi10\b|hyundai/.test(t);
+  const soluto = /soluto|\bkia\b/.test(t);
+  if (i10 && soluto) return "Hyundai Grand i10 o el Kia Soluto";
+  const modelo = i10 ? "Hyundai Grand i10" : soluto ? "Kia Soluto" : null;
+  if (!modelo) return null;
+  const anios = [...new Set(t.match(/\b20[12]\d\b/g) ?? [])];
+  return anios.length === 1 ? `${modelo} ${anios[0]}` : modelo;
+}
+
+function sedeDelLead(proximaAccion?: string | null, lugar?: string | null): string | null {
+  const accion = plano(proximaAccion);
+  const juan = /juan\s*diaz/.test(accion);
+  const chorrera = /chorrera/.test(accion);
+  if (juan !== chorrera) return juan ? "Juan Díaz" : "La Chorrera";
+  const zona = plano(lugar).trim();
+  if (/chorrera|arraijan|panama oeste|vacamonte|vista alegre|capira|chame|burunga|cerro silvestre/.test(zona)) return "La Chorrera";
+  if (/juan diaz|san miguelito|tocumen|pedregal|pacora|ciudad de panama|^panama$|panama este|las cumbres|don bosco|mananitas|24 de diciembre|chepo/.test(zona)) return "Juan Díaz";
+  return null;
+}
+
+/** Texto libre de seguimiento. Arma la frase con los datos del lead y nunca copia la nota interna. */
 export function textoSeguimientoLead(opts: {
   nombre: string | null;
   proximaAccion: string | null;
+  interes?: string | null;
+  lugar?: string | null;
   intento: number;
 }): string {
   const nombre = nombreDeWhatsApp(opts.nombre);
   const saludo = nombre ? `Hola, ${nombre}.` : "Hola.";
-  const paso = pasoPendiente(opts.proximaAccion);
-  if (opts.intento <= 1) {
-    if (paso) return `${saludo} ${paso}`;
-    if (esOrdenInterna(opts.proximaAccion)) {
-      return `${saludo} ¿Le queda mejor Juan Díaz o La Chorrera? Si ya sabe el día, dígamelo y le dejo la visita.`;
-    }
-    return `${saludo} Quedé pendiente de su mensaje. ¿Seguimos con el carro?`;
+  const carro = carroDeInteres(opts.interes);
+  const elCarro = carro ? `el ${carro}` : "el carro";
+  const sede = sedeDelLead(opts.proximaAccion, opts.lugar);
+  const accion = plano(opts.proximaAccion);
+
+  if (opts.intento >= 2) {
+    if (sede) return `${saludo} Si todavía le interesa ${elCarro}, le aparto una visita en ${sede}. ¿Qué día le queda bien?`;
+    return `${saludo} Si todavía le interesa ${elCarro}, le aparto una visita. ¿Le queda mejor Juan Díaz o La Chorrera?`;
   }
-  if (opts.intento === 2) {
-    return `${saludo} Si le queda bien, le dejo una cita en Juan Díaz o en La Chorrera. ¿Cuál le sirve?`;
+
+  const nota = opts.proximaAccion?.replace(/\s+/g, " ").trim() ?? "";
+  if (/^¿[^¿?]{6,140}\?$/.test(nota)) return `${saludo} ${nota}`;
+  if (/\bano\b|\bmodelo\b|que carro prefiere|automatico|manual/.test(accion) && !/\b20[12]\d\b/.test(carro ?? "")) {
+    return `${saludo} ¿Qué año o modelo le interesa? Con eso le digo la letra y el abono.`;
   }
-  if (opts.intento === 3) {
-    return `${saludo} Lo dejo por aquí por si todavía quiere ver el carro. Cuando quiera, me escribe.`;
+  if (/requisito|documento/.test(accion)) {
+    return `${saludo} ¿Le cuento los requisitos para ${elCarro} o prefiere que le deje una visita?`;
   }
-  if (opts.intento === 4) {
-    return `${saludo} Le escribo de nuevo por si quedó con ganas de ver el carro. ¿Le busco un horario?`;
+  if (/abono|letra|presupuesto|precio|cuota/.test(accion)) {
+    return `${saludo} ¿Le quedó alguna duda sobre la letra o el abono del ${carro ?? "carro"}? Si quiere, le dejo una visita para verlo.`;
   }
-  if (opts.intento === 5) {
-    return `${saludo} Sigo por aquí. Si quiere, le dejo la cita esta semana en Juan Díaz o en La Chorrera.`;
+  if (sede) {
+    return `${saludo} ¿Qué día y a qué hora le queda bien venir a ${sede} a ver ${elCarro}?`;
   }
-  if (opts.intento === 6) {
-    return `${saludo} Pasó una semana. Si todavía busca carro, le aparto la visita.`;
-  }
-  return `${saludo} Este es el último mensaje. Si quiere el carro, respóndame y le dejo la cita. Si no, cierro el chat.`;
+  return `${saludo} Para ver ${elCarro}, ¿le queda mejor Juan Díaz o La Chorrera?`;
 }
 
-function esOrdenInterna(accion: string | null | undefined): boolean {
-  const texto = accion?.replace(/\s+/g, " ").trim() ?? "";
-  return /^(pedir|confirmar|ofrecer|esperar|llamar|dar seguimiento|revisar|preguntar|agendar|decir|responder|indicar)\b/i.test(
-    texto,
-  );
-}
+const CIERRE_DE_CHAT = [
+  /(^|[.;:,]\s*)(cerrar|detener|finalizar|terminar)( (el|la))?( (conversaci|chat|lead|caso|contacto|seguimiento|puerta)| con | sin | cordial| amable|\s*\.|\s*$)/,
+  /\by (cerrar|detener) (el |la )?(conversaci|chat|lead|caso)/,
+  /\by cerrar con (empatia|cortesia|cordialidad|despedida)/,
+  /(^|[.;:,]\s*|\by )(despedida|despedirse|despedir)\b/,
+  /\bcierre (de(l)? )?(conversaci|chat|lead)|\bcierre natural/,
+  /\b(no|ni|sin) insistir\b/,
+  /\bno (volver a )?(escribir|contactar|continuar|seguir)/,
+  /\bno contacto\b/,
+  /\b(no|ni|sin) (enviar |mandar )?(mas )?seguimientos?\b|\bno hay seguimiento|\bdetener (los )?seguimientos/,
+  /\bno (volver a )?(agendar|ofrecer|reagendar)\b|\bsin agendar\b/,
+  /\bno aplica por (la )?edad\b|\b(lead|cliente) (descalificado|descartado|cerrado)\b/,
+  /\b(cliente|lead) (se desp|cerro|rechazo)|\bla conversacion termino|\bdejar (la puerta abierta|abierta la puerta)\b/,
+];
 
-function pasoPendiente(accion: string | null | undefined): string | null {
-  const texto = accion?.replace(/\s+/g, " ").trim() ?? "";
-  if (texto.length < 8 || texto.length > 180) return null;
-  if (esOrdenInterna(texto)) return null;
-  if (/confirmar asistencia|no contactar|no desea/i.test(texto)) return null;
-  return /[.?!]$/.test(texto) ? texto : `${texto}.`;
+/** Lucía ya cerró la conversación: no se le programa seguimiento. */
+export function conversacionCerrada(proximaAccion: string | null | undefined): boolean {
+  const t = plano(proximaAccion).replace(/\s+/g, " ").trim();
+  if (!t) return false;
+  // "o cerrar la conversación" y "si no, cerrar" dejan la puerta abierta a seguir vendiendo.
+  const firme = t
+    .replace(/\b(o|si no,?|antes de) (cerrar|cierre|despedir)[^.;]*/g, " ")
+    .replace(/\bcerrar[^.;]*? si no\b[^.;]*/g, " ")
+    .replace(/\b(si|cuando) [^.;,]*no aplica[^.;]*/g, " ");
+  if (/^(reiterar|confirmar|mantener)[^.;]*\by despedida\b/.test(firme)) return false;
+  return CIERRE_DE_CHAT.some((re) => re.test(firme));
 }

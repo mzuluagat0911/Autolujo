@@ -1,6 +1,6 @@
 import { nombreDeWhatsApp } from "./lead";
 
-/** Una plantilla por seguimiento 1–7. El 8 archiva y no manda mensaje. */
+/** Plantillas de seguimiento aprobadas por Meta. La cadencia automática usa una por silencio. */
 export const PLANTILLAS_SEGUIMIENTO = [
   {
     name: "comercial_seguimiento_1",
@@ -76,6 +76,38 @@ export function plantillaSeguimiento(nombre: string | null, intento: number): {
     componentes: componentesPlantilla([persona]),
     texto: modelo.text.replace("{{1}}", persona),
   };
+}
+
+const COLAS_SEGUIMIENTO = PLANTILLAS_SEGUIMIENTO.map((p) => p.text.split("{{1}}")[1]);
+
+function pareceSeguimiento(texto: string | null): boolean {
+  return Boolean(texto && COLAS_SEGUIMIENTO.some((cola) => texto.endsWith(cola)));
+}
+
+/**
+ * Cuenta las plantillas de seguimiento del mes en el historial del chat.
+ * Antes los textos libres repetían esas frases, así que solo cuenta lo que salió
+ * con la ventana de 24 horas cerrada o lo que mandó una persona.
+ */
+export function contarPlantillasSeguimiento(
+  mensajes: { direccion: string; texto: string | null; created_at: string; autor?: string | null; entrega?: string | null }[],
+  desde: string,
+): number {
+  const inicio = new Date(desde).getTime();
+  const orden = [...mensajes].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  let ultimoEntrante: number | null = null;
+  let total = 0;
+  for (const m of orden) {
+    const at = new Date(m.created_at).getTime();
+    if (m.direccion === "in") {
+      ultimoEntrante = at;
+      continue;
+    }
+    if (at < inicio || m.entrega === "fallido" || !pareceSeguimiento(m.texto)) continue;
+    const cerrada = ultimoEntrante == null || at - ultimoEntrante >= 24 * 60 * 60 * 1000;
+    if (cerrada || m.autor === "humano") total += 1;
+  }
+  return total;
 }
 
 export function plantillaCita(tipo: "24h" | "dia", cita: {

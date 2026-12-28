@@ -4,8 +4,10 @@ import { parseRol } from "@/lib/equipo/modulos";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama, rangoDiaPanama } from "@/lib/cartera/fecha";
 import { partirArchivo } from "./archivo";
-import { entregaNueva } from "./entrega";
-import { esPausaPorAsesor, horasHastaSeguimiento, nombreDeWhatsApp } from "./lead";
+import { atendidoHasta, marcaAtendida } from "./turno";
+import { INTENTO_ARCHIVO, INTENTO_PLANTILLA, MARCA_FECHA_EQUIPO, proximoSeguimiento } from "./cadencia";
+import { cobroDeMeta, entregaNueva, type CobroMeta } from "./entrega";
+import { conversacionCerrada, esPausaPorAsesor, nombreDeWhatsApp } from "./lead";
 import { lugarFueraDeZona } from "./voz";
 
 const ETAPA_SIN_SEGUIMIENTO = new Set(["cita", "visito", "ganado", "perdido"]);
@@ -468,15 +470,15 @@ export async function entradaFueSuperada(conversacionId: string, waMessageId: st
 
 export async function historialParaLucia(
   conversacionId: string,
-): Promise<{ direccion: "in" | "out"; texto: string; creado?: string }[]> {
+): Promise<{ direccion: "in" | "out"; texto: string; creado?: string; id?: string | null }[]> {
   const sb = createServerSupabase();
   const { data } = await sb
     .from("mensajes_comercial")
-    .select("direccion, texto, created_at")
+    .select("direccion, texto, created_at, wa_message_id")
     .eq("conversacion_id", conversacionId)
     .order("created_at", { ascending: false })
     .limit(40);
-  return ((data ?? []) as { direccion: string; texto: string | null; created_at?: string | null }[])
+  return ((data ?? []) as { direccion: string; texto: string | null; created_at?: string | null; wa_message_id?: string | null }[])
     .reverse()
     .map((m) => ({ ...m, texto: partirArchivo(m.texto).texto }))
     .filter((m) => (m.texto ?? "").trim())
@@ -484,6 +486,7 @@ export async function historialParaLucia(
       direccion: m.direccion === "out" ? "out" : "in",
       texto: m.texto!.trim(),
       creado: m.created_at ?? undefined,
+      id: m.wa_message_id ?? null,
     }));
 }
 
@@ -652,11 +655,16 @@ export async function limpiarBorradorComercial(conversacionId: string): Promise<
 }
 
 export async function registrarEntregasComercial(
-  estados: { id?: string; status?: string }[],
+  estados: { id?: string; status?: string; pricing?: CobroMeta }[],
 ): Promise<void> {
   const sb = createServerSupabase();
   for (const estado of estados) {
     if (!estado.id || !estado.status) continue;
+    const cobro = estado.status === "failed" ? null : cobroDeMeta(estado.pricing);
+    if (cobro) {
+      const guardado = await sb.from("mensajes_comercial").update(cobro).eq("wa_message_id", estado.id);
+      if (guardado.error) console.error("[cobro-meta] no guardé el cobro:", guardado.error.message);
+    }
     const actual = await sb
       .from("mensajes_comercial")
       .select("entrega")
@@ -1093,6 +1101,16 @@ export async function aplicarFechaDeSeguimiento(
     .maybeSingle();
   if (!data || data.cerrado_at) return;
   const ahora = new Date().toISOString();
+  const { data: previo } = await sb
+    .from("seguimientos_comercial")
+    .select("programado_at, plantilla, intento")
+    .eq("conversacion_id", conversacionId)
+    .eq("estado", "pendiente")
+    .limit(1)
+    .maybeSingle();
+  // Guardar la ficha sin mover la fecha no convierte el envío automático en una fecha del equipo.
+  const mismaFecha = previo && Math.abs(new Date(previo.programado_at).getTime() - fecha.getTime()) < 60_000;
+  const marca = mismaFecha ? (previo.plantilla ?? null) : MARCA_FECHA_EQUIPO;
   const apagarEnvio =
     data.modo_atencion !== "lucia" || ETAPA_SIN_SEGUIMIENTO.has(String(data.etapa ?? ""));
   await sb
@@ -1107,7 +1125,10 @@ export async function aplicarFechaDeSeguimiento(
     .eq("conversacion_id", conversacionId)
     .eq("estado", "pendiente");
   if (apagarEnvio || fecha.getTime() < Date.now() - 60_000) return;
-  const intento = Math.min(7, Math.max(1, Number(data.intentos_seguimiento ?? 0) + 1));
+  const siguiente = Math.max(1, Number(data.intentos_seguimiento ?? 0) + 1);
+  const intento = mismaFecha
+    ? Math.min(INTENTO_ARCHIVO, Number(previo.intento))
+    : Math.min(INTENTO_PLANTILLA, siguiente);
   const { data: ya } = await sb
     .from("seguimientos_comercial")
     .select("estado")
@@ -1122,6 +1143,7 @@ export async function aplicarFechaDeSeguimiento(
       estado: "pendiente",
       intento,
       texto: null,
+      plantilla: marca,
       enviado_at: null,
       motivo_cancelado: null,
       error: null,
@@ -1138,7 +1160,7 @@ export async function programarSiguienteSeguimiento(
   const sb = createServerSupabase();
   const { data } = await sb
     .from("conversaciones_comercial")
-    .select("intentos_seguimiento, modo_atencion, cerrado_at, etapa, lugar, proxima_accion")
+    .select("intentos_seguimiento, modo_atencion, cerrado_at, etapa, lugar, proxima_accion, ultimo_entrante_at")
     .eq("id", conversacionId)
     .maybeSingle();
   if (!data || data.modo_atencion === "humano" || data.cerrado_at) return;
@@ -1147,11 +1169,16 @@ export async function programarSiguienteSeguimiento(
     await cancelarSeguimientosComercial(conversacionId, "El lead quedó fuera de zona.");
     return;
   }
+  if (conversacionCerrada(data.proxima_accion as string | null)) {
+    await cancelarSeguimientosComercial(conversacionId, "Lucía cerró la conversación.");
+    return;
+  }
   if (await tieneCitaAbierta(sb, conversacionId)) return;
-  const intento = Number(data.intentos_seguimiento ?? 0) + 1;
-  const horas = horasHastaSeguimiento(temperatura, intento);
-  if (horas == null) return;
-  const programado = new Date(Date.now() + horas * 60 * 60 * 1000).toISOString();
+  const { intento, at: programado } = proximoSeguimiento({
+    temperatura,
+    intento: Number(data.intentos_seguimiento ?? 0) + 1,
+    ultimoEntrante: (data.ultimo_entrante_at as string | null) ?? null,
+  });
   await cancelarSeguimientosComercial(conversacionId, "Se recalculó la cadencia.");
   const { error } = await sb.from("seguimientos_comercial").upsert(
     {
@@ -1160,6 +1187,7 @@ export async function programarSiguienteSeguimiento(
       estado: "pendiente",
       intento,
       texto: null,
+      plantilla: null,
       enviado_at: null,
       motivo_cancelado: null,
       error: null,
@@ -1297,11 +1325,44 @@ export async function reclamarTurnoLucia(
   return data?.length ? "mio" : "ocupado";
 }
 
-export async function soltarTurnoLucia(conversacionId: string, marca: string): Promise<void> {
+/** Toma el turno y devuelve hasta qué mensaje del cliente contestó el turno anterior. */
+export async function reclamarTurnoConAtendido(
+  conversacionId: string,
+  marca: string,
+): Promise<{ turno: "mio" | "ocupado" | "sin_candado"; atendido: string | null }> {
+  const sb = createServerSupabase();
+  for (let i = 0; i < 3; i++) {
+    const { data: previo, error: errorPrevio } = await sb
+      .from("conversaciones_comercial")
+      .select("lucia_turno, lucia_turno_hasta")
+      .eq("id", conversacionId)
+      .maybeSingle();
+    if (errorPrevio || !previo) return { turno: await reclamarTurnoLucia(conversacionId, marca), atendido: null };
+    const ahora = new Date().toISOString();
+    const anterior = (previo.lucia_turno as string | null) ?? null;
+    const vence = (previo.lucia_turno_hasta as string | null) ?? null;
+    if (vence && Date.parse(vence) >= Date.parse(ahora) && anterior !== marca) return { turno: "ocupado", atendido: null };
+    let q = sb
+      .from("conversaciones_comercial")
+      .update({ lucia_turno: marca, lucia_turno_hasta: new Date(Date.now() + 110_000).toISOString() })
+      .eq("id", conversacionId);
+    q = anterior == null ? q.is("lucia_turno", null) : q.eq("lucia_turno", anterior);
+    q = vence == null ? q.is("lucia_turno_hasta", null) : q.eq("lucia_turno_hasta", vence);
+    const { data, error } = await q.select("id");
+    if (error) {
+      console.error("[comercial] turno", error.message);
+      return { turno: await reclamarTurnoLucia(conversacionId, marca), atendido: null };
+    }
+    if (data?.length) return { turno: "mio", atendido: atendidoHasta(anterior) };
+  }
+  return { turno: "ocupado", atendido: null };
+}
+
+export async function soltarTurnoLucia(conversacionId: string, marca: string, atendido?: string | null): Promise<void> {
   const sb = createServerSupabase();
   const { error } = await sb
     .from("conversaciones_comercial")
-    .update({ lucia_turno: null, lucia_turno_hasta: null })
+    .update({ lucia_turno: marcaAtendida(atendido), lucia_turno_hasta: null })
     .eq("id", conversacionId)
     .eq("lucia_turno", marca);
   if (error && !sinColumnaTurno(error.message)) console.error("[comercial] soltar turno", error.message);
