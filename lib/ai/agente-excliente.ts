@@ -1,13 +1,10 @@
 // Agente de ex clientes. Habla Claudia, con el saldo del Excel.
 // No usa la letra diaria ni el saldo del contrato viejo.
 
-import { generateObject } from "ai";
-import { modeloTexto } from "./provider";
+import { generarTurnoClaudia, type TurnoClaudia } from "./turno-claudia";
 import { NOMBRE_AGENTE } from "./identidad";
 import { pagoEnOficinaTexto } from "@/lib/cartera/medios-pago";
 import { RespuestaAgente } from "./agente";
-
-type Turno = { direccion: "in" | "out"; texto: string };
 
 const SISTEMA = `Eres ${NOMBRE_AGENTE}, de recuperación de cartera de Inversiones Autolujo Panamá.
 Hablas por WhatsApp con un EX CLIENTE: ya no tiene el carro, debe un saldo viejo.
@@ -55,20 +52,13 @@ pasar_a_humano avisa al equipo. Tú SIGUES contestando lo que sí puedes. Prohib
 solo "en un momento le confirmo" cuando el CONTEXTO ya tiene el saldo o la cuenta.`;
 
 export async function responderExCliente(opts: {
-  historial: Turno[];
+  historial: TurnoClaudia[];
   contexto: string;
 }): Promise<RespuestaAgente> {
-  const messages = opts.historial.map((m) => ({
-    role: (m.direccion === "in" ? "user" : "assistant") as "user" | "assistant",
-    content: m.texto,
-  }));
-  const { object } = await generateObject({
-    model: modeloTexto(),
+  return generarTurnoClaudia({
     schema: RespuestaAgente,
-    system: `${SISTEMA}\n\n${pagoEnOficinaTexto()}\n\nCONTEXTO DE ESTE EX CLIENTE:\n${opts.contexto}`,
-    messages,
-    maxOutputTokens: 500,
-    temperature: 0.4,
+    system: `${SISTEMA}\n\n${pagoEnOficinaTexto()}`,
+    contexto: `CONTEXTO DE ESTE EX CLIENTE:\n${opts.contexto}`,
+    historial: opts.historial,
   });
-  return object;
 }

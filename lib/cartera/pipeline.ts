@@ -3,6 +3,7 @@
 // Todo el dinero se maneja aquí (código determinista), no en el LLM.
 
 import { createServerSupabase } from "@/lib/supabase/server";
+import { HORAS_FALLAS_AGENTE, MENSAJE_FALLA_AGENTE, MOTIVO_FALLA_AGENTE, NOTA_FALLA_AGENTE } from "@/lib/ai/identidad";
 import type { Comprobante } from "@/lib/ai/comprobante";
 import { pagoEnOficinaTexto } from "@/lib/cartera/medios-pago";
 import { hoyPanama, horaPanama, pasoCorte, fueraHorarioOperativo, fechaConDia, sumarDias, fechaContable, pagadoAtDesdeForm, esDomingo, esSabado } from "@/lib/cartera/fecha";
@@ -1083,6 +1084,7 @@ export async function historialReciente(
     .from("mensajes")
     .select("direccion, texto, tipo")
     .eq("conversacion_id", conversacionId)
+    .neq("tipo", "system")
     .order("created_at", { ascending: false })
     .limit(limite);
   const filas = ((data ?? []) as { direccion: "in" | "out"; texto: string | null; tipo: string }[])
@@ -1105,7 +1107,7 @@ export async function notasRecientes(conversacionId: string, limite = 5): Promis
     .eq("conversacion_id", conversacionId)
     .eq("tipo", "system")
     .order("created_at", { ascending: false })
-    .limit(limite + DIAGNOSTICO.length);
+    .limit(limite + 20);
   return ((data ?? []) as { texto: string | null }[])
     .map((m) => m.texto)
     .filter((t): t is string => Boolean(t) && !DIAGNOSTICO.some((p) => t!.startsWith(p)))
@@ -1119,7 +1121,30 @@ export async function notasRecientes(conversacionId: string, limite = 5): Promis
  * reinyectarla convertiría la cifra inventada en una cifra "permitida" en el
  * turno siguiente — el guard se estaría autorizando a sí mismo.
  */
-const DIAGNOSTICO = ["⚠️ ENVÍO FALLÓ", "🛡️ Respuesta bloqueada"];
+const DIAGNOSTICO = ["⚠️ ENVÍO FALLÓ", "🛡️ Respuesta bloqueada", NOTA_FALLA_AGENTE];
+
+/** Chats recientes que siguen pendientes por una falla técnica del agente. */
+export async function fallasRecientesAgente(): Promise<number> {
+  const sb = createServerSupabase();
+  const desde = new Date(Date.now() - HORAS_FALLAS_AGENTE * 60 * 60 * 1000).toISOString();
+  const { data } = await sb
+    .from("conversaciones")
+    .select("id")
+    .eq("necesita_humano", true)
+    .eq("motivo_escalada", MOTIVO_FALLA_AGENTE)
+    .gte("ultimo_mensaje_at", desde)
+    .limit(100);
+  const ids = ((data ?? []) as { id: string }[]).map((c) => c.id);
+  if (!ids.length) return 0;
+  const { data: fallas } = await sb
+    .from("mensajes")
+    .select("conversacion_id")
+    .in("conversacion_id", ids)
+    .gte("created_at", desde)
+    .eq("direccion", "out")
+    .eq("texto", MENSAJE_FALLA_AGENTE);
+  return new Set(((fallas ?? []) as { conversacion_id: string }[]).map((m) => m.conversacion_id)).size;
+}
 
 /** Sube la imagen del comprobante al bucket privado. Devuelve el path. */
 export async function subirComprobante(bytes: Buffer, mime: string): Promise<string> {
