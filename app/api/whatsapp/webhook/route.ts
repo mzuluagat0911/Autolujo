@@ -1762,7 +1762,12 @@ type WebhookPayload = {
         messages?: WhatsAppMessage[];
         contacts?: { wa_id?: string; profile?: { name?: string } }[];
         metadata?: { phone_number_id?: string; display_phone_number?: string };
-        statuses?: { id?: string; status?: string; errors?: { title?: string; message?: string }[] }[];
+        statuses?: {
+          id?: string;
+          status?: string;
+          errors?: { title?: string; message?: string }[];
+          pricing?: { billable?: boolean; pricing_model?: string; type?: string; category?: string; subtype?: string };
+        }[];
       };
     }>;
   }>;

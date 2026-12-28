@@ -4,8 +4,9 @@ import { parseRol } from "@/lib/equipo/modulos";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { hoyPanama, rangoDiaPanama } from "@/lib/cartera/fecha";
 import { partirArchivo } from "./archivo";
-import { entregaNueva } from "./entrega";
-import { esPausaPorAsesor, horasHastaSeguimiento, nombreDeWhatsApp } from "./lead";
+import { INTENTO_ARCHIVO, INTENTO_PLANTILLA, MARCA_FECHA_EQUIPO, proximoSeguimiento } from "./cadencia";
+import { cobroDeMeta, entregaNueva, type CobroMeta } from "./entrega";
+import { esPausaPorAsesor, nombreDeWhatsApp } from "./lead";
 import { lugarFueraDeZona } from "./voz";
 
 const ETAPA_SIN_SEGUIMIENTO = new Set(["cita", "visito", "ganado", "perdido"]);
@@ -652,11 +653,16 @@ export async function limpiarBorradorComercial(conversacionId: string): Promise<
 }
 
 export async function registrarEntregasComercial(
-  estados: { id?: string; status?: string }[],
+  estados: { id?: string; status?: string; pricing?: CobroMeta }[],
 ): Promise<void> {
   const sb = createServerSupabase();
   for (const estado of estados) {
     if (!estado.id || !estado.status) continue;
+    const cobro = estado.status === "failed" ? null : cobroDeMeta(estado.pricing);
+    if (cobro) {
+      const guardado = await sb.from("mensajes_comercial").update(cobro).eq("wa_message_id", estado.id);
+      if (guardado.error) console.error("[cobro-meta] no guardé el cobro:", guardado.error.message);
+    }
     const actual = await sb
       .from("mensajes_comercial")
       .select("entrega")
@@ -1093,6 +1099,16 @@ export async function aplicarFechaDeSeguimiento(
     .maybeSingle();
   if (!data || data.cerrado_at) return;
   const ahora = new Date().toISOString();
+  const { data: previo } = await sb
+    .from("seguimientos_comercial")
+    .select("programado_at, plantilla, intento")
+    .eq("conversacion_id", conversacionId)
+    .eq("estado", "pendiente")
+    .limit(1)
+    .maybeSingle();
+  // Guardar la ficha sin mover la fecha no convierte el envío automático en una fecha del equipo.
+  const mismaFecha = previo && Math.abs(new Date(previo.programado_at).getTime() - fecha.getTime()) < 60_000;
+  const marca = mismaFecha ? (previo.plantilla ?? null) : MARCA_FECHA_EQUIPO;
   const apagarEnvio =
     data.modo_atencion !== "lucia" || ETAPA_SIN_SEGUIMIENTO.has(String(data.etapa ?? ""));
   await sb
@@ -1107,7 +1123,10 @@ export async function aplicarFechaDeSeguimiento(
     .eq("conversacion_id", conversacionId)
     .eq("estado", "pendiente");
   if (apagarEnvio || fecha.getTime() < Date.now() - 60_000) return;
-  const intento = Math.min(7, Math.max(1, Number(data.intentos_seguimiento ?? 0) + 1));
+  const siguiente = Math.max(1, Number(data.intentos_seguimiento ?? 0) + 1);
+  const intento = mismaFecha
+    ? Math.min(INTENTO_ARCHIVO, Number(previo.intento))
+    : Math.min(INTENTO_PLANTILLA, siguiente);
   const { data: ya } = await sb
     .from("seguimientos_comercial")
     .select("estado")
@@ -1122,6 +1141,7 @@ export async function aplicarFechaDeSeguimiento(
       estado: "pendiente",
       intento,
       texto: null,
+      plantilla: marca,
       enviado_at: null,
       motivo_cancelado: null,
       error: null,
@@ -1138,7 +1158,7 @@ export async function programarSiguienteSeguimiento(
   const sb = createServerSupabase();
   const { data } = await sb
     .from("conversaciones_comercial")
-    .select("intentos_seguimiento, modo_atencion, cerrado_at, etapa, lugar, proxima_accion")
+    .select("intentos_seguimiento, modo_atencion, cerrado_at, etapa, lugar, proxima_accion, ultimo_entrante_at")
     .eq("id", conversacionId)
     .maybeSingle();
   if (!data || data.modo_atencion === "humano" || data.cerrado_at) return;
@@ -1148,10 +1168,11 @@ export async function programarSiguienteSeguimiento(
     return;
   }
   if (await tieneCitaAbierta(sb, conversacionId)) return;
-  const intento = Number(data.intentos_seguimiento ?? 0) + 1;
-  const horas = horasHastaSeguimiento(temperatura, intento);
-  if (horas == null) return;
-  const programado = new Date(Date.now() + horas * 60 * 60 * 1000).toISOString();
+  const { intento, at: programado } = proximoSeguimiento({
+    temperatura,
+    intento: Number(data.intentos_seguimiento ?? 0) + 1,
+    ultimoEntrante: (data.ultimo_entrante_at as string | null) ?? null,
+  });
   await cancelarSeguimientosComercial(conversacionId, "Se recalculó la cadencia.");
   const { error } = await sb.from("seguimientos_comercial").upsert(
     {
@@ -1160,6 +1181,7 @@ export async function programarSiguienteSeguimiento(
       estado: "pendiente",
       intento,
       texto: null,
+      plantilla: null,
       enviado_at: null,
       motivo_cancelado: null,
       error: null,

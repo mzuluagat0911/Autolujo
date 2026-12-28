@@ -41,11 +41,13 @@ import {
   textoNoviembre2026,
 } from "../lib/comercial/feriados.ts";
 import { mensajePedirHora, sedeDesdeTexto, validarHorario } from "../lib/comercial/sedes.ts";
-import { entregaNueva } from "../lib/comercial/entrega.ts";
+import { cobroDeMeta, entregaNueva } from "../lib/comercial/entrega.ts";
+import { cabeTextoLibre, inicioMesPanama, plantillaDelMes, proximoSeguimiento, silencioLargo } from "../lib/comercial/cadencia.ts";
 import { decisionPiloto, numeroEnPiloto, ordenarPorReciente, pasaFiltroComercial } from "../lib/comercial/piloto.ts";
 import { medianaMinutos } from "../lib/comercial/resultados.ts";
 import {
   atajoBotonRetomar,
+  carroDeInteres,
   esSolicitudNoContacto,
   horasHastaSeguimiento,
   textoAtajoRetomar,
@@ -59,7 +61,7 @@ import {
   etiquetaPendienteComercial,
   MOTIVO_PIDIO_ASESOR,
 } from "../lib/comercial/lead.ts";
-import { PLANTILLAS_SEGUIMIENTO, plantillaAunNoLista, plantillaSeguimiento } from "../lib/comercial/plantillas.ts";
+import { PLANTILLAS_SEGUIMIENTO, contarPlantillasSeguimiento, plantillaAunNoLista, plantillaSeguimiento } from "../lib/comercial/plantillas.ts";
 
 const base = {
   temperatura: "tibio" as const,
@@ -124,18 +126,70 @@ assert.equal(telefonoVisible("573135076319", null), "+57 313 507 6319");
 assert.equal(esSolicitudNoContacto(["No me interesa ese Kia, ¿tienen otro?"]), false);
 
 assert.equal(horasHastaSeguimiento("caliente", 1), 3);
-assert.equal(horasHastaSeguimiento("caliente", 2), 24);
-assert.equal(horasHastaSeguimiento("caliente", 3), 24);
 assert.equal(horasHastaSeguimiento("tibio", 1), 4);
-assert.equal(horasHastaSeguimiento("tibio", 2), 48);
-assert.equal(horasHastaSeguimiento("frio", 1), 8);
-assert.equal(horasHastaSeguimiento("frio", 3), 48);
-assert.equal(horasHastaSeguimiento("frio", 4), 24);
-assert.equal(horasHastaSeguimiento("caliente", 5), 72);
-assert.equal(horasHastaSeguimiento("caliente", 6), 24 * 7);
-assert.equal(horasHastaSeguimiento("caliente", 7), 24 * 10);
-assert.equal(horasHastaSeguimiento("caliente", 8), 48);
-assert.equal(horasHastaSeguimiento("caliente", 9), null);
+assert.equal(horasHastaSeguimiento("frio", 1), 6);
+assert.equal(horasHastaSeguimiento("caliente", 2), 20);
+assert.equal(horasHastaSeguimiento("caliente", 3), 48);
+assert.equal(horasHastaSeguimiento("caliente", 4), 96);
+assert.equal(horasHastaSeguimiento("caliente", 5), null);
+
+const H = 60 * 60 * 1000;
+for (let minuto = 0; minuto < 24 * 60; minuto += 17) {
+  const entrada = Date.parse("2026-12-28T00:00:00-05:00") + minuto * 60_000;
+  const ultimoEntrante = new Date(entrada).toISOString();
+  for (const temperatura of ["caliente", "tibio", "frio"] as const) {
+    const uno = proximoSeguimiento({ temperatura, intento: 1, ultimoEntrante, ahora: entrada });
+    assert.equal(uno.intento, 1);
+    const t1 = Date.parse(uno.at);
+    assert.ok(cabeTextoLibre(ultimoEntrante, t1));
+    const dos = proximoSeguimiento({ temperatura, intento: 2, ultimoEntrante, ahora: t1 });
+    assert.equal(dos.intento, 2, `${ultimoEntrante} ${temperatura}`);
+    const t2 = Date.parse(dos.at);
+    assert.ok(t2 > t1 && cabeTextoLibre(ultimoEntrante, t2));
+    const tres = proximoSeguimiento({ temperatura, intento: 3, ultimoEntrante, ahora: t2 });
+    const t3 = Date.parse(tres.at);
+    assert.equal(tres.intento, 3);
+    assert.ok(t3 - entrada >= 48 * H);
+    const cuatro = proximoSeguimiento({ temperatura, intento: 4, ultimoEntrante, ahora: t3 });
+    const t4 = Date.parse(cuatro.at);
+    assert.equal(cuatro.intento, 4);
+    assert.ok(!silencioLargo(ultimoEntrante, t4));
+    for (const t of [t1, t2, t3, t4]) {
+      const local = new Date(t - 5 * H);
+      const hora = local.getUTCHours() + local.getUTCMinutes() / 60;
+      assert.ok(hora >= 8 && hora <= 18.5, new Date(t).toISOString());
+    }
+  }
+}
+const tarde = "2026-12-20T10:00:00-05:00";
+assert.equal(proximoSeguimiento({ temperatura: "tibio", intento: 2, ultimoEntrante: tarde, ahora: Date.parse(tarde) + 30 * H }).intento, 3);
+assert.equal(proximoSeguimiento({ temperatura: "tibio", intento: 7, ultimoEntrante: tarde, ahora: Date.parse(tarde) }).intento, 4);
+assert.equal(silencioLargo(tarde, Date.parse(tarde) + 8 * 24 * H), true);
+assert.equal(inicioMesPanama(Date.parse("2027-01-01T02:00:00Z")), "2026-12-01T05:00:00.000Z");
+assert.deepEqual([0, 1, 2].map(plantillaDelMes), [2, 4, 7]);
+
+const pagada = plantillaSeguimiento("Ana", 2).texto;
+const historial = [
+  { direccion: "in", texto: "Hola", created_at: "2026-12-02T10:00:00-05:00" },
+  { direccion: "out", texto: pagada, created_at: "2026-12-02T14:00:00-05:00", autor: "lucia" },
+  { direccion: "out", texto: pagada, created_at: "2026-12-04T10:00:00-05:00", autor: "lucia" },
+  { direccion: "out", texto: pagada, created_at: "2026-12-05T10:00:00-05:00", autor: "lucia", entrega: "fallido" },
+  { direccion: "in", texto: "Sí", created_at: "2026-12-06T10:00:00-05:00" },
+  { direccion: "out", texto: pagada, created_at: "2026-12-06T11:00:00-05:00", autor: "humano" },
+  { direccion: "out", texto: pagada, created_at: "2026-12-08T10:00:00-05:00", autor: "lucia" },
+];
+assert.equal(contarPlantillasSeguimiento(historial, "2026-12-01T05:00:00.000Z"), 3);
+assert.equal(contarPlantillasSeguimiento(historial, "2027-01-01T05:00:00.000Z"), 0);
+
+assert.equal(cobroDeMeta({ billable: true, type: "regular", category: "marketing" })?.cobro_usd, 0.074);
+assert.equal(cobroDeMeta({ billable: true, type: "regular", category: "service" })?.cobro_usd, 0.0113);
+assert.equal(cobroDeMeta({ billable: false, type: "free_customer_service", category: "service", subtype: "free_tier" })?.cobro_usd, 0);
+assert.equal(cobroDeMeta({ billable: true, type: "regular", category: "otra" })?.cobro_usd, null);
+assert.equal(cobroDeMeta(undefined), null);
+
+assert.equal(carroDeInteres("Kia Soluto 2024 manual"), "Kia Soluto 2024");
+assert.equal(carroDeInteres("Hyundai Grand i10 o Kia Soluto, según disponibilidad"), "Hyundai Grand i10 o el Kia Soluto");
+assert.equal(carroDeInteres(null), null);
 assert.match(
   textoSeguimientoLead({ nombre: "Ana", proximaAccion: "¿De qué lugar nos escribe?", intento: 1 }),
   /¿De qué lugar nos escribe\?/,
@@ -152,21 +206,29 @@ assert.match(
   }),
   /Juan Díaz o La Chorrera/,
 );
-assert.equal(
-  textoSeguimientoLead({
-    nombre: "Shaggo",
-    proximaAccion: "Preguntar día y hora para la cita en Juan Díaz o La Chorrera.",
-    intento: 1,
-  }).includes("Preguntar"),
-  false,
+for (const nota of [
+  "Preguntar día y hora para la cita en Juan Díaz o La Chorrera.",
+  "Seguir el tema de la última pregunta.",
+  "Preaprobado: llegó un documento. El equipo valida historial y récord.",
+  "Pidió hablar con un asesor",
+]) {
+  for (const intento of [1, 2]) {
+    const texto = textoSeguimientoLead({ nombre: "Ana", proximaAccion: nota, intento });
+    assert.ok(!texto.includes(nota));
+    assert.equal(contarPlantillasSeguimiento([{ direccion: "out", texto, created_at: "2026-12-02T10:00:00Z" }], "2026-12-01T00:00:00Z"), 0);
+  }
+}
+assert.match(
+  textoSeguimientoLead({ nombre: "Ana", proximaAccion: "Pedir día y hora para la visita en La Chorrera.", interes: "Kia Soluto 2024", intento: 1 }),
+  /La Chorrera a ver el Kia Soluto 2024/,
 );
 assert.match(
   textoSeguimientoLead({ nombre: null, proximaAccion: null, intento: 2 }),
-  /Juan Díaz o en La Chorrera/,
+  /Juan Díaz o La Chorrera/,
 );
 assert.match(
-  textoSeguimientoLead({ nombre: "Ana", proximaAccion: null, intento: 7 }),
-  /último mensaje/,
+  textoSeguimientoLead({ nombre: "Ana", proximaAccion: null, lugar: "Tocumen", interes: "Hyundai Grand i10", intento: 2 }),
+  /Hyundai Grand i10, le aparto una visita en Juan Díaz/,
 );
 assert.equal(PLANTILLAS_SEGUIMIENTO.length, 7);
 assert.equal(plantillaSeguimiento("Ana", 2).name, "comercial_seguimiento_2");
