@@ -30,6 +30,7 @@
     "probar:atf": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-atf.mts",
     "probar:inventario-historial": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-inventario-historial.mts",
     "probar:stock-informe": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-stock-informe.mts",
+    "probar:acuerdo-total": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-acuerdo-total.mts",
     "probar:cierre-cubierto": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-cierre-cubierto.mts",
     "probar:lectura": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-lectura.mts",
     "probar:modelo": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-modelo.mts",
