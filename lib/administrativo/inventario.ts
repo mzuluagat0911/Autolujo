@@ -149,6 +149,25 @@ export type ComparativaPrecioItem = {
   comparable: boolean;
 };
 
+/** Tope del historial que se puede pedir de una sede. El listado ya no se corta en los 80 más recientes. */
+export const LIMITE_HISTORIAL_MOVIMIENTOS = 5000;
+
+const RE_FECHA_MOVIMIENTO = /^\d{4}-\d{2}-\d{2}$/;
+
+export function fechaMovimientoValida(fecha: string | null | undefined): string | null {
+  const f = String(fecha ?? "").trim().slice(0, 10);
+  return RE_FECHA_MOVIMIENTO.test(f) ? f : null;
+}
+
+/** Texto seguro para un filtro ilike de PostgREST. Quita comodines y separadores del or(). */
+export function textoBusquedaMovimiento(raw: string | null | undefined): string {
+  return String(raw ?? "")
+    .replace(/[%_,.()"'\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
 /** Normaliza nombre de proveedor para no duplicar (Asia / asia / ASIA). */
 export function normalizarNombreProveedor(nombre: string): string {
   return String(nombre ?? "")

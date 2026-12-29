@@ -10,6 +10,7 @@ import {
   etiquetaRubro,
   etiquetaSedeInventario,
   etiquetaTipoMovimiento,
+  LIMITE_HISTORIAL_MOVIMIENTOS,
   otraSede,
   RUBROS_INVENTARIO,
   SEDES_INVENTARIO,
@@ -30,6 +31,7 @@ import {
   editarMovimiento,
   listarComparativaPrecios,
   listarEdicionesMovimiento,
+  listarMovimientos,
   listarProveedores,
   recomendacionesCompra,
   registrarMovimiento,
@@ -106,6 +108,9 @@ export function InventarioVista({
   const [movHasta, setMovHasta] = useState("");
   const [movCarroId, setMovCarroId] = useState("");
   const [movQ, setMovQ] = useState("");
+  const [movimientosLista, setMovimientosLista] = useState(movimientos);
+  const [movBuscando, setMovBuscando] = useState(false);
+  const historialCortado = movimientos.length >= LIMITE_HISTORIAL_MOVIMIENTOS;
   const [recomendaciones, setRecomendaciones] = useState(recomendacionesIni);
   const [proveedores, setProveedores] = useState(proveedoresIni);
   const [nombresProveedores, setNombresProveedores] = useState(nombresProveedoresIni);
@@ -141,13 +146,47 @@ export function InventarioVista({
     };
   }, [diferirExtras, extrasListos, tab, sede, presupuesto]);
 
+  useEffect(() => {
+    const hayFiltro =
+      movTipoFiltro !== "todos" || Boolean(movDesde || movHasta || movCarroId || movQ.trim());
+    if (!hayFiltro) {
+      setMovimientosLista(movimientos);
+      setMovBuscando(false);
+      return;
+    }
+    let vivo = true;
+    const espera = window.setTimeout(() => {
+      setMovBuscando(true);
+      void listarMovimientos({
+        sede,
+        tipo: movTipoFiltro,
+        desde: movDesde || null,
+        hasta: movHasta || null,
+        vehiculoId: movCarroId || null,
+        q: movQ,
+      }).then((r) => {
+        if (!vivo) return;
+        setMovBuscando(false);
+        if (r.ok) setMovimientosLista(r.filas);
+        else setToast(r.error);
+      });
+    }, movQ.trim() ? 250 : 0);
+    return () => {
+      vivo = false;
+      window.clearTimeout(espera);
+    };
+  }, [movimientos, sede, movTipoFiltro, movDesde, movHasta, movCarroId, movQ]);
+
   const movimientosFiltrados = useMemo(() => {
     const needle = movQ.trim().toLowerCase();
-    return movimientos.filter((m) => {
+    return movimientosLista.filter((m) => {
       if (movTipoFiltro !== "todos" && m.tipo !== movTipoFiltro) return false;
       if (movDesde && m.fecha < movDesde) return false;
       if (movHasta && m.fecha > movHasta) return false;
-      if (movCarroId && m.vehiculo_id !== movCarroId) return false;
+      if (movCarroId) {
+        const numero = carros.find((c) => c.id === movCarroId)?.numero;
+        if (m.vehiculo_id !== movCarroId && (!numero || m.vehiculo_numero !== numero)) return false;
+      }
       if (needle) {
         const blob = [m.codigo, m.descripcion, m.vehiculo_numero, m.proveedor, m.notas]
           .filter(Boolean)
@@ -157,7 +196,7 @@ export function InventarioVista({
       }
       return true;
     });
-  }, [movimientos, movTipoFiltro, movDesde, movHasta, movCarroId, movQ]);
+  }, [movimientosLista, movTipoFiltro, movDesde, movHasta, movCarroId, movQ, carros]);
 
   const urlInformeMovimientos = useMemo(() => {
     const p = new URLSearchParams();
@@ -716,7 +755,7 @@ export function InventarioVista({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted">
-              Historial en {etiquetaSedeInventario(sede)}. Filtrá por tipo, fechas o carro y descargá el Excel para compartir.
+              Historial en {etiquetaSedeInventario(sede)}. El filtro busca en todo el historial de la sede, también en fechas anteriores. Podés descargar el Excel para compartir.
             </p>
             <a
               href={urlInformeMovimientos}
@@ -789,9 +828,16 @@ export function InventarioVista({
             </label>
           </div>
 
+          {historialCortado && (
+            <p className="text-xs text-muted">
+              El listado muestra los {LIMITE_HISTORIAL_MOVIMIENTOS} movimientos más recientes. Filtrá por fecha o carro para ver uno anterior.
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <span>
-              Mostrando <strong className="text-ink">{movimientosFiltrados.length}</strong> de {movimientos.length} movimientos recientes
+              {movBuscando ? "Buscando en el historial… " : null}
+              Mostrando <strong className="text-ink">{movimientosFiltrados.length}</strong> de {movimientosLista.length} movimientos
               {movimientosFiltrados.length > 0 && (
                 <>
                   {" · "}
@@ -825,7 +871,7 @@ export function InventarioVista({
               hint={
                 movimientos.length === 0
                   ? "Todavía no se registró nada en esta sede."
-                  : "Ningún movimiento coincide con los filtros. Igual podés descargar el Excel para buscar en el historial completo."
+                  : "Ningún movimiento coincide con los filtros en el historial de esta sede."
               }
             />
           ) : (
