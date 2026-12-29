@@ -28,6 +28,7 @@
     "probar:aplicar": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-aplicar.mts",
     "probar:concepto-cargo": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-concepto-cargo.mts",
     "probar:atf": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-atf.mts",
+    "probar:inventario-historial": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-inventario-historial.mts",
     "probar:cierre-cubierto": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-cierre-cubierto.mts",
     "probar:lectura": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-lectura.mts",
     "probar:modelo": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-modelo.mts",

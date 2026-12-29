@@ -5,11 +5,14 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionEquipo } from "@/lib/equipo/sesion";
 import { etiquetaCarroUi, siglaEmpresa } from "@/lib/cartera/empresa";
 import {
+  fechaMovimientoValida,
+  LIMITE_HISTORIAL_MOVIMIENTOS,
   normalizarCobro,
   normalizarNombreProveedor,
   normalizarRubro,
   normalizarSedeInventario,
   otraSede,
+  textoBusquedaMovimiento,
   type ComparativaPrecioItem,
   type EdicionMovimientoVista,
   type ItemInventarioVista,
@@ -361,16 +364,101 @@ export async function listarInventario(opts: {
   return { ok: true, filas };
 }
 
+type FiltroMovimientos = {
+  sede: SedeInventario;
+  tipo: string | null;
+  desde: string | null;
+  hasta: string | null;
+  vehiculoId: string | null;
+  vehiculoNumero: string | null;
+  q: string;
+  itemIds: string[];
+};
+
+function aplicarFiltroMovimientos<
+  T extends {
+    eq: (col: string, val: string) => T;
+    gte: (col: string, val: string) => T;
+    lte: (col: string, val: string) => T;
+    or: (filtro: string) => T;
+  },
+>(query: T, filtro: FiltroMovimientos): T {
+  let next = query.eq("sede", filtro.sede);
+  if (filtro.tipo === "entrada" || filtro.tipo === "salida" || filtro.tipo === "transferencia") {
+    next = next.eq("tipo", filtro.tipo);
+  }
+  if (filtro.desde) next = next.gte("fecha", filtro.desde);
+  if (filtro.hasta) next = next.lte("fecha", filtro.hasta);
+  if (filtro.vehiculoId) {
+    if (filtro.vehiculoNumero) {
+      next = next.or(
+        `vehiculo_id.eq.${filtro.vehiculoId},vehiculo_numero.eq."${filtro.vehiculoNumero}"`,
+      );
+    } else {
+      next = next.eq("vehiculo_id", filtro.vehiculoId);
+    }
+  }
+  if (filtro.q) {
+    const like = `"%${filtro.q}%"`;
+    const partes = [
+      `vehiculo_numero.ilike.${like}`,
+      `proveedor.ilike.${like}`,
+      `notas.ilike.${like}`,
+    ];
+    if (filtro.itemIds.length) partes.push(`item_id.in.(${filtro.itemIds.join(",")})`);
+    next = next.or(partes.join(","));
+  }
+  return next;
+}
+
 export async function listarMovimientos(opts: {
   sede: SedeInventario;
   limite?: number;
+  tipo?: string | null;
+  desde?: string | null;
+  hasta?: string | null;
+  vehiculoId?: string | null;
+  q?: string | null;
 }): Promise<{ ok: true; filas: MovimientoInventarioVista[] } | { ok: false; error: string }> {
   if (!(await exigirAdmin())) return { ok: false, error: "Sin permiso." };
   const sede = normalizarSedeInventario(opts.sede);
   if (!sede) return { ok: false, error: "Sede inválida." };
-  const limite = Math.min(Math.max(opts.limite ?? 80, 1), 300);
+  const limite = Math.min(
+    Math.max(opts.limite ?? LIMITE_HISTORIAL_MOVIMIENTOS, 1),
+    LIMITE_HISTORIAL_MOVIMIENTOS,
+  );
 
   const sb = createServerSupabase();
+  const tipoRaw = String(opts.tipo ?? "").trim();
+  const vehiculoId = String(opts.vehiculoId ?? "").trim() || null;
+  const q = textoBusquedaMovimiento(opts.q);
+  let vehiculoNumero: string | null = null;
+  if (vehiculoId) {
+    const { data: carro } = await sb.from("vehiculos").select("numero").eq("id", vehiculoId).maybeSingle();
+    vehiculoNumero = carro?.numero == null ? null : String(carro.numero);
+  }
+  let itemIds: string[] = [];
+  if (q) {
+    const like = `"%${q}%"`;
+    const { data: items, error: itemErr } = await sb
+      .from("inventario_items")
+      .select("id")
+      .or(`codigo.ilike.${like},descripcion.ilike.${like}`)
+      .limit(200);
+    if (itemErr) return { ok: false, error: itemErr.message };
+    itemIds = ((items ?? []) as { id: string }[]).map((item) => item.id);
+  }
+  const filtro: FiltroMovimientos = {
+    sede,
+    tipo: tipoRaw || null,
+    desde: fechaMovimientoValida(opts.desde),
+    hasta: fechaMovimientoValida(opts.hasta),
+    vehiculoId,
+    vehiculoNumero,
+    q,
+    itemIds,
+  };
+
   const selFull =
     "id, item_id, tipo, cantidad, fecha, vehiculo_numero, vehiculo_id, para_taller, proveedor, precio_unitario, notas, sede, sede_destino, cobro_a, created_at, item:inventario_items(codigo, descripcion, rubro), ediciones:inventario_movimientos_ediciones(count)";
   const selMid =
@@ -378,46 +466,33 @@ export async function listarMovimientos(opts: {
   const selBase =
     "id, item_id, tipo, cantidad, fecha, vehiculo_numero, proveedor, notas, sede, created_at, item:inventario_items(codigo, descripcion, rubro)";
 
-  let { data, error } = await sb
-    .from("inventario_movimientos")
-    .select(selFull)
-    .eq("sede", sede)
-    .order("fecha", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(limite);
+  const pedir = (sel: string) =>
+    aplicarFiltroMovimientos(
+      sb
+        .from("inventario_movimientos")
+        .select(sel)
+        .order("fecha", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(limite),
+      filtro,
+    );
+
+  let { data, error } = await pedir(selFull);
 
   if (error && /ediciones|inventario_movimientos_ediciones/i.test(error.message)) {
-    const retry = await sb
-      .from("inventario_movimientos")
-      .select(selMid)
-      .eq("sede", sede)
-      .order("fecha", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(limite);
+    const retry = await pedir(selMid);
     data = retry.data as typeof data;
     error = retry.error;
   }
   if (error && /para_taller/i.test(error.message)) {
-    const retry = await sb
-      .from("inventario_movimientos")
-      .select(
-        "id, item_id, tipo, cantidad, fecha, vehiculo_numero, vehiculo_id, proveedor, precio_unitario, notas, sede, sede_destino, cobro_a, created_at, item:inventario_items(codigo, descripcion, rubro), ediciones:inventario_movimientos_ediciones(count)",
-      )
-      .eq("sede", sede)
-      .order("fecha", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(limite);
+    const retry = await pedir(
+      "id, item_id, tipo, cantidad, fecha, vehiculo_numero, vehiculo_id, proveedor, precio_unitario, notas, sede, sede_destino, cobro_a, created_at, item:inventario_items(codigo, descripcion, rubro), ediciones:inventario_movimientos_ediciones(count)",
+    );
     data = retry.data as typeof data;
     error = retry.error;
   }
   if (error && /sede_destino|cobro_a|vehiculo_id|precio_unitario/i.test(error.message)) {
-    const retry = await sb
-      .from("inventario_movimientos")
-      .select(selBase)
-      .eq("sede", sede)
-      .order("fecha", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(limite);
+    const retry = await pedir(selBase);
     data = retry.data as typeof data;
     error = retry.error;
   }
@@ -425,7 +500,7 @@ export async function listarMovimientos(opts: {
 
   return {
     ok: true,
-    filas: ((data ?? []) as Record<string, unknown>[]).map(mapMovimiento),
+    filas: ((data ?? []) as unknown as Record<string, unknown>[]).map(mapMovimiento),
   };
 }
 
