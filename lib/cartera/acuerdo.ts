@@ -305,6 +305,20 @@ export function resumenFrecuencia(a: {
   return `$${q}`;
 }
 
+/**
+ * En un acuerdo nuevo el total nace igual al saldo. Si el total se queda en el
+ * primer dígito que se escribió, guardar falla porque el saldo queda mayor.
+ * En uno ya creado el total no se mueve al corregir el saldo.
+ */
+export function totalAlCambiarSaldo(opts: {
+  id: string | null;
+  montoTotal: number;
+  saldoNuevo: number;
+}): number {
+  if (!opts.id) return opts.saldoNuevo;
+  return opts.montoTotal > 0.009 ? opts.montoTotal : opts.saldoNuevo;
+}
+
 export function anclaPorDefecto(frecuencia: FrecuenciaAcuerdo, hoy = hoyPanama()): string | null {
   if (frecuencia === "dia" || frecuencia === "domingo") return null;
   if (frecuencia === "semana") return fechaConDiaSemana(hoy, 1);

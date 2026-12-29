@@ -495,13 +495,11 @@ export async function guardarLedgerEditable(
     const frecuencia = normalizarFrecuencia(a.frecuencia);
     const fecha_especifica = fechaONull(a.fecha_especifica);
     const saldoAcuerdo = Math.max(n(a.saldo), 0);
-    const totalAcuerdo = Math.max(n(a.monto_total) || saldoAcuerdo, 0);
-    if (saldoAcuerdo - totalAcuerdo > 0.009) {
-      return {
-        ok: false,
-        error: "El saldo del acuerdo no puede ser mayor que el total.",
-      };
-    }
+    // Un acuerdo nuevo nace con total = saldo. El formulario podía mandar el
+    // total del primer dígito, y el saldo final quedaba mayor.
+    const totalAcuerdo = a.id
+      ? Math.max(n(a.monto_total) || saldoAcuerdo, 0)
+      : saldoAcuerdo;
     const body: Record<string, unknown> = {
       tipo,
       descripcion: String(a.descripcion || "").trim() || null,
@@ -565,8 +563,7 @@ export async function guardarLedgerEditable(
       const insertBody: Record<string, unknown> = {
         contrato_id: contratoId,
         ...body,
-        monto_total:
-          Number(body.monto_total) > 0.009 ? body.monto_total : body.saldo,
+        monto_total: body.saldo,
       };
       let { error } = await sb.from("acuerdos").insert(insertBody);
       if (error && /comentario|motivo_cierre|cerrado_at/i.test(error.message)) {

@@ -8,6 +8,7 @@ import {
   diaSemanaDeAncla,
   fechaConDiaSemana,
   resumenFrecuencia,
+  totalAlCambiarSaldo,
   type FrecuenciaAcuerdo,
 } from "@/lib/cartera/acuerdo";
 import { hoyPanama } from "@/lib/cartera/fecha";
@@ -758,10 +759,11 @@ export function EditorLedger({
                                 ? {
                                     ...x,
                                     saldo: Number(e.target.value) || 0,
-                                    monto_total:
-                                      x.monto_total > 0.009
-                                        ? x.monto_total
-                                        : Number(e.target.value) || 0,
+                                    monto_total: totalAlCambiarSaldo({
+                                      id: x.id,
+                                      montoTotal: x.monto_total,
+                                      saldoNuevo: Number(e.target.value) || 0,
+                                    }),
                                   }
                                 : x,
                             ),
