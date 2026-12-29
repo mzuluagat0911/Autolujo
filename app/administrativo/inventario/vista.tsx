@@ -198,6 +198,18 @@ export function InventarioVista({
     });
   }, [movimientosLista, movTipoFiltro, movDesde, movHasta, movCarroId, movQ, carros]);
 
+  const urlStock = useMemo(() => {
+    const p = new URLSearchParams();
+    p.set("sede", sede);
+    if (rubro !== "todos" && !soloSinStock) p.set("rubro", rubro);
+    if (q.trim()) p.set("q", q.trim());
+    return (formato: "xlsx" | "pdf") => {
+      const next = new URLSearchParams(p);
+      next.set("formato", formato);
+      return `/administrativo/inventario/stock?${next.toString()}`;
+    };
+  }, [sede, rubro, soloSinStock, q]);
+
   const urlInformeMovimientos = useMemo(() => {
     const p = new URLSearchParams();
     p.set("sede", sede);
@@ -332,11 +344,30 @@ export function InventarioVista({
 
       {!error && tab === "stock" && (
         <div className="space-y-4">
-          <p className="text-sm text-muted">
-            Buscá la pieza y registrá una{" "}
-            <span className="font-medium text-ink">salida a carro</span> o a{" "}
-            <span className="font-medium text-ink">taller</span>, una entrada de compra, o transferí
-            a la otra sede. También podés añadir o editar piezas del catálogo.
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted">
+              Buscá la pieza y registrá una{" "}
+              <span className="font-medium text-ink">salida a carro</span> o a{" "}
+              <span className="font-medium text-ink">taller</span>, una entrada de compra, o transferí
+              a la otra sede. También podés añadir o editar piezas del catálogo.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={urlStock("xlsx")}
+                className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-black"
+              >
+                Descargar Excel
+              </a>
+              <a
+                href={urlStock("pdf")}
+                className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-ink ring-1 ring-line hover:bg-surface-2"
+              >
+                Descargar PDF
+              </a>
+            </div>
+          </div>
+          <p className="text-xs text-muted">
+            El Excel y el PDF traen el stock disponible de {etiquetaSedeInventario(sede)}, en chapistería, mecánica y el resto del catálogo. Las piezas en cero no salen.
           </p>
           <FiltersBar
             search={{ value: q, onChange: setQ }}
