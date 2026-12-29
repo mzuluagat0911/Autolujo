@@ -868,11 +868,14 @@ export async function liberarCargosConceptoDelPago(pagoId: string): Promise<void
   }
 }
 
-function cubetaDeCargoFila(c: {
+export function cubetaDeCargoFila(c: {
   tipo: string;
   concepto: string | null;
   concepto_codigo: string | null;
 }): string | null {
+  // El espejo del acuerdo o de la extensión es tipo acuerdo. Aunque el
+  // concepto diga Piratería, no es el cargo del alta y no se reclama ni se borra.
+  if (c.tipo === "acuerdo") return null;
   const codigo = (c.concepto_codigo ?? "").toUpperCase();
   if (codigo === "DOMINGOS" || /\bdomingo\b/i.test(c.concepto ?? "")) return "domingo";
   if (codigo === "124" || /manten/i.test(c.concepto ?? "")) return "mantenimiento";
@@ -1150,6 +1153,14 @@ export async function aplicarPagoEnObligaciones(pagoId: string): Promise<Resulta
       asignaciones: ya.asignaciones,
       // Solo materializa letras futuras si el equipo adelantó a propósito.
       permitirFuturo: pago.rubro === "cuenta",
+    });
+    // Si el pago ya estaba asignado a domingo u otro concepto y el cargo
+    // no quedó, el pago se resta de la letra. Se vuelve a asegurar.
+    await asegurarCargosConceptoDelPago({
+      contratoId: pago.contrato_id,
+      pagoId,
+      fecha: fechaContable(pago.pagado_at),
+      asignaciones: ya.asignaciones,
     });
     if (dest) {
       const interior = ya.asignaciones
@@ -1681,10 +1692,34 @@ export async function revertirPagoEnObligaciones(pagoId: string): Promise<void> 
 
   for (const a of parsed.asignaciones) {
     if (a.tipo === "acuerdo" && !esAbonoAsignado(a)) {
-      if (!a.ref) continue;
-      const { data: ac } = await sb.from("acuerdos").select("saldo").eq("id", a.ref).maybeSingle();
-      const saldo = Number((ac as { saldo: number } | null)?.saldo ?? 0);
-      await sb.from("acuerdos").update({ saldo: r2(saldo + a.aplicado), activo: true }).eq("id", a.ref);
+      const aplicado = Number(a.aplicado) || 0;
+      if (aplicado <= 0.009) continue;
+      if (a.ref) {
+        const { data: ac } = await sb
+          .from("acuerdos")
+          .select("saldo, monto_total")
+          .eq("id", a.ref)
+          .maybeSingle();
+        const saldo = Number((ac as { saldo: number } | null)?.saldo ?? 0);
+        await sb.from("acuerdos").update({ saldo: r2(saldo + aplicado), activo: true }).eq("id", a.ref);
+        continue;
+      }
+      // La reasignación vieja bajó el plan y no guardó a cuál. Se devuelve
+      // al plan de pago más reciente que todavía puede recibirlo.
+      if (!contratoId) continue;
+      const { data: planes } = await sb
+        .from("acuerdos")
+        .select("id, saldo, descripcion")
+        .eq("contrato_id", contratoId)
+        .order("created_at", { ascending: false });
+      const plan = ((planes ?? []) as {
+        id: string;
+        saldo: number;
+        descripcion: string | null;
+      }[]).find((p) => !/abono\s*inicial/i.test(p.descripcion ?? ""));
+      if (!plan) continue;
+      const nuevo = r2(Number(plan.saldo) + aplicado);
+      await sb.from("acuerdos").update({ saldo: nuevo, activo: true }).eq("id", plan.id);
       continue;
     }
     if (!esAbonoAsignado(a)) continue;

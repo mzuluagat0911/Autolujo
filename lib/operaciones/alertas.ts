@@ -334,14 +334,25 @@ export function evaluarKitTiempo(kmActual: number): {
   };
 }
 
+/** El modelo trae la caja. Un carro manual no lleva el ATF de los 50.000. */
+export function esTransmisionManual(modelo: string | null | undefined): boolean {
+  return /\bmanual\b/i.test(modelo ?? "");
+}
+
 /** Aceite ATF y filtro a los 50.000 km. Se cita 5.000 antes y hasta 5.000 después. */
-export function evaluarAceiteAtf(kmActual: number): {
+export function evaluarAceiteAtf(
+  kmActual: number,
+  opts?: { manual?: boolean; hecho?: boolean },
+): {
   marcaKm: number;
   faltan: number;
   estado: KitTiempoItem["estado"];
 } {
   const km = Math.max(0, Math.round(kmActual));
   const faltan = KM_ATF - km;
+  if (opts?.manual || opts?.hecho) {
+    return { marcaKm: KM_ATF, faltan, estado: "ok" };
+  }
   if (km >= KM_ATF && km <= KM_ATF + KM_KIT_HOLGURA) {
     return { marcaKm: KM_ATF, faltan, estado: "vencido" };
   }
@@ -405,8 +416,84 @@ export function kitTiempoKm() {
   return citasPorKm(evaluarKitTiempo, true);
 }
 
-export function aceiteAtfKm() {
-  return citasPorKm(evaluarAceiteAtf);
+async function carrosConAtfHecho(): Promise<Set<string>> {
+  const sb = createServerSupabase();
+  const { data, error } = await sb
+    .from("registros_taller")
+    .select("vehiculo_id, tipo, actividades");
+  if (error) {
+    const retry = await sb.from("registros_taller").select("vehiculo_id, tipo");
+    if (retry.error) return new Set();
+    return new Set(
+      ((retry.data ?? []) as { vehiculo_id: string | null; tipo: string | null }[])
+        .filter((r) => r.vehiculo_id && r.tipo === "atf")
+        .map((r) => r.vehiculo_id as string),
+    );
+  }
+  const hechos = new Set<string>();
+  for (const r of (data ?? []) as {
+    vehiculo_id: string | null;
+    tipo: string | null;
+    actividades: unknown;
+  }[]) {
+    if (!r.vehiculo_id) continue;
+    const acts = Array.isArray(r.actividades) ? r.actividades.map(String) : [];
+    if (r.tipo === "atf" || acts.includes("atf")) hechos.add(r.vehiculo_id);
+  }
+  return hechos;
+}
+
+export async function aceiteAtfKm(): Promise<{ disponible: boolean; items: KitTiempoItem[] }> {
+  const sb = createServerSupabase();
+  const { data, error } = await sb
+    .from("vehiculos")
+    .select("id, numero, km_actual, estado, modelo, empresa:empresas(codigo)")
+    .not("km_actual", "is", null)
+    .neq("estado", "entregado");
+  if (error) return { disponible: false, items: [] };
+
+  const [clientes, anclas, lecturas, hechos] = await Promise.all([
+    clientePorVehiculoActivo(),
+    anclasInforme(),
+    odometrosGps(),
+    carrosConAtfHecho(),
+  ]);
+  const items = ((data ?? []) as unknown as {
+    id: string;
+    numero: string;
+    km_actual: number;
+    estado: string | null;
+    modelo: string | null;
+    empresa: { codigo: string } | null;
+  }[])
+    .filter((v) => !fueraDeFlota(v.estado))
+    .map((v) => {
+      const km = kmVivo(v.id, Number(v.km_actual), anclas.fotos, lecturas);
+      const base = km ?? Math.round(Number(v.km_actual));
+      const manual = esTransmisionManual(v.modelo);
+      // En un manual, un registro marcado ATF suele ser el aceite de la caja.
+      // No apaga la alerta de un automático, y el manual ni siquiera entra.
+      const ev = evaluarAceiteAtf(base, {
+        manual,
+        hecho: !manual && hechos.has(v.id),
+      });
+      const c = clientes.get(v.id);
+      return {
+        vehiculoId: v.id,
+        vehiculoNumero: v.numero,
+        empresa: v.empresa?.codigo ?? null,
+        cliente: c?.nombre ?? null,
+        contacto: c?.contacto ?? null,
+        kmActual: base,
+        marcaKm: ev.marcaKm,
+        faltan: ev.faltan,
+        estado: ev.estado,
+      };
+    })
+    .filter((i) => i.estado !== "ok")
+    .sort((a, b) => a.faltan - b.faltan);
+
+  return { disponible: true, items };
 }
 
 /** Días desde la última revisión mensual hasta que toca otra (≈ 1 mes). */

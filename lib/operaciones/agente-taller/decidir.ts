@@ -231,7 +231,9 @@ const CLASE_DE: Partial<Record<TipoCitaTaller, HechoFicha["clase"]>> = {
 export function clasePedida(texto: string): HechoFicha["clase"] | null {
   const n = plano(texto);
   if (/kit de tiempos|\bkit\b/.test(n)) return "kit";
-  if (/\batf\b|aceite de transmision/.test(n)) return "atf";
+  // El aceite de la caja manual no es el ATF de los 50.000 km.
+  if (/\batf\b/.test(n)) return "atf";
+  if (/aceite de transmision/.test(n) && !/manual/.test(n)) return "atf";
   if (/revision/.test(n) && !/mantenimiento/.test(n)) return "revision";
   if (/mantenimiento|full|6.?000|servicio/.test(n)) return "full";
   return null;
