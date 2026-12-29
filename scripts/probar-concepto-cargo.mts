@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { decidirCargoDeConcepto } from "../lib/cartera/rubros-pago.ts";
+import { cubetaDeCargoFila } from "../lib/cartera/aplicar-pago.ts";
+import { cubetaDeConcepto, decidirCargoDeConcepto } from "../lib/cartera/rubros-pago.ts";
 
 // Alta panapass $20 suelto + pago asigna $20 → reclama, no inserta.
 {
@@ -49,5 +50,30 @@ import { decidirCargoDeConcepto } from "../lib/cartera/rubros-pago.ts";
   assert.equal(d.reclamarAbiertos, false);
   assert.equal(d.faltaInsertar, 10);
 }
+
+// La extensión se asigna como acuerdo. La etiqueta no la vuelve cargo de piratería.
+assert.equal(cubetaDeConcepto("acuerdo", "Extensión · Piratería"), null);
+assert.equal(cubetaDeConcepto("acuerdo", "Extensión · Área geográfica"), null);
+assert.equal(cubetaDeConcepto("acuerdo", "Arreglo / acuerdo"), null);
+assert.equal(cubetaDeConcepto("acuerdo", "Abono inicial"), "abono inicial");
+assert.equal(cubetaDeConcepto("pirateria", "Piratería"), "piratería");
+
+// El espejo tipo acuerdo no entra al balde, aunque el concepto nombre el motivo.
+assert.equal(
+  cubetaDeCargoFila({
+    tipo: "acuerdo",
+    concepto: "Extensión · Piratería",
+    concepto_codigo: null,
+  }),
+  null,
+);
+assert.equal(
+  cubetaDeCargoFila({
+    tipo: "otras",
+    concepto: "Piratería",
+    concepto_codigo: null,
+  }),
+  "piratería",
+);
 
 console.log("concepto-cargo: OK");

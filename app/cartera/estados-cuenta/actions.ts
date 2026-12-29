@@ -494,14 +494,22 @@ export async function guardarLedgerEditable(
     const tipo = ["dano", "financiamiento", "otro"].includes(a.tipo) ? a.tipo : "otro";
     const frecuencia = normalizarFrecuencia(a.frecuencia);
     const fecha_especifica = fechaONull(a.fecha_especifica);
+    const saldoAcuerdo = Math.max(n(a.saldo), 0);
+    const totalAcuerdo = Math.max(n(a.monto_total) || saldoAcuerdo, 0);
+    if (saldoAcuerdo - totalAcuerdo > 0.009) {
+      return {
+        ok: false,
+        error: "El saldo del acuerdo no puede ser mayor que el total.",
+      };
+    }
     const body: Record<string, unknown> = {
       tipo,
       descripcion: String(a.descripcion || "").trim() || null,
       comentario: comentario || null,
-      saldo: Math.max(n(a.saldo), 0),
+      saldo: saldoAcuerdo,
       cuota_diaria: Math.max(n(a.cuota_diaria), 0),
       cuota_domingo: Math.max(n(a.cuota_domingo), 0),
-      monto_total: Math.max(n(a.monto_total) || n(a.saldo), 0),
+      monto_total: totalAcuerdo,
       activo: a.activo !== false,
       frecuencia,
       fecha_especifica,
@@ -905,23 +913,32 @@ export async function guardarAsignacionesHistorial(opts: {
     await sb.from("acuerdos").update({ saldo: nuevo, activo: nuevo > 0.009 }).eq("id", planAbono.id);
   }
 
-  // Baja saldos de acuerdos de pago (el abono inicial no entra).
-  let restoAcuerdo = r2(
-    asignaciones.filter((a) => a.tipo === "acuerdo").reduce((s, a) => s + a.aplicado, 0),
-  );
-  if (restoAcuerdo > 0.009) {
-    for (const a of vivos) {
-      if (restoAcuerdo <= 0.009) break;
-      if (/abono\s*inicial/i.test(a.descripcion ?? "")) continue;
-      if (planAbono && a.id === planAbono.id) continue;
-      const saldo = Math.max(Number(a.saldo) || 0, 0);
-      if (saldo <= 0.009) continue;
-      const take = r2(Math.min(saldo, restoAcuerdo));
-      const nuevo = r2(saldo - take);
-      await sb.from("acuerdos").update({ saldo: nuevo, activo: nuevo > 0.009 }).eq("id", a.id);
-      restoAcuerdo = r2(restoAcuerdo - take);
+  // Baja saldos de acuerdos de pago (el abono inicial no entra) y deja
+  // en cada línea el plan que bajó, para poder devolverlo si se revierte.
+  const lineasConPlan: typeof asignaciones = [];
+  for (const a of asignaciones) {
+    if (a.tipo !== "acuerdo") {
+      lineasConPlan.push(a);
+      continue;
     }
+    let resto = a.aplicado;
+    for (const plan of vivos) {
+      if (resto <= 0.009) break;
+      if (/abono\s*inicial/i.test(plan.descripcion ?? "")) continue;
+      if (planAbono && plan.id === planAbono.id) continue;
+      const saldo = Math.max(Number(plan.saldo) || 0, 0);
+      if (saldo <= 0.009) continue;
+      const take = r2(Math.min(saldo, resto));
+      const nuevo = r2(saldo - take);
+      await sb.from("acuerdos").update({ saldo: nuevo, activo: nuevo > 0.009 }).eq("id", plan.id);
+      plan.saldo = nuevo;
+      lineasConPlan.push({ ...a, aplicado: take, ref: plan.id });
+      resto = r2(resto - take);
+    }
+    if (resto > 0.009) lineasConPlan.push({ ...a, aplicado: resto, ref: undefined });
   }
+  asignaciones.splice(0, asignaciones.length, ...lineasConPlan);
+  await sb.from("pagos").update({ asignaciones: payload }).eq("id", pagoId);
 
   const { asegurarCargosAcuerdoDelPago, asegurarCargoRecargoDelPago, asegurarCargosConceptoDelPago } = await import("@/lib/cartera/aplicar-pago");
   const lineasPago = asignaciones.map((a) => ({

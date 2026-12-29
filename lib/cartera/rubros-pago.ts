@@ -134,6 +134,15 @@ export function cubetaDeConcepto(tipo: string, etiqueta?: string | null): string
   if (t === "prepago_domingo") return "domingo";
   if (t === "prepago_letra") return null; // es letra, no un extra
   if (t === "salida_interior") return CUBETA_SALIDA;
+  // El pago de un acuerdo o de una extensión baja el plan y lleva su propio
+  // cargo espejo. La etiqueta puede decir Piratería o Área geográfica: eso no
+  // lo convierte en el cargo del alta. Si se lee así, el espejo se borra y el
+  // pago se resta de la letra (AL 61, KW 162).
+  if (t === "acuerdo") {
+    const etAcuerdo = (etiqueta ?? "").trim().toLowerCase();
+    if (/abono\s*inicial|afiliaci[oó]n/.test(etAcuerdo)) return "abono inicial";
+    return null;
+  }
   const hit = CONCEPTOS_PAGO.find((c) => c.value === t);
   if (hit?.cubeta) return hit.cubeta;
   const et = (etiqueta ?? "").trim().toLowerCase();
