@@ -85,7 +85,7 @@ function temasPedidos(t: string): VideoRickyId[] {
     ids.push("requisitos");
   }
   if (
-    /\bmodelos?\b|carros disponibles|que carros tienen|que carros hay|\bvehiculos?\b|\bprecios?\b|cuanto cuesta|\bletras?\b|\bcuotas?\b|\babonos?\b|abono inicial|\binicial\b|cuanto debo pagar|ver carros/.test(
+    /\bmodelos?\b|carros disponibles|que carros tienen|que carros tiene|que carros hay|tipo de carros?|\bvehiculos?\b|\bprecios?\b|cuanto cuesta|\bletras?\b|\bcuotas?\b|\babonos?\b|abono inicial|\binicial\b|cuanto debo pagar|ver carros/.test(
       t,
     )
   ) {
@@ -139,7 +139,6 @@ export function videosParaMensaje(
   const nombrados = nombroVideo(t);
   const temas = temasPedidos(t);
   const otraVez = pideElVideoOtraVez(t);
-  const inicio = !historial.some((m) => m.direccion === "out");
 
   let pedidos: VideoRickyId[] = [];
   if (nombrados.length > 0) pedidos = nombrados;
@@ -147,7 +146,8 @@ export function videosParaMensaje(
   else if (otraVez) {
     const enviados = videosYaEnviados(historial);
     if (enviados.length === 1) pedidos = enviados;
-  } else if (inicio && esSaludoOInfoGeneral(t)) {
+  } else if (esSaludoOInfoGeneral(t) && !yaSalio(historial, "bienvenida")) {
+    // El texto de bienvenida ya quedó en el historial cuando toca mandar el video.
     pedidos = ["bienvenida"];
   }
 

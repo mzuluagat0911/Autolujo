@@ -33,7 +33,17 @@ assert.deepEqual(videosParaMensaje("REQUISITOS.MOV", yaHablo), ["requisitos"]);
 
 assert.deepEqual(videosParaMensaje("ok", yaHablo), []);
 assert.deepEqual(videosParaMensaje("¿Cuánto?", yaHablo), []);
-assert.deepEqual(videosParaMensaje("Hola", yaHablo), []);
+assert.deepEqual(videosParaMensaje("Hola", yaHablo), ["bienvenida"]);
+assert.deepEqual(videosParaMensaje("Buenas", yaHablo), ["bienvenida"]);
+assert.deepEqual(
+  videosParaMensaje("Hola", [...yaHablo, { direccion: "out", texto: VIDEOS_RICKY.bienvenida.marca }]),
+  [],
+);
+assert.deepEqual(
+  videosParaMensaje("Quiero saber información sobre qué tipo de carros tiene", yaHablo),
+  ["modelos"],
+);
+assert.deepEqual(videosParaMensaje("Hola, quisiera información sobre los carros", vacio), ["bienvenida"]);
 
 assert.equal(consultaDeClienteActual("¿Cuál es el Panapass del AL 61?"), true);
 assert.deepEqual(videosParaMensaje("¿Cuál es el Panapass del AL 61?", yaHablo), []);
