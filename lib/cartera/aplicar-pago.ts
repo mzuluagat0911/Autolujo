@@ -59,6 +59,7 @@ import {
 } from "./salidas-aplicar";
 import { destinoLibre, destinoPorNombre, partirMontoInterior, type DestinoInterior } from "./salidas-interior";
 import { CARGO_DE_CONCEPTO, cubetaDeConcepto, decidirCargoDeConcepto } from "./rubros-pago";
+import { lineaPagaExtension, motivoExtensionDe } from "./extension";
 import { quitarCierreSiLaLetraQuedoCubierta } from "./cierre-semana";
 import { asegurarLetraAdelantada } from "./devengo";
 
@@ -697,6 +698,9 @@ export async function asegurarCargosConceptoDelPago(opts: {
   const sb = createServerSupabase();
   const pedidos = new Map<string, number>();
   for (const a of opts.asignaciones) {
+    // La extensión ya bajó su plan. El espejo tipo acuerdo la separa de la letra.
+    // Si se trata como cargo suelto, reclama el alta y el pago se resta de la cuenta.
+    if (lineaPagaExtension(a)) continue;
     const cubeta = cubetaDeConcepto(a.tipo, a.etiqueta);
     // El abono inicial lo cubre el cargo espejo (tipo acuerdo). Un cargo de
     // afiliación además le baja otra vez la letra y no toca el saldo del plan.
@@ -1691,6 +1695,20 @@ export async function revertirPagoEnObligaciones(pagoId: string): Promise<void> 
     (row.asignaciones as { origen?: unknown }).origen === "alta_contrato";
 
   for (const a of parsed.asignaciones) {
+    if (motivoExtensionDe(a.tipo)) {
+      // Sin plan, el concepto fue un cargo suelto y no bajó la extensión.
+      if (!a.ref) continue;
+      const aplicado = Number(a.aplicado) || 0;
+      if (aplicado <= 0.009) continue;
+      const { data: ac } = await sb
+        .from("acuerdos")
+        .select("saldo")
+        .eq("id", a.ref)
+        .maybeSingle();
+      const saldo = Number((ac as { saldo: number } | null)?.saldo ?? 0);
+      await sb.from("acuerdos").update({ saldo: r2(saldo + aplicado), activo: true }).eq("id", a.ref);
+      continue;
+    }
     if (a.tipo === "acuerdo" && !esAbonoAsignado(a)) {
       const aplicado = Number(a.aplicado) || 0;
       if (aplicado <= 0.009) continue;

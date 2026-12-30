@@ -8,6 +8,8 @@ import { CONCEPTOS_PAGO, conceptoCanonico } from "@/lib/cartera/rubros-pago";
 import { lineasAsignadas } from "@/lib/cartera/recargo-cubierto";
 import { esMarcaQc, historicoDeContrato, MARCA_QC, type FilaHistorico } from "@/lib/cartera/historico-cuenta";
 import { cuadrarEspejosAcuerdo } from "@/lib/cartera/espejo-acuerdo";
+import { revertirPagoEnObligaciones } from "@/lib/cartera/aplicar-pago";
+import { asentarAsignacionesGuardadas } from "@/lib/cartera/asignar-extension";
 
 export type CargoEditado = { id: string; monto: number };
 export type LineaEditada = { tipo: string; aplicado: number };
@@ -113,6 +115,12 @@ export async function guardarDiaHistorico(input: {
     const despues = lineas.map((l) => `${l.tipo}:${l.aplicado}`).join("|");
     const montoIgual = Math.abs(monto - Number(prev.monto)) <= 0.009;
     if (montoIgual && antes === despues) continue;
+    // El desglose anterior ya había bajado planes. Se devuelve antes de escribir el nuevo.
+    await revertirPagoEnObligaciones(p.id);
+    const origen =
+      prev.asignaciones && typeof prev.asignaciones === "object" && !Array.isArray(prev.asignaciones)
+        ? (prev.asignaciones as { origen?: string }).origen
+        : undefined;
     const asignaciones =
       lineas.length === 0
         ? null
@@ -124,6 +132,7 @@ export async function guardarDiaHistorico(input: {
               aplicado: l.aplicado,
               etiqueta: etiquetaDe(l.tipo),
             })),
+            ...(origen ? { origen } : {}),
           };
     const nota = `Corregido en el histórico por ${sesion.nombre}.`;
     const notas = prev.notas?.includes(nota) ? prev.notas : `${prev.notas ?? ""} ${nota}`.trim();
@@ -137,6 +146,8 @@ export async function guardarDiaHistorico(input: {
       .eq("id", p.id)
       .eq("contrato_id", contratoId);
     if (error) return { ok: false, error: error.message };
+    const asentado = await asentarAsignacionesGuardadas({ pagoId: p.id, contratoId });
+    if (!asentado.ok) return { ok: false, error: asentado.error };
     if (!montoIgual) cambios.push(`Pago ${money(Number(prev.monto))} → ${money(monto)}`);
     else cambios.push(`Pago ${money(monto)} reasignado`);
   }

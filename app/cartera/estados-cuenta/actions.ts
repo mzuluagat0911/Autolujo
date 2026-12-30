@@ -12,15 +12,13 @@ import {
   type PagoHistorial,
 } from "@/lib/cartera/historial-pagos";
 import {
-  abonoQueBajaPlanRestante,
   aplicarPagoEnObligaciones,
-  pagoEsAltaContrato,
   revertirPagoEnObligaciones,
 } from "@/lib/cartera/aplicar-pago";
 import { soltarPaqueteDomingos } from "@/lib/cartera/domingos-aplazados";
-import { sincronizarSalidaReasignada } from "@/lib/cartera/salidas-aplicar";
 import { recalcularRecargo } from "@/lib/cartera/devengo";
 import { esExtension } from "@/lib/cartera/extension";
+import { asentarAsignacionesGuardadas } from "@/lib/cartera/asignar-extension";
 import type { EstadoCuentaFila } from "./types";
 import {
   conceptoSinMarca,
@@ -33,7 +31,6 @@ import { CONCEPTOS_PAGO, conceptoCanonico } from "@/lib/cartera/rubros-pago";
 import { historicoDeContrato, movimientosDelDia } from "@/lib/cartera/historico-cuenta";
 import { guardarDiaHistorico } from "@/lib/cartera/historico-editar";
 import { cargosPendientesActivos } from "@/lib/cartera/cargos-ajustables";
-import type { TipoObligacion } from "@/lib/cartera/types";
 
 const FRECUENCIAS_OK = new Set<FrecuenciaAcuerdo>([
   "dia",
@@ -874,104 +871,8 @@ export async function guardarAsignacionesHistorial(opts: {
     .eq("id", pagoId);
   if (errUp) return { ok: false, msg: errUp.message };
 
-  const { data: planes } = await sb
-    .from("acuerdos")
-    .select("id, saldo, descripcion")
-    .eq("contrato_id", contratoId)
-    .eq("activo", true)
-    .order("created_at", { ascending: true });
-  const vivos = (planes ?? []) as { id: string; saldo: number; descripcion: string | null }[];
-  const esAbono = (tipo: string) =>
-    tipo === "abono" || tipo === "abono_inicial" || tipo === "afiliacion";
-
-  // El abono inicial baja SU plan. No se reparte entre los acuerdos de pago.
-  // El del alta ya quedó fuera de ese plan: reasignarlo no lo vuelve a restar.
-  const altaContrato = pagoEsAltaContrato({
-    asignaciones: origen ? { origen } : prev,
-    notas: notasPrev,
-  });
-  let restoAbono = abonoQueBajaPlanRestante({
-    altaContrato,
-    aplicado: asignaciones.filter((a) => esAbono(a.tipo)).reduce((s, a) => s + a.aplicado, 0),
-  });
-  const planAbono = vivos.find((a) => /abono\s*inicial/i.test(a.descripcion ?? ""));
-  if (!altaContrato && planAbono && asignaciones.some((a) => esAbono(a.tipo))) {
-    for (const a of asignaciones) {
-      if (!esAbono(a.tipo)) continue;
-      a.tipo = "abono_inicial";
-      a.ref = planAbono.id;
-    }
-    await sb.from("pagos").update({ asignaciones: payload }).eq("id", pagoId);
-  }
-  if (restoAbono > 0.009 && planAbono) {
-    const saldo = Math.max(Number(planAbono.saldo) || 0, 0);
-    const take = r2(Math.min(saldo, restoAbono));
-    const nuevo = r2(saldo - take);
-    await sb.from("acuerdos").update({ saldo: nuevo, activo: nuevo > 0.009 }).eq("id", planAbono.id);
-  }
-
-  // Baja saldos de acuerdos de pago (el abono inicial no entra) y deja
-  // en cada línea el plan que bajó, para poder devolverlo si se revierte.
-  const lineasConPlan: typeof asignaciones = [];
-  for (const a of asignaciones) {
-    if (a.tipo !== "acuerdo") {
-      lineasConPlan.push(a);
-      continue;
-    }
-    let resto = a.aplicado;
-    for (const plan of vivos) {
-      if (resto <= 0.009) break;
-      if (/abono\s*inicial/i.test(plan.descripcion ?? "")) continue;
-      if (planAbono && plan.id === planAbono.id) continue;
-      const saldo = Math.max(Number(plan.saldo) || 0, 0);
-      if (saldo <= 0.009) continue;
-      const take = r2(Math.min(saldo, resto));
-      const nuevo = r2(saldo - take);
-      await sb.from("acuerdos").update({ saldo: nuevo, activo: nuevo > 0.009 }).eq("id", plan.id);
-      plan.saldo = nuevo;
-      lineasConPlan.push({ ...a, aplicado: take, ref: plan.id });
-      resto = r2(resto - take);
-    }
-    if (resto > 0.009) lineasConPlan.push({ ...a, aplicado: resto, ref: undefined });
-  }
-  asignaciones.splice(0, asignaciones.length, ...lineasConPlan);
-  await sb.from("pagos").update({ asignaciones: payload }).eq("id", pagoId);
-
-  const { asegurarCargosAcuerdoDelPago, asegurarCargoRecargoDelPago, asegurarCargosConceptoDelPago } = await import("@/lib/cartera/aplicar-pago");
-  const lineasPago = asignaciones.map((a) => ({
-    tipo: a.tipo as TipoObligacion,
-    aplicado: a.aplicado,
-    etiqueta: a.etiqueta,
-    ref: a.ref,
-  }));
-  const fechaPago = fechaContable((p as { pagado_at: string }).pagado_at);
-  await asegurarCargoRecargoDelPago({
-    contratoId,
-    pagoId,
-    fecha: fechaPago,
-    asignaciones: lineasPago,
-  });
-  await asegurarCargosConceptoDelPago({
-    contratoId,
-    pagoId,
-    fecha: fechaPago,
-    asignaciones: lineasPago,
-  });
-  const espejo = await asegurarCargosAcuerdoDelPago({
-    contratoId,
-    pagoId,
-    fecha: fechaPago,
-    asignaciones: lineasPago,
-  });
-  const { asegurarLetraAdelantada } = await import("@/lib/cartera/devengo");
-  await asegurarLetraAdelantada({ contratoId, asignaciones: lineasPago });
-  await sincronizarSalidaReasignada({
-    pagoId,
-    contratoId,
-    lineas: asignaciones,
-    fecha: fechaPago,
-    avalPor: "reasignacion",
-  });
+  const asentado = await asentarAsignacionesGuardadas({ pagoId, contratoId });
+  if (!asentado.ok) return { ok: false, msg: asentado.error };
 
   try {
     await recalcularRecargo(contratoId, fechaContable((p as { pagado_at: string }).pagado_at));
@@ -983,9 +884,6 @@ export async function guardarAsignacionesHistorial(opts: {
   revalidatePath("/cartera/pagos");
   revalidatePath("/cartera");
   await invalidarLecturaEstados(contratoId);
-  if (!espejo.ok) {
-    return { ok: false, msg: `El pago quedó reasignado, pero el cargo del acuerdo no se pudo crear: ${espejo.error}` };
-  }
   return { ok: true, msg: "Conceptos reasignados." };
 }
 
