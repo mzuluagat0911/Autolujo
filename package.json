@@ -37,6 +37,7 @@
     "probar:modelo": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-modelo.mts",
     "probar:nota": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-nota-voz.mts",
     "probar:comercial": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-comercial.mts",
+    "probar:videos-ricky": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-videos-ricky.mts",
     "probar:asistente": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-asistente.mts",
     "probar:agente-taller": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-agente-taller.mts",
     "probar:recaudo-excliente": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-recaudo-excliente.mts"
