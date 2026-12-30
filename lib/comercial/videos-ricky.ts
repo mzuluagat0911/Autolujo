@@ -9,27 +9,27 @@ export const VIDEOS_RICKY: Record<
   { archivo: string; nombre: string; marca: string }
 > = {
   bienvenida: {
-    archivo: "/comercial/ricky/bienvenida.mp4",
+    archivo: "/videos-ricky/bienvenida.mp4",
     nombre: "Bienvenida",
     marca: "🎥 Video de bienvenida.",
   },
   beneficios: {
-    archivo: "/comercial/ricky/beneficios.mp4",
+    archivo: "/videos-ricky/beneficios.mp4",
     nombre: "Beneficios",
     marca: "🎥 Video de beneficios.",
   },
   requisitos: {
-    archivo: "/comercial/ricky/requisitos.mp4",
+    archivo: "/videos-ricky/requisitos.mp4",
     nombre: "Requisitos",
     marca: "🎥 Video de requisitos.",
   },
   modelos: {
-    archivo: "/comercial/ricky/modelos-letras-abonos.mp4",
+    archivo: "/videos-ricky/modelos-letras-abonos.mp4",
     nombre: "Modelos, letras y abonos",
     marca: "🎥 Video de modelos, letras y abonos.",
   },
   cita: {
-    archivo: "/comercial/ricky/cita-prevalidacion.mp4",
+    archivo: "/videos-ricky/cita-prevalidacion.mp4",
     nombre: "Cita y prevalidación",
     marca: "🎥 Video de cita y prevalidación.",
   },
