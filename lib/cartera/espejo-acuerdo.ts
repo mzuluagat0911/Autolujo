@@ -3,7 +3,7 @@
 // cargo del mismo monto. Si ese cargo falta, la cuota se descuenta de la letra.
 
 import { createServerSupabase } from "@/lib/supabase/server";
-import { esExtension } from "./extension";
+import { esExtension, lineaPagaExtension } from "./extension";
 import { fechaContable } from "./fecha";
 import type { AsignacionPago } from "./types";
 
@@ -32,7 +32,8 @@ function lineasAbono(raw: unknown): AsignacionPago[] {
   return lineasDe(raw).filter((a) => esLineaAbono(a) && (Number(a.aplicado) || 0) > 0.009);
 }
 
-function esLineaAcuerdoPago(a: { tipo?: string; etiqueta?: string | null }): boolean {
+function esLineaAcuerdoPago(a: { tipo?: string; etiqueta?: string | null; ref?: string | null }): boolean {
+  if (lineaPagaExtension(a)) return true;
   return (a.tipo ?? "") === "acuerdo" && !esLineaAbono(a);
 }
 

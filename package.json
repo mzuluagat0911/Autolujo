@@ -27,6 +27,7 @@
     "probar:vacios": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-vacios-agente.mts",
     "probar:aplicar": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-aplicar.mts",
     "probar:concepto-cargo": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-concepto-cargo.mts",
+    "probar:extension-pago": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-extension-pago.mts",
     "probar:atf": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-atf.mts",
     "probar:inventario-historial": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-inventario-historial.mts",
     "probar:stock-informe": "node --experimental-strip-types --import ./scripts/resolver.mjs scripts/probar-stock-informe.mts",
