@@ -50,6 +50,7 @@ for (const video of Object.values(VIDEOS_RICKY)) {
   assert.equal(existsSync(ruta), true, ruta);
   assert.ok(statSync(ruta).size > 100_000, ruta);
   assert.ok(statSync(ruta).size < 16_000_000, `${ruta} pasa de 16 MB`);
+  assert.equal(video.archivo.startsWith("/comercial/"), false, video.archivo);
 }
 
 console.log("videos ricky ok");
