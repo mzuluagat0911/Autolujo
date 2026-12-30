@@ -69,6 +69,7 @@ import { notaPanapass } from "@/lib/comercial/panapass-consulta";
 import { sedeDesdeTexto, sedePorId, textoSedes, validarHorario } from "@/lib/comercial/sedes";
 import { aplicarPedidoCita, citaAbierta } from "@/lib/comercial/citas";
 import { enviarVideoSede, pideUbicacion, sedesParaVideo } from "@/lib/comercial/video-sede";
+import { mandarVideosRicky } from "@/lib/comercial/videos-ricky";
 import {
   atajoBotonRetomar,
   esSolicitudNoContacto,
@@ -385,6 +386,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         from,
         conversacionId: guardado.conversacionId,
         atajo,
+        texto,
         envia: decision.envia,
         marca: msg.id ?? "",
       });
@@ -434,9 +436,10 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         await cancelarSeguimientosComercial(guardado.conversacionId, MOTIVO_PIDIO_ASESOR);
       }
       if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, MENSAJE_ASESOR))) {
+        await mandarVideosRicky(from, guardado.conversacionId, ultimo, PHONE_ID_COMERCIAL, decision.envia);
         return;
       }
-      await entregarRespuestaComercial(from, guardado.conversacionId, MENSAJE_ASESOR, decision.envia);
+      await entregarRespuestaComercial(from, guardado.conversacionId, MENSAJE_ASESOR, decision.envia, ultimo);
       return;
     }
     if (esSaludoDeClienteNuevo(historial)) {
@@ -451,9 +454,10 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         });
       }
       if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, MENSAJE_BIENVENIDA))) {
+        await mandarVideosRicky(from, guardado.conversacionId, ultimo, PHONE_ID_COMERCIAL, decision.envia);
         return;
       }
-      await entregarRespuestaComercial(from, guardado.conversacionId, MENSAJE_BIENVENIDA, decision.envia);
+      await entregarRespuestaComercial(from, guardado.conversacionId, MENSAJE_BIENVENIDA, decision.envia, ultimo);
       if (decision.envia && guardado.conversacionId) {
         await programarSiguienteSeguimiento(guardado.conversacionId, "tibio");
       }
@@ -471,9 +475,10 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         ahora: horaPanama(),
       });
       if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, saludo))) {
+        await mandarVideosRicky(from, guardado.conversacionId, ultimo, PHONE_ID_COMERCIAL, decision.envia);
         return;
       }
-      await entregarRespuestaComercial(from, guardado.conversacionId, saludo, decision.envia);
+      await entregarRespuestaComercial(from, guardado.conversacionId, saludo, decision.envia, ultimo);
       return;
     }
     if (citaPrevia && clienteCorrigeLaCita(ultimo)) {
@@ -487,9 +492,10 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       if (!fechaDicha || (fechaDicha === citaPrevia.fecha && rechazoSinDia)) {
         const pideDia = "Esa fecha no quedó. ¿Qué día le queda mejor para la visita?";
         if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, pideDia))) {
+          await mandarVideosRicky(from, guardado.conversacionId, ultimo, PHONE_ID_COMERCIAL, decision.envia);
           return;
         }
-        await entregarRespuestaComercial(from, guardado.conversacionId, pideDia, decision.envia);
+        await entregarRespuestaComercial(from, guardado.conversacionId, pideDia, decision.envia, ultimo);
         return;
       }
     }
@@ -513,9 +519,10 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         hoy: hoyPanama(),
       });
       if (guardado.conversacionId && (await salidaRecienteIgual(guardado.conversacionId, tarjeta))) {
+        await mandarVideosRicky(from, guardado.conversacionId, ultimo, PHONE_ID_COMERCIAL, decision.envia);
         return;
       }
-      await entregarRespuestaComercial(from, guardado.conversacionId, tarjeta, decision.envia);
+      await entregarRespuestaComercial(from, guardado.conversacionId, tarjeta, decision.envia, ultimo);
       return;
     }
     const hayHistorial = historial.some((m) => m.direccion === "out");
@@ -667,6 +674,9 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     const enviado = await enviarComercial(from, salida);
     if (enviado) yaSalio = true;
     else atendido = atendidoAntes;
+    if (enviado) {
+      await mandarVideosRicky(from, guardado.conversacionId, ultimo, PHONE_ID_COMERCIAL, decision.envia);
+    }
     const pedidoVideo = pideUbicacion(ultimo) ? ultimo : texto;
     if (enviado && PHONE_ID_COMERCIAL && pideUbicacion(pedidoVideo)) {
       const cita = guardado.conversacionId ? await citaAbierta(guardado.conversacionId).catch(() => null) : null;
@@ -717,7 +727,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
     if (modeloIntentado) {
       if (salidaLista) {
         try {
-          await entregarRespuestaComercial(from, guardado.conversacionId, salidaLista, decision.envia);
+          await entregarRespuestaComercial(from, guardado.conversacionId, salidaLista, decision.envia, texto);
           return;
         } catch (reintento) {
           console.error("[whatsapp/webhook] no se pudo mandar la respuesta ya armada:", reintento);
@@ -792,6 +802,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
         guardado.conversacionId,
         salida,
         decision.envia,
+        texto,
       );
       if (decision.envia && guardado.conversacionId && !agendo) {
         await programarSiguienteSeguimiento(guardado.conversacionId, "tibio");
@@ -814,7 +825,7 @@ async function atenderTextoComercial(msg: WhatsAppMessage, texto: string, nota?:
       fallo = otra;
       if (await salidaRecienteIgual(guardado.conversacionId, fallo)) return;
     }
-    await entregarRespuestaComercial(from, guardado.conversacionId, fallo, decision.envia);
+    await entregarRespuestaComercial(from, guardado.conversacionId, fallo, decision.envia, texto);
     if (decision.envia && guardado.conversacionId) {
       await programarSiguienteSeguimiento(guardado.conversacionId, "tibio");
     }
@@ -1056,6 +1067,7 @@ async function responderAtajoComercial(opts: {
   from: string;
   conversacionId: string | null;
   atajo: NonNullable<ReturnType<typeof atajoBotonRetomar>>;
+  texto: string;
   envia: boolean;
   marca: string;
 }): Promise<void> {
@@ -1067,8 +1079,11 @@ async function responderAtajoComercial(opts: {
       if (turno === "ocupado") return;
       if (turno === "mio") turnoMio = true;
     }
-    if (opts.conversacionId && (await salidaRecienteIgual(opts.conversacionId, salida))) return;
-    await entregarRespuestaComercial(opts.from, opts.conversacionId, salida, opts.envia);
+    if (opts.conversacionId && (await salidaRecienteIgual(opts.conversacionId, salida))) {
+      await mandarVideosRicky(opts.from, opts.conversacionId, opts.texto, PHONE_ID_COMERCIAL, opts.envia);
+      return;
+    }
+    await entregarRespuestaComercial(opts.from, opts.conversacionId, salida, opts.envia, opts.texto);
     if (!opts.conversacionId) return;
     if (opts.atajo === "no_contactar") {
       await cerrarLeadSinContacto(opts.conversacionId);
@@ -1106,6 +1121,7 @@ async function entregarRespuestaComercial(
   conversacionId: string | null,
   texto: string,
   envia: boolean,
+  textoCliente?: string,
 ) {
   if (!envia) {
     if (conversacionId) await guardarBorradorComercial(conversacionId, texto);
@@ -1116,6 +1132,9 @@ async function entregarRespuestaComercial(
     await registrarSalidaComercial(conversacionId, texto, {
       waMessageId: enviado === "ok" ? null : enviado,
     });
+  }
+  if (enviado && textoCliente) {
+    await mandarVideosRicky(to, conversacionId, textoCliente, PHONE_ID_COMERCIAL, envia);
   }
 }
 
